@@ -15,13 +15,18 @@
 
 ## Verification record
 
-The following are filled in only after they have actually been checked.
+Verified on 2026-11-27 (Phase 0). Results below were actually observed.
 
 | Check | Result |
 | --- | --- |
-| Remote was empty before first push | Not yet verified |
-| Write access confirmed | Not yet verified |
-| `main` pushed without force | Not yet verified |
-| Remote commit hash matches local | Not yet verified |
-| Fresh clone contains all expected files | Not yet verified |
-| No secrets present in pushed content | Not yet verified |
+| Remote was empty before first push | Verified: `git ls-remote` returned no refs |
+| Write access confirmed | Verified: dry-run push, then real push succeeded |
+| `main` pushed without force | Verified: plain `git push`, new branch created |
+| Remote commit hash matches local | Verified: `1c8bd67f81c9d62240e2168eed4498635af70613` on both |
+| Fresh clone contains all expected files | Verified: all five files present, `.git` history is `c47edfc` then `1c8bd67` |
+| Spec saved completely | Verified: byte-identical to the supplied file (SHA-256 `2b0f3924...ef0ede`), all 24 top-level headings present |
+| No secrets present in pushed content | Verified: pattern scan of full history and filename scan found nothing |
+
+Limits of this verification: the secret scan is a pattern search, not a
+guarantee, and the tests-passing status of the application remains zero
+because no application code exists yet.
