@@ -11,10 +11,10 @@ pdfjs-dist 6.2.108, Playwright 1.63.0 with Chromium build 1243, pdf-lib 1.17.1.
 
 | Suite | Tests | Passed | Failed | Skipped |
 | --- | --- | --- | --- | --- |
-| Unit (`tests/unit`) | 79 | 79 | 0 | 0 |
+| Unit (`tests/unit`) | 85 | 85 | 0 | 0 |
 | Engine (`tests/engine`) | 60 | 60 | 0 | 0 |
 | Browser (`tests/browser`, real Chromium) | 28 | 28 | 0 | 0 |
-| **Total** | **167** | **167** | **0** | **0** |
+| **Total** | **173** | **173** | **0** | **0** |
 
 Commands: `npm test` (all), `npm run test:unit`, `npm run test:engine`,
 `npm run test:browser`, `npm run typecheck`, `npm run build`.
@@ -85,6 +85,16 @@ mocked Electron module. It is deliberately **not** part of `npm test`.
   process answer the dialog and verifies everything after it), real OS drag and
   drop, the native clipboard, and Windows behaviour. These are manual checks in
   `docs/WINDOWS-VERIFICATION.md`.
+- **Security-assertion design (changed 2026-11-28):** the first version read the live
+  window's settings with `webContents.getLastWebPreferences()`. The project owner's
+  Windows `npm run typecheck` showed that method is not in Electron's typings. It was
+  replaced, keeping the intent, by: (1) the exact values in `src/main/window-config.ts`,
+  unit-tested in `tests/unit/window-config.test.ts`, with a source-text guard that
+  `main.ts` uses them; (2) a real-Electron behavioural test that the page has the
+  preload bridge (which only works with context isolation) and no `require`,
+  `module`, `process` or `global`; (3) a real-Electron test that the renderer process
+  reports `sandboxed === true` through the documented `app.getAppMetrics()` (Windows
+  and macOS only; skipped on Linux). Items (2) and (3) are unexecuted.
 - **Observed here:** with Electron absent, the file loads, type-checks, and every
   test group is reported as skipped with the reason "the electron package is not
   installed". Skips are never counted as passes.

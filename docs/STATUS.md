@@ -12,7 +12,7 @@ what is true **now**. Nothing here is carried over from the lost original projec
 | Current phase | Phase 1 — architecture and PDF rendering. Code and Linux tests are committed and backed up; **Phase 1 is not fully verified** because Electron, Windows and `.tsx` type-checking are still open (see ROADMAP exit criteria) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
-| Application tests (this reconstruction) | **167 run, 167 passed, 0 failed, 0 skipped** (Linux only) |
+| Application tests (this reconstruction) | **173 run, 173 passed, 0 failed, 0 skipped** (Linux only; 167 at the Phase 1 checkpoint plus 6 window-configuration tests) |
 | TypeScript check | Passes for all `.ts` code; **`.tsx` and Electron entry files are not type-checked** (see below) |
 | Electron app launched | **No.** Electron is not installed in the development workspace. |
 | Windows verified | **No.** Nothing has run on Windows. |
@@ -80,6 +80,32 @@ Two bugs were injected on purpose (viewer rotation ignored; fit-width padding
 dropped) and the suite failed as expected in both cases, then the files were
 restored. This shows those tests are sensitive to real regressions; it is not a
 claim that every test is.
+
+## Windows validation results reported by the project owner (2026-11-28)
+
+These come from the project owner's own Windows run. **They were not produced,
+seen or reproduced by the assistant**; the raw output has not been shared, so
+treat them as reported, not verified here.
+
+| Item | Reported result |
+| --- | --- |
+| `npm install` | Succeeded, including approval of the esbuild install script |
+| `npm run typecheck:electron` | Passed (first real check of `main.ts` and `preload.ts` against Electron's types) |
+| `npm run typecheck:react` | Passed (first real check of the `.tsx` files against `@types/react`) |
+| `npm run typecheck` | **Failed with one error:** `tests/electron/app.electron.ts(127,31) TS2339: Property 'getLastWebPreferences' does not exist on type 'WebContents'` |
+
+Fixed in the follow-up change: the test used an API that is not in Electron's
+typings (my error: it was written from memory and could not be compiled here).
+The security properties are now verified through supported means (exact
+configuration unit-tested and guarded in `src/main/window-config.ts`; behavioural
+checks and the documented `app.getAppMetrics()` sandbox flag in real Electron).
+
+**Still not reported / not done:** `npm run build`, `npm test`,
+`npm run test:electron`, the manual checklist, and a committed lockfile. **Real
+Electron validation is not complete until `npm run test:electron` and the manual
+checks pass on Windows.** After this fix, `npm run typecheck` must be re-run
+there to confirm it passes, since the fix itself could not be compiled against
+Electron's types in the development workspace.
 
 ## Phase 1 validation pass (2026-11-28)
 

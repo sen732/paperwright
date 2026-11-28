@@ -20,6 +20,7 @@
  *    docs/WINDOWS-VERIFICATION.md).
  *  - A real operating-system drag from the file manager (only synthetic DOM events elsewhere).
  *  - The native clipboard.
+ *  - On Linux, the OS-level sandbox flag (Electron only reports it on Windows and macOS).
  *
  * Environment notes: on Linux as root, Chromium's sandbox needs `--no-sandbox`; the test adds it
  * only when PAPERWRIGHT_ELECTRON_NO_SANDBOX=1 (or running as root) and logs that it did, since it
@@ -120,27 +121,52 @@ describe('real Electron: startup and security', suite, () => {
     assert.deepEqual(run.problems, []);
   });
 
-  it('applies the secure webPreferences', async () => {
-    const prefs = await run.app.evaluate(({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows()[0];
-      if (!w) return null;
-      const p = w.webContents.getLastWebPreferences();
+  // Electron does not offer a supported API to read a live window's webPreferences back (there is
+  // no getLastWebPreferences in the typings). The exact preference values are therefore unit-tested
+  // in tests/unit/window-config.test.ts, main.ts is guarded to use them, and the tests below prove
+  // the resulting protections by what the page can and cannot do in real Electron.
+
+  it('has context isolation and no Node integration (proven by behaviour)', async () => {
+    const page = await run.window.evaluate(() => {
+      // Reflect.get reads a property by name without casting `window` to another type.
+      const bridge: unknown = Reflect.get(window, 'paperwright');
       return {
-        contextIsolation: p?.contextIsolation,
-        nodeIntegration: p?.nodeIntegration,
-        sandbox: p?.sandbox,
-        webSecurity: p?.webSecurity,
-        webviewTag: p?.webviewTag,
+        // contextBridge.exposeInMainWorld only works when contextIsolation is enabled, so the
+        // bridge being present at all means the preload ran in an isolated world.
+        bridgeIsFunction: typeof (bridge instanceof Object ? Reflect.get(bridge, 'openPdfFiles') : undefined),
+        // Node integration off: none of these exist in the page's JavaScript world.
+        require: typeof Reflect.get(window, 'require'),
+        module: typeof Reflect.get(window, 'module'),
+        process: typeof Reflect.get(window, 'process'),
+        global: typeof Reflect.get(window, 'global'),
       };
     });
-    assert.deepEqual(prefs, {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-      webviewTag: false,
+    assert.deepEqual(page, {
+      bridgeIsFunction: 'function',
+      require: 'undefined',
+      module: 'undefined',
+      process: 'undefined',
+      global: 'undefined',
     });
   });
+
+  it(
+    'runs the renderer process in an OS-level sandbox (Windows and macOS)',
+    { skip: process.platform === 'linux' ? 'SKIPPED: Electron reports the sandbox flag only on Windows and macOS' : false },
+    async () => {
+      // app.getAppMetrics() is a documented API; ProcessMetric.sandboxed is reported on Windows and macOS.
+      const sandboxed = await run.app.evaluate(({ app, BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (!window) return null;
+        const pid = window.webContents.getOSProcessId();
+        for (const metric of app.getAppMetrics()) {
+          if (metric.pid === pid) return metric.sandboxed ?? null;
+        }
+        return null;
+      });
+      assert.equal(sandboxed, true, 'the renderer process must report sandboxed === true');
+    },
+  );
 
   it('exposes only the openPdfFiles function to the page, and no Node or ipcRenderer', async () => {
     const surface = await run.window.evaluate(() => ({

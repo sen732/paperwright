@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_IPC_CHANNELS } from '../shared/ipc';
 import { createIpcHandlers } from './ipc-handlers';
+import { buildWebPreferences } from './window-config';
 import {
   APP_ENTRY_URL,
   APP_SCHEME,
@@ -89,16 +90,8 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#1e2024',
     title: 'Paperwright',
-    webPreferences: {
-      preload: preloadPath,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
-      webviewTag: false,
-      spellcheck: false,
-    },
+    // Security-critical; defined and unit-tested in ./window-config (do not inline).
+    webPreferences: buildWebPreferences(preloadPath),
   });
   window.once('ready-to-show', () => window.show());
   void window.loadURL(APP_ENTRY_URL);
