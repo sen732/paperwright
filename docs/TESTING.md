@@ -66,12 +66,45 @@ first 6 full runs) although it passed 14/14 in isolation.
 - **Limit:** intermittent failures can still exist elsewhere. Eight clean runs
   lower, but do not remove, that possibility.
 
+## Electron integration tests: written, never executed
+
+`tests/electron/app.electron.ts` (run with `npm run test:electron`) launches the
+built app in **real Electron** through Playwright's Electron support, with no
+mocked Electron module. It is deliberately **not** part of `npm test`.
+
+- **Status: never executed anywhere.** The `electron` package cannot be installed in
+  the development workspace. Every test in it is therefore unproven and may
+  itself contain mistakes that only a real run will reveal.
+- **What it checks:** startup from the `paperwright://` scheme, secure
+  `webPreferences` (context isolation, no Node integration, sandbox), that the
+  page sees only `openPdfFiles` and no `require`/`process`/`ipcRenderer`, the CSP
+  header, blocked navigation and popups, opening files through the real
+  preload and IPC path, rendering, thumbnails, navigation, zoom, tabs, error
+  reporting for a non-PDF, dialog cancel, closing documents, and process exit.
+- **What it cannot check:** the native file dialog (the test makes the main
+  process answer the dialog and verifies everything after it), real OS drag and
+  drop, the native clipboard, and Windows behaviour. These are manual checks in
+  `docs/WINDOWS-VERIFICATION.md`.
+- **Observed here:** with Electron absent, the file loads, type-checks, and every
+  test group is reported as skipped with the reason "the electron package is not
+  installed". Skips are never counted as passes.
+
+## Validation-pass checks that were run (2026-11-28)
+
+| Check | Result |
+| --- | --- |
+| Registry reachable | No (DNS resolution of `registry.npmjs.org` fails) |
+| Imports vs declared dependencies | All imported packages are declared; `@napi-rs/canvas` (indirect) was added; see STATUS.md |
+| Installed versions satisfy declared ranges | Yes for everything installed; `electron`, `@types/react`, `@types/react-dom` are not installed here |
+| `npm run typecheck:react` | Fails only for reasons explained by the missing React types; not meaningful as verification |
+| Preload bundle contents | One `require("electron")`, no ESM syntax |
+
 ## Not verified — do not infer otherwise
 
 | Requirement (§17) | Status |
 | --- | --- |
-| Real Electron testing | **Not done.** `electron` is unavailable in the development workspace |
-| Windows compatibility testing | **Not done.** All results are Linux-only |
+| Real Electron testing | **Not done.** Tests are written (`npm run test:electron`) but have never been executed; `electron` is unavailable in the development workspace |
+| Windows compatibility testing | **Not done.** All results are Linux-only; a procedure is in `docs/WINDOWS-VERIFICATION.md` |
 | Real-world document testing | **Not done.** Fixtures are synthetic |
 | Large-file performance testing | **Not done** |
 | Memory-leak testing | Only an open/close accumulation test (DOM, canvases, listeners); no heap measurement |

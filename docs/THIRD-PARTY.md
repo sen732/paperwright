@@ -25,7 +25,15 @@ inventoried.
 | tsx | 4.23.12 | MIT | Running TypeScript in Node |
 | playwright | 1.63.0 | Apache-2.0 | Browser tests (Chromium build 1243) |
 | pdf-lib | 1.17.1 | MIT | Generating test PDFs |
-| @napi-rs/canvas | 0.1.100 | MIT | Canvas for Node rendering in tests and workers; prebuilt binaries, no native compile step (avoids the previous node-canvas problem) |
+| @napi-rs/canvas | declared `^1.0.0`; the copy pdf.js actually loads here is nested at **1.0.7** | MIT | Canvas for Node rendering in tests and workers; prebuilt binaries, no native compile step (avoids the previous node-canvas problem) |
+
+**Correction (2026-11-28):** the Phase 1 version of this file listed
+`@napi-rs/canvas` as 0.1.100 and `package.json` did not declare it. 0.1.100 is an
+unrelated top-level copy in the development workspace that Paperwright does not
+use; `pdfjs-dist` 6.2.108 declares `@napi-rs/canvas ^1.0.0` as an *optional*
+dependency and loads its own nested copy. `package.json` now declares it
+explicitly at `^1.0.0` so it is not silently skipped. Whether npm resolves it as
+expected on a clean install is **unverified** (no registry access here).
 | @types/node | 26.6.3 | MIT | Types |
 | @types/react, @types/react-dom | declared, **not installed here** | MIT (expected; unverified) | Types |
 

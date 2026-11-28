@@ -81,11 +81,58 @@ dropped) and the suite failed as expected in both cases, then the files were
 restored. This shows those tests are sensitive to real regressions; it is not a
 claim that every test is.
 
+## Phase 1 validation pass (2026-11-28)
+
+The follow-up validation requested after the Phase 1 checkpoint was attempted in
+the development workspace. **The package registry is unreachable here** (checked
+again on 2026-11-28: DNS resolution of `registry.npmjs.org` fails), and neither
+`electron` nor `@types/react` exists on disk. Therefore:
+
+| Validation item | Outcome |
+| --- | --- |
+| Generate `package-lock.json` / `npm ci` | **Not done. Blocked.** A lockfile was deliberately not fabricated |
+| Install official React types, type-check `.tsx` | **Not done. Blocked.** `npm run typecheck:react` was added and run: it fails only with errors explained by the missing types (`TS7016`, `TS7026`, `TS7006`, `TS2503`, and two `TS2345` that are consequences of `React.DragEvent` being `any`). With React typed as `any` this check is nearly vacuous, so it proves nothing about the `.tsx` files |
+| Run in real Electron | **Not done. Blocked.** |
+| Electron integration tests | **Written, never executed.** `tests/electron/app.electron.ts` compiles (it is covered by `npm run typecheck`) and, with Electron absent, skips every test with an explicit reason. It is run with `npm run test:electron` and is not part of `npm test` |
+| Windows testing | **Not done.** No Windows environment is available. `docs/WINDOWS-VERIFICATION.md` gives the reproducible procedure and a results table |
+
+Work that *was* possible and was done:
+
+- **Dependency audit** (imports in `src`, `tests` and `scripts` compared against
+  `package.json`, and installed versions against declared ranges). Defects found
+  in my own Phase 1 declarations and fixed:
+  - `@napi-rs/canvas` was used (through `pdfjs-dist`) but **not declared**; it is
+    now declared as `^1.0.0`, the range `pdfjs-dist` 6.2.108 requires. The
+    version documented in `THIRD-PARTY.md` was wrong and has been corrected.
+  - `engines.node` said `>=22.2.0` but `pdfjs-dist` requires `>=22.13.0 || >=24`;
+    it is now `>=22.13.0`.
+  - A dangling script (`docs:matrix`, pointing at a file that never existed) was removed.
+  - Open item: `@types/node` is declared as `^26`, but Electron 45 bundles an older
+    Node line (reported as Node 24 on Electron's release schedule; not
+    independently verified). Types newer than the runtime can let code use APIs
+    that do not exist at runtime. This should be reviewed once a real install is
+    possible; it was not changed because it cannot be tested here.
+  - The Electron version `^45.0.0` was taken from Electron's release-schedule page
+    and has never been installed or confirmed.
+- **Typing shims:** the only ambient declaration in the code is a four-line
+  `declare global { interface Window { paperwright?: PaperwrightApi } }` in
+  `App.tsx`. It is necessary (TypeScript cannot otherwise know about a
+  preload-exposed global) and reuses the shared `PaperwrightApi` type instead of
+  duplicating it, so it was kept. There are no `as any`, `@ts-ignore` or `.d.ts`
+  shims in `src` or `scripts`.
+- **Static checks of the Electron bundles** (not a substitute for running them):
+  the built preload (`dist/preload/preload.cjs`) contains one `require`, of
+  `electron`, and no ES-module syntax, which is what a sandboxed preload needs;
+  the built main bundle imports only `electron` and Node built-ins.
+
 ## Next steps
 
-See [ROADMAP.md](ROADMAP.md). Immediately after the Phase 1 commit:
+See [ROADMAP.md](ROADMAP.md). To close the remaining Phase 1 exit criteria, on a
+machine with registry access (ideally Windows 10/11 as well as one other OS):
 
-1. Install real dependencies on a normal machine, generate `package-lock.json`,
-   and type-check the `.tsx` files.
-2. Run the Electron app and add real Electron integration tests.
-3. Begin Windows verification.
+1. Run `npm install`, commit the generated `package-lock.json`, then confirm
+   `npm ci` works from a clean clone.
+2. Run `npm run typecheck`, `npm run typecheck:react` and
+   `npm run typecheck:electron`, and fix whatever they report.
+3. Run `npm run build`, `npm test` and `npm run test:electron`.
+4. Work through `docs/WINDOWS-VERIFICATION.md` and record the results.

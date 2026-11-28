@@ -23,10 +23,10 @@ criteria are verified, not when code exists.
 - [x] Modular separation: main, preload, renderer, PDF engine, rendering engine, file handling, workers.
 - [x] Viewer features implemented (open, render, navigate, thumbnails, zoom, fit, rotate, select text, info, tabs, drag and drop, errors).
 - [x] Engine, unit and Chromium tests pass on Linux.
-- [ ] **Electron app launched and Electron integration test passing** (blocked: `electron` not installable in the current workspace).
+- [ ] **Electron app launched and Electron integration test passing** (blocked: `electron` not installable in the current workspace; tests are written in `tests/electron/` but never executed).
 - [ ] **`.tsx` files type-checked** (blocked: `@types/react` unavailable offline).
 - [ ] **Reproducible install** (`package-lock.json`).
-- [ ] **Windows 10/11 smoke test.**
+- [ ] **Windows 10/11 smoke test** (procedure in `docs/WINDOWS-VERIFICATION.md`; not run).
 
 The four unchecked items must be closed before Phase 1 can be called fully
 verified. They do not block starting Phase 2 design work, but Phase 2 code
