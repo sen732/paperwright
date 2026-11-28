@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src/main/main.ts", "src/preload/**/*.ts", "src/shared/**/*.ts"]
+}

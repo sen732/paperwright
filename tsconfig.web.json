@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": [
+    "src/shared/**/*.ts",
+    "src/engine/**/*.ts",
+    "src/renderer/**/*.ts"
+  ],
+  "exclude": ["src/renderer/**/*.tsx", "src/engine/node/**"]
+}

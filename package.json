@@ -1,0 +1,38 @@
+{
+  "name": "paperwright",
+  "version": "0.1.0",
+  "description": "Independent, fully offline, free professional PDF editor (reconstruction in progress).",
+  "private": true,
+  "type": "module",
+  "main": "dist/main/main.mjs",
+  "scripts": {
+    "build": "node --import tsx scripts/build.ts",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "typecheck:electron": "tsc -p tsconfig.electron.json --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "test:unit": "node --import tsx --test \"tests/unit/**/*.test.ts\"",
+    "test:engine": "node --import tsx --test \"tests/engine/**/*.test.ts\"",
+    "test:browser": "node --import tsx --test \"tests/browser/**/*.test.ts\"",
+    "docs:matrix": "node --import tsx scripts/gen-feature-matrix.ts",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "pdfjs-dist": "^6.2.108",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "^45.0.0",
+    "esbuild": "^0.28.2",
+    "pdf-lib": "^1.17.1",
+    "playwright": "^1.63.0",
+    "tsx": "^4.23.12",
+    "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=22.2.0"
+  }
+}

@@ -21,7 +21,7 @@ Thumbs.db
 .vscode/
 
 # Dependencies and build output
-node_modules/
+node_modules
 dist/
 build/
 target/
@@ -33,3 +33,8 @@ venv/
 # Logs and temp
 *.log
 *.tmp
+
+# Local toolchain link and build output
+/dist
+/test-results
+.scratch/

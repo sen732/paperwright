@@ -28,14 +28,18 @@ of commit `bee2739` and starting a **new** reconstruction repository.
 
 ## Verified test status
 
+The Phase 0 commits contained no application code and zero tests. From the
+Phase 1 checkpoint onward, the authoritative and current figures live in
+[docs/TESTING.md](docs/TESTING.md) and [docs/STATUS.md](docs/STATUS.md); they
+describe only tests written and run in this reconstruction.
+
 | Item | Status |
 | --- | --- |
-| Application code | None |
-| Application tests | **0 verified** |
+| Application code | Viewer foundation only (Phase 1) |
+| Application tests | Counted and dated in `docs/TESTING.md`; Linux only |
 | Original 149 tests | Not recovered; no claim made |
 
 ## Next steps
 
-1. Verify the GitHub backup (see `docs/BACKUP.md`).
-2. Only then begin application development, guided by
-   `docs/MASTER-VISION.md`.
+See [docs/ROADMAP.md](docs/ROADMAP.md). Phase 0 (GitHub backup and master
+specification) is complete and verified.

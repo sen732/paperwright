@@ -1,0 +1,239 @@
+/** Shared helpers for browser tests: build, serve, launch, and DOM probes. */
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { startStaticServer, type StaticServer } from '../support/static-server';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const distRenderer = path.join(root, 'dist', 'renderer');
+
+export function buildApp(): void {
+  execFileSync(process.execPath, ['--import', 'tsx', path.join(root, 'scripts', 'build.ts')], {
+    cwd: root,
+    stdio: 'pipe',
+  });
+}
+
+export interface Harness {
+  server: StaticServer;
+  browser: Browser;
+  tmpDir: string;
+  newContext(options?: { deviceScaleFactor?: number; viewport?: { width: number; height: number } }): Promise<BrowserContext>;
+  writePdf(name: string, bytes: Uint8Array): string;
+  close(): Promise<void>;
+}
+
+export async function startHarness(): Promise<Harness> {
+  buildApp();
+  const server = await startStaticServer(distRenderer);
+  const browser = await chromium.launch();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwright-browser-'));
+  return {
+    server,
+    browser,
+    tmpDir,
+    newContext: (options = {}) =>
+      browser.newContext({
+        viewport: options.viewport ?? { width: 1280, height: 800 },
+        deviceScaleFactor: options.deviceScaleFactor ?? 1,
+        acceptDownloads: false,
+      }),
+    writePdf: (name, bytes) => {
+      const file = path.join(tmpDir, name);
+      fs.writeFileSync(file, bytes);
+      return file;
+    },
+    close: async () => {
+      await browser.close();
+      await server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  };
+}
+
+export interface AppSession {
+  page: Page;
+  context: BrowserContext;
+  /** Everything that must stay empty for the app to be healthy. */
+  problems: string[];
+  externalRequests: string[];
+  close(): Promise<void>;
+}
+
+/** Opens the app in a fresh page, recording console errors, page errors, CSP violations and non-local requests. */
+export async function openApp(
+  harness: Harness,
+  options: { deviceScaleFactor?: number; viewport?: { width: number; height: number } } = {},
+): Promise<AppSession> {
+  const context = await harness.newContext(options);
+  const page = await context.newPage();
+  const problems: string[] = [];
+  const externalRequests: string[] = [];
+  const origin = new URL(harness.server.url).origin;
+
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(`console.error: ${message.text()}`);
+  });
+  page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
+  page.on('request', (request) => {
+    const url = request.url();
+    if (!url.startsWith(origin) && !url.startsWith('blob:') && !url.startsWith('data:')) {
+      externalRequests.push(url);
+    }
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(
+        `CSP violation: ${event.violatedDirective} blocked ${event.blockedURI || 'inline'} (${event.sourceFile}:${event.lineNumber})`,
+      );
+    });
+  });
+
+  await page.goto(`${harness.server.url}/index.html`);
+  await page.waitForSelector('.pw-app');
+  return {
+    page,
+    context,
+    problems,
+    externalRequests,
+    close: () => context.close(),
+  };
+}
+
+// -- DOM probes -----------------------------------------------------------------
+
+export const ACTIVE_HOST = '.pw-page-host:not([hidden])';
+export const ACTIVE_SCROLLER = `${ACTIVE_HOST} .pw-scroller`;
+
+export async function openFiles(session: AppSession, files: string[]): Promise<void> {
+  await session.page.setInputFiles('[data-testid="file-input"]', files);
+}
+
+/**
+ * Waits until the given 1-based page of the active document has a painted canvas and a text layer
+ * that are both CURRENT, i.e. drawn for the page's present on-screen size.
+ *
+ * The size check matters: after a zoom or rotate the page box is resized immediately, but the old
+ * canvas and text layer stay on screen until the re-render finishes (by design). A check that only
+ * asked "does the page have pixels and text?" is already true for that stale render, so a test
+ * could sample it mid-transition and measure old content against the new layout. (That produced an
+ * intermittent failure in "the text layer is aligned with the rendered glyphs" under CPU load; the
+ * stale layer showed --total-scale-factor 1.784 while the zoom target was 2.)
+ */
+export async function waitForPageRendered(page: Page, pageNumber: number, timeout = 20_000): Promise<void> {
+  await page.waitForFunction(
+    ({ host, n }) => {
+      const el = document.querySelector(`${host} .pw-page[data-page="${n}"]`) as HTMLElement | null;
+      const canvas = el?.querySelector('canvas') as HTMLCanvasElement | null | undefined;
+      const text = el?.querySelector('.textLayer') as HTMLElement | null | undefined;
+      if (!el || !canvas || !text || canvas.width === 0 || text.children.length === 0) return false;
+      const box = el.getBoundingClientRect();
+      const canvasCssWidth = parseFloat(canvas.style.width);
+      return (
+        Math.abs(canvasCssWidth - box.width) <= 2 &&
+        // offsetWidth is the untransformed layout width. pdf.js rotates the text layer of a page
+        // that has its own /Rotate with a CSS transform, so getBoundingClientRect() would report
+        // the rotated bounding box (width and height swapped) and never match the page box.
+        Math.abs(text.offsetWidth - box.width) <= 2
+      );
+    },
+    { host: ACTIVE_HOST, n: pageNumber },
+    { timeout },
+  );
+}
+
+/** As above, for pages without text (image-only): the canvas must be painted and current. */
+export async function waitForCanvasPainted(page: Page, pageNumber: number, timeout = 20_000): Promise<void> {
+  await page.waitForFunction(
+    ({ host, n }) => {
+      const el = document.querySelector(`${host} .pw-page[data-page="${n}"]`) as HTMLElement | null;
+      const canvas = el?.querySelector('canvas') as HTMLCanvasElement | null | undefined;
+      if (!el || !canvas || canvas.width === 0) return false;
+      if (Math.abs(parseFloat(canvas.style.width) - el.getBoundingClientRect().width) > 2) return false;
+      const ctx = canvas.getContext('2d');
+      return !!ctx && ctx.getImageData(0, 0, 1, 1).data[3] === 255;
+    },
+    { host: ACTIVE_HOST, n: pageNumber },
+    { timeout },
+  );
+}
+
+export interface ColourProbe {
+  width: number;
+  height: number;
+  /** Centroid of "mostly red" / "mostly blue" pixels as fractions of the canvas size, or null. */
+  red: { x: number; y: number } | null;
+  blue: { x: number; y: number } | null;
+  nonWhite: number;
+}
+
+/** Scans a page canvas in the browser and summarises where red/blue/non-white pixels are. */
+export async function probeCanvas(page: Page, pageNumber: number): Promise<ColourProbe> {
+  return page.evaluate(
+    ({ host, n }) => {
+      const canvas = document.querySelector(`${host} .pw-page[data-page="${n}"] canvas`) as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d')!;
+      const { width, height } = canvas;
+      const data = ctx.getImageData(0, 0, width, height).data;
+      let rx = 0, ry = 0, rn = 0, bx = 0, by = 0, bn = 0, nonWhite = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+          if (r < 245 || g < 245 || b < 245) nonWhite++;
+          if (r > 200 && g < 60 && b < 60) { rx += x; ry += y; rn++; }
+          else if (b > 200 && r < 60 && g < 60) { bx += x; by += y; bn++; }
+        }
+      }
+      return {
+        width,
+        height,
+        red: rn ? { x: rx / rn / width, y: ry / rn / height } : null,
+        blue: bn ? { x: bx / bn / width, y: by / bn / height } : null,
+        nonWhite,
+      };
+    },
+    { host: ACTIVE_HOST, n: pageNumber },
+  );
+}
+
+export async function pageInputValue(page: Page): Promise<string> {
+  return page.inputValue('input[aria-label="Page number"]');
+}
+
+export async function zoomLabel(page: Page): Promise<string> {
+  return (await page.textContent('[aria-label="Zoom level"]'))?.trim() ?? '';
+}
+
+/** Metrics of the active scroller and a page element, for fit-mode assertions. */
+export async function layoutMetrics(page: Page, pageNumber: number) {
+  return page.evaluate(
+    ({ scroller, host, n }) => {
+      const s = document.querySelector(scroller) as HTMLElement;
+      const p = document.querySelector(`${host} .pw-page[data-page="${n}"]`) as HTMLElement;
+      const rect = p.getBoundingClientRect();
+      const sRect = s.getBoundingClientRect();
+      return {
+        scrollerWidth: s.clientWidth,
+        scrollerHeight: s.clientHeight,
+        pageWidth: rect.width,
+        pageHeight: rect.height,
+        pageLeft: rect.left - sRect.left,
+        scrollTop: s.scrollTop,
+      };
+    },
+    { scroller: ACTIVE_SCROLLER, host: ACTIVE_HOST, n: pageNumber },
+  );
+}
+
+export async function renderedPageNumbers(page: Page): Promise<number[]> {
+  return page.evaluate((host) => {
+    return Array.from(document.querySelectorAll(`${host} .pw-page`))
+      .filter((el) => (el.querySelector('canvas') as HTMLCanvasElement).width > 0)
+      .map((el) => Number((el as HTMLElement).dataset.page));
+  }, ACTIVE_HOST);
+}

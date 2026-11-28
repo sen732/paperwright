@@ -1,0 +1,90 @@
+# Feature Matrix
+
+Source of truth for scope: [MASTER-VISION.md](MASTER-VISION.md) §2–§14. Every
+requirement from the specification is listed by section. Statuses (§17):
+**Verified**, **Implemented but unverified**, **Partially implemented**,
+**Unsupported**, **Blocked**, plus **Not started**.
+
+Columns for each implemented feature: Engine = automated engine tests, UI =
+automated UI tests, Real doc = tested on real-world documents (none yet),
+Platform = where it was verified.
+
+## Phase 1 — Viewer (implemented in this checkpoint)
+
+| Feature | Status | Engine | UI | Real doc | Platform | Limitations |
+| --- | --- | --- | --- | --- | --- | --- |
+| Open local PDF (bytes) | Verified | Pass | Pass | No | Linux | Encrypted PDFs rejected |
+| Open via native dialog | Implemented but unverified | Logic tested | No | No | None | Needs Electron |
+| Page rendering | Verified | Pass | Pass | No | Linux | Generated fixtures only |
+| Page navigation (next/prev/number box/scroll) | Verified | Layout unit tests | Pass | No | Linux | |
+| Thumbnails | Verified | — | Pass | No | Linux | |
+| Zoom in/out, limits (10%–800%) | Verified | Pass | Pass | No | Linux | |
+| Fit width / fit page | Verified | Pass | Pass | No | Linux | |
+| View rotation | Verified | Pass | Pass | No | Linux | View only; not saved to file |
+| Text selection | Verified | Pass | Pass | No | Linux | |
+| Text copying | Partially verified | — | Pass (headless Chromium) | No | Linux | Electron clipboard untested |
+| Document information | Verified | Pass | Pass | No | Linux | |
+| Multiple tabs | Verified | Pass | Pass | No | Linux | |
+| Drag-and-drop opening | Verified | — | Pass (synthetic events) | No | Linux | Not a real OS drag |
+| Basic error handling | Verified | Pass | Pass | No | Linux | |
+| Keyboard shortcuts for zoom | Verified | — | Pass | No | Linux | |
+| High-DPI rendering | Verified | — | Pass | No | Linux | |
+| Background worker pool | Verified | Pass | — | — | Linux | Only an inspect/extract-text task exists |
+
+## §2 Full PDF content editing — Not started
+Text selection for *viewing* exists (above); editing, replacing, deleting text,
+fonts, images, shapes, links, saving changes: all **Not started**.
+
+## §3 Page management — Not started
+Insert/delete/duplicate/replace/extract/reorder/merge/split/rotate-and-save/crop/
+resize, headers/footers, numbering, labels, backgrounds, bookmarks, links: all
+**Not started**. (Viewing-only rotation exists; it does not modify files.)
+
+## §4 Annotations and review — Not started
+Highlight, underline, strikethrough, squiggly, notes, text boxes, callouts,
+drawing, lines/arrows, shapes, stamps, flattening, comment lists, import/export,
+comparison: all **Not started**.
+
+## §5 Watermark detection and removal — Not started
+
+## §6 Permanent redaction — Not started
+
+## §7 PDF forms — Not started
+Form widgets are not specially handled; pdf.js's default annotation rendering
+applies. XFA is disabled by design (security) and its compatibility level has
+not been investigated.
+
+## §8 Offline OCR and scan processing — Not started
+(A `tesseract` binary exists in the development workspace, but nothing uses it
+and it is not a declared dependency.)
+
+## §9 Conversion — Not started
+
+## §10 Compression and optimization — Not started
+
+## §11 Security and digital signatures — Not started
+Encrypted PDFs are detected and reported as unsupported. No password prompt,
+no encryption, no signing, no verification.
+
+## §12 Accessibility — Partially started (viewer only)
+Basic labels exist on viewer controls. No tagged-PDF support, reading-order
+tools, PDF/UA assessment or screen-reader testing. No accessibility claim is
+made.
+
+## §13 Archival and print production — Not started
+
+## §14 Advanced professional capabilities — Not started
+
+## §15 Desktop UI — Partially implemented
+Present: top toolbar, tabs, thumbnail sidebar, document info panel, central
+viewer, drag and drop, dark theme. Missing: light/system themes, custom accents,
+right contextual sidebar, resizable/collapsible panels (thumbnails can be hidden
+only), recent documents, search, bookmarks, undo/redo, autosave/recovery, UI
+scaling, high-contrast mode.
+
+## §16 Architecture — Partially implemented
+Present: main/preload/renderer separation, PDF engine, rendering engine, file
+handling, worker pool with timeout, cancellation and crash recovery, secure
+Electron configuration (**written, unverified**). Missing: process-tree cleanup,
+memory management beyond page release, settings and recovery system, and
+dedicated OCR/conversion/security/form engines.

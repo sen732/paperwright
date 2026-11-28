@@ -1,0 +1,72 @@
+/**
+ * DocumentView: one open document's page viewer and thumbnail strip, wired
+ * together (selection, rotation) and owned as a unit so it can be created,
+ * hidden when its tab is inactive, and fully released on close.
+ */
+
+import type { PdfDocumentSession } from '../../engine/pdf/engine';
+import { RenderScheduler } from '../../engine/render/scheduler';
+import { DocumentViewer, type ViewerState } from './document-viewer';
+import { ThumbnailStrip } from './thumbnails';
+
+export interface DocumentViewOptions {
+  session: PdfDocumentSession;
+  pageHost: HTMLElement;
+  thumbHost: HTMLElement;
+  scheduler: RenderScheduler;
+  devicePixelRatio?: () => number;
+  onChange?: (state: ViewerState) => void;
+}
+
+export class DocumentView {
+  readonly viewer: DocumentViewer;
+  readonly thumbnails: ThumbnailStrip;
+  private destroyed = false;
+  private readonly onChange?: (state: ViewerState) => void;
+
+  constructor(options: DocumentViewOptions) {
+    this.onChange = options.onChange;
+    this.viewer = new DocumentViewer({
+      container: options.pageHost,
+      session: options.session,
+      scheduler: options.scheduler,
+      devicePixelRatio: options.devicePixelRatio,
+      onChange: (state) => this.handleChange(state),
+    });
+    this.thumbnails = new ThumbnailStrip({
+      container: options.thumbHost,
+      session: options.session,
+      scheduler: options.scheduler,
+      devicePixelRatio: options.devicePixelRatio,
+      onSelect: (page) => this.viewer.goToPage(page),
+    });
+  }
+
+  async init(): Promise<void> {
+    await Promise.all([this.viewer.init(), this.thumbnails.init()]);
+    if (this.destroyed) return;
+    this.handleChange(this.viewer.state);
+  }
+
+  get state(): ViewerState {
+    return this.viewer.state;
+  }
+
+  async whenIdle(timeoutMs?: number): Promise<void> {
+    await Promise.all([this.viewer.whenIdle(timeoutMs), this.thumbnails.whenIdle(timeoutMs)]);
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.viewer.destroy();
+    this.thumbnails.destroy();
+  }
+
+  private handleChange(state: ViewerState): void {
+    if (this.destroyed) return;
+    this.thumbnails.setRotation(state.rotation);
+    this.thumbnails.setSelected(state.currentPage);
+    this.onChange?.(state);
+  }
+}
