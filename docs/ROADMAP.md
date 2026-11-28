@@ -6,7 +6,7 @@ criteria are verified, not when code exists.
 | Phase | Scope | State |
 | --- | --- | --- |
 | 0 | Persistent GitHub backup and master specification | **Complete** (verified 2026-11-27) |
-| 1 | Application architecture and PDF rendering | **Implementation and tests complete; checkpoint pending approval.** Electron integration and Windows verification still open |
+| 1 | Application architecture and PDF rendering | **Committed and pushed (`37c2bc8`); not fully verified.** Electron integration, `.tsx` type-checking, a lockfile and Windows verification are still open |
 | 2 | Page management and content editing | Not started |
 | 3 | Watermark removal and permanent redaction | Not started |
 | 4 | PDF security and signatures | Not started |

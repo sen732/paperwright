@@ -28,5 +28,22 @@ Verified on 2026-11-27 (Phase 0). Results below were actually observed.
 | No secrets present in pushed content | Verified: pattern scan of full history and filename scan found nothing |
 
 Limits of this verification: the secret scan is a pattern search, not a
-guarantee, and the tests-passing status of the application remains zero
-because no application code exists yet.
+guarantee.
+
+### Phase 1 checkpoint (2026-11-28)
+
+| Check | Result |
+| --- | --- |
+| Push type | Normal fast-forward `775d9a4..37c2bc8`; no force |
+| Remote commit hash equals local | Verified: `37c2bc829a776df2d6c92d53e366a3445574d576` on both |
+| Earlier commits preserved | Verified: `c47edfc`, `1c8bd67`, `775d9a4` are all ancestors of remote `main` |
+| `docs/MASTER-VISION.md` unchanged | Verified: SHA-256 `2b0f3924...ef0ede`, no diff against the Phase 0 version |
+| Fresh clone builds and type-checks | Verified (toolchain linked from the workspace) |
+| Fresh clone passes the test suite | Verified: 167 run, 167 passed, 0 failed, 0 skipped (Linux) |
+| Excluded content not committed | Verified: no `node_modules`, build output, source maps, scratch files, key/env files; secret-pattern scan clean; no file over 1 MB |
+| Working tree clean after push | Verified before this documentation update |
+
+Not covered by this backup verification: the Electron shell has never been run,
+`.tsx` files are not type-checked, nothing has been tested on Windows, and the
+repository has no lockfile, so a clone cannot yet reproduce the exact dependency
+versions on a machine that lacks this workspace's pre-installed toolchain.

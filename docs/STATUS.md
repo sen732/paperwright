@@ -3,20 +3,20 @@
 Authoritative requirements: [MASTER-VISION.md](MASTER-VISION.md). This file records
 what is true **now**. Nothing here is carried over from the lost original project.
 
-**Last updated:** 2026-11-27 (Phase 1 checkpoint, pending commit approval)
+**Last updated:** 2026-11-28 (Phase 1 checkpoint committed and pushed as `37c2bc8`)
 
 ## Summary
 
 | Item | State |
 | --- | --- |
-| Current phase | Phase 1 — architecture and PDF rendering (implementation and tests complete, awaiting checkpoint approval) |
+| Current phase | Phase 1 — architecture and PDF rendering. Code and Linux tests are committed and backed up; **Phase 1 is not fully verified** because Electron, Windows and `.tsx` type-checking are still open (see ROADMAP exit criteria) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
 | Application tests (this reconstruction) | **167 run, 167 passed, 0 failed, 0 skipped** (Linux only) |
 | TypeScript check | Passes for all `.ts` code; **`.tsx` and Electron entry files are not type-checked** (see below) |
 | Electron app launched | **No.** Electron is not installed in the development workspace. |
 | Windows verified | **No.** Nothing has run on Windows. |
-| Backup | Remote `main` was `775d9a4` when this was written; the Phase 1 commit is not yet pushed. |
+| Backup | Phase 1 checkpoint `37c2bc829a776df2d6c92d53e366a3445574d576` is on `sen732/paperwright` `main` (fast-forward from `775d9a4`, no force). Verified: remote hash equals local; a fresh clone builds, type-checks, and passes 167/167 tests. See `docs/BACKUP.md`. |
 
 ## What exists and how well it is verified
 
