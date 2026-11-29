@@ -11,10 +11,10 @@ pdfjs-dist 6.2.108, Playwright 1.63.0 with Chromium build 1243, pdf-lib 1.17.1.
 
 | Suite | Tests | Passed | Failed | Skipped |
 | --- | --- | --- | --- | --- |
-| Unit (`tests/unit`) | 85 | 85 | 0 | 0 |
+| Unit (`tests/unit`) | 92 | 92 | 0 | 0 |
 | Engine (`tests/engine`) | 60 | 60 | 0 | 0 |
 | Browser (`tests/browser`, real Chromium) | 34 | 34 | 0 | 0 |
-| **Total** | **179** | **179** | **0** | **0** |
+| **Total** | **186** | **186** | **0** | **0** |
 
 Commands: `npm test` (all), `npm run test:unit`, `npm run test:engine`,
 `npm run test:browser`, `npm run typecheck`, `npm run build`.
@@ -99,6 +99,23 @@ already resolved" across browser, engine and unit files.
   use the runner; the original command remains as `npm run test:raw`.
 - **Status:** Linux 179/179 through the new runner. **The Windows full suite is not
   verified** until the owner's run reports `RESULT: ALL FILES COMPLETED AND PASSED`.
+
+### First Windows run of the bounded runner: path defect (owner-reported, fixed, unverified)
+
+All 16 files failed instantly with `ERR_UNSUPPORTED_ESM_URL_SCHEME ... Received protocol 'c:'`.
+**Cause (precise boundary):** `scripts/run-tests.ts` passed the absolute path of
+`tests/support/diagnostics.ts` to `node --import`. `--import` takes a *module specifier*
+(resolved like `import()`), so `C:\...` is parsed as a URL with scheme `c:`. Absolute POSIX
+paths are accepted there, which is why Linux never showed it (reproduced here with
+`node --import "C:\Users\Test User\pre.mjs"`). It was my defect, introduced in 79ab3ac.
+Not every path is converted: `--import tsx` is a package name and the test file given to
+`--test` is a filesystem path/glob and must stay one. Fix: `scripts/test-runner-args.ts`
+converts only the `--import` path with `pathToFileURL`. Regression tests
+(`tests/unit/test-runner-args.test.ts`, 7 tests) cover Windows drive, UNC, space, non-ASCII
+and `#`/`%` paths, show Node rejecting the raw form, and run the real runner from a
+directory with spaces to check exit codes (pass 0, failure 1, skip 1). Reverting the fix
+makes the argument test fail. **The Windows run of the fix has not happened; Windows
+remains unverified.**
 
 ### Targeted reproduction commands (Windows PowerShell)
 

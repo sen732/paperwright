@@ -12,7 +12,7 @@ what is true **now**. Nothing here is carried over from the lost original projec
 | Current phase | Phase 1 — architecture and PDF rendering. Code and Linux tests are committed and backed up; **Phase 1 is not fully verified** because Electron, Windows and `.tsx` type-checking are still open (see ROADMAP exit criteria) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
-| Application tests (this reconstruction) | **179 run, 179 passed, 0 failed, 0 skipped** (Linux only; 173 at the previous commit plus 6 multi-open/tab regression tests) |
+| Application tests (this reconstruction) | **186 run, 186 passed, 0 failed, 0 skipped** (Linux only; 179 at the previous commit plus 7 test-runner path/exit-code regression tests) |
 | TypeScript check | Passes for all `.ts` code; **`.tsx` and Electron entry files are not type-checked** (see below) |
 | Electron app launched | **Yes, by the project owner on Windows (owner-reported, not run by me):** Node v26.13.1, npm 11.20.0, build and all 3 typechecks passed, `npm run test:electron` = 13 tests, **11 passed, 2 failed**, 0 skipped. Both failures were test defects (see below); fixes are written but **unverified on Windows until re-run**. Not available in the development workspace. |
 | Windows verified | **No.** Nothing has run on Windows. |

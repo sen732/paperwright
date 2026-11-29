@@ -17,6 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { childArgs } from './test-runner-args';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const diagnostics = path.join(root, 'tests', 'support', 'diagnostics.ts');
@@ -75,16 +76,12 @@ function runFile(file: string): Promise<FileResult> {
   const started = Date.now();
   process.stdout.write(`\n=== ${rel} (bound ${boundMs / 1000}s) ===\n`);
   return new Promise((resolve) => {
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--import', diagnostics, '--test', '--test-reporter=spec', file],
-      {
-        cwd: root,
-        detached: process.platform !== 'win32',
-        env: { ...process.env, PAPERWRIGHT_TEST_DEADLINE_MS: String(boundMs) },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
+    const child = spawn(process.execPath, childArgs(file, diagnostics), {
+      cwd: root,
+      detached: process.platform !== 'win32',
+      env: { ...process.env, PAPERWRIGHT_TEST_DEADLINE_MS: String(boundMs) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     let timedOut = false;
     const take = (chunk: Buffer, sink: NodeJS.WriteStream): void => {
