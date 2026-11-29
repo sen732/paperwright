@@ -1,6 +1,6 @@
 /** Shared helpers for browser tests: build, serve, launch, and DOM probes. */
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,10 +11,36 @@ import { startStaticServer, type StaticServer } from '../support/static-server';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const distRenderer = path.join(root, 'dist', 'renderer');
 
-export function buildApp(): void {
-  execFileSync(process.execPath, ['--import', 'tsx', path.join(root, 'scripts', 'build.ts')], {
-    cwd: root,
-    stdio: 'pipe',
+/**
+ * Builds dist/ in a child process that is BOUNDED and does not block this process's event loop.
+ *
+ * It used to be a synchronous call with no limit: if the build ever stalled (antivirus holding a
+ * file in dist/ on Windows, a locked directory, a hung child), the whole test process froze with no
+ * output and nothing - not a watchdog, not Ctrl+C handling - could run. Now a stall fails this hook
+ * after `BUILD_TIMEOUT_MS` with the build's own output attached.
+ */
+const BUILD_TIMEOUT_MS = 120_000;
+
+export function buildApp(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      ['--import', 'tsx', path.join(root, 'scripts', 'build.ts')],
+      { cwd: root, timeout: BUILD_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve();
+          return;
+        }
+        const timedOut = 'killed' in error && error.killed === true;
+        reject(
+          new Error(
+            `${timedOut ? `Build timed out after ${BUILD_TIMEOUT_MS / 1000}s` : `Build failed (${error.message})`}.\n` +
+              `--- build stdout ---\n${stdout}\n--- build stderr ---\n${stderr}`,
+          ),
+        );
+      },
+    );
   });
 }
 
@@ -28,9 +54,15 @@ export interface Harness {
 }
 
 export async function startHarness(): Promise<Harness> {
-  buildApp();
+  await buildApp();
   const server = await startStaticServer(distRenderer);
-  const browser = await chromium.launch();
+  let browser: Browser;
+  try {
+    browser = await chromium.launch({ timeout: 60_000 });
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwright-browser-'));
   return {
     server,
@@ -47,10 +79,27 @@ export async function startHarness(): Promise<Harness> {
       fs.writeFileSync(file, bytes);
       return file;
     },
+    // Every step runs even if an earlier one throws, so a failed browser close can never leave the
+    // HTTP server (an event-loop handle) open; the first failure is still reported.
     close: async () => {
-      await browser.close();
-      await server.close();
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      const failures: unknown[] = [];
+      try {
+        await browser.close();
+      } catch (error) {
+        failures.push(error);
+      }
+      try {
+        await server.close();
+      } catch (error) {
+        failures.push(error);
+      }
+      try {
+        // Windows may briefly hold files (antivirus, just-closed browser): retry instead of failing.
+        fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (error) {
+        failures.push(error);
+      }
+      if (failures.length > 0) throw failures[0];
     },
   };
 }

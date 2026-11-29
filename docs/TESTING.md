@@ -66,6 +66,57 @@ first 6 full runs) although it passed 14/14 in isolation.
 - **Limit:** intermittent failures can still exist elsewhere. Eight clean runs
   lower, but do not remove, that possibility.
 
+## Windows `npm test` stall (reported 2026-11-29): diagnosis status
+
+Owner-reported: Windows, Node v26.13.1, commit 5b2aee1. `npm ci`, the three typechecks,
+the build and the real-Electron tests passed. `npm test` ran the browser tests, stalled,
+and after Ctrl+C reported "Promise resolution is still pending but the event loop has
+already resolved" across browser, engine and unit files.
+
+- **Established (reproduced on Linux, Node 22):** that message is how Node's test runner
+  reports every test that was still pending when the process was interrupted (and for a
+  test awaiting a promise when nothing keeps the event loop alive). After Ctrl+C it
+  appears for queued files that never ran, including pure unit tests. So the many-file
+  message is a symptom of the interrupt, **not** many separate failures. The real fault is
+  the single earlier stall, which first appeared during the browser tests.
+- **NOT established:** what stalled. It has not been reproduced: the full suite passes on
+  Linux/Node 22 (179/179, repeated), and Node 26 and Windows are not available in the
+  development workspace. No root cause is claimed.
+- **Hazards found by reading the code (fixed, but not proven to be the cause):**
+  the browser harness built the app with a *synchronous* child process and no limit, so
+  any stall there would freeze the entire test process silently (no watchdog or Ctrl+C
+  handling can run); `close()` could leave the HTTP server open if closing the browser
+  threw; Windows file-locking could fail temp-dir cleanup; and `test:browser` ran two files
+  in parallel, both rebuilding `dist/`.
+- **Changes (no test skipped, filtered or weakened; no assertion or timeout changed):**
+  `scripts/run-tests.ts` runs each file in its own process, one at a time, with a
+  wall-clock bound (300 s browser, 180 s others), kills the whole process tree on expiry,
+  prints the in-progress test and live handle kinds first (`tests/support/diagnostics.ts`),
+  prints a per-file summary, and exits non-zero on any failure, timeout, cancellation,
+  skip or interruption. `buildApp` is now asynchronous with a 120 s bound and its
+  own output in the error; Chromium launch is bounded (60 s); `close()` always runs every
+  step and retries Windows file removal. `npm test`/`test:unit`/`test:engine`/`test:browser`
+  use the runner; the original command remains as `npm run test:raw`.
+- **Status:** Linux 179/179 through the new runner. **The Windows full suite is not
+  verified** until the owner's run reports `RESULT: ALL FILES COMPLETED AND PASSED`.
+
+### Targeted reproduction commands (Windows PowerShell)
+
+```powershell
+git pull --ff-only
+npm ci
+npm test                                   # bounded runner; read the Summary table
+node --version                             # record it; Node 22 LTS is the supported baseline
+# If a file is TIMED OUT, run just it, and send the full output:
+node --import tsx scripts/run-tests.ts tests/browser/tabs.test.ts
+node --import tsx scripts/run-tests.ts tests/browser/viewer.test.ts
+# Shorter bound, to get the diagnostics sooner:
+$env:PAPERWRIGHT_FILE_TIMEOUT_S=90; npm run test:browser; Remove-Item Env:PAPERWRIGHT_FILE_TIMEOUT_S
+# Compare with the old unbounded runner (Ctrl+C if it stalls):
+npm run test:raw
+# Isolate Node 26 from Windows: repeat with Node 22 LTS (nvm-windows / fnm) and compare.
+```
+
 ## Electron integration tests: first Windows run 11/13 (owner-reported)
 
 First real run (project owner, Windows, Node v26.13.1): 13 tests, 11 passed, 2 failed,
