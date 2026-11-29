@@ -6,15 +6,15 @@ produced by running the suite in this reconstruction.
 
 ## Latest full run
 
-Date: 2026-11-27. Platform: **Linux (cloud container) only.** Node v22.23.5,
+Date: 2026-11-29 (3 consecutive full runs). Platform: **Linux (cloud container) only.** Node v22.23.5,
 pdfjs-dist 6.2.108, Playwright 1.63.0 with Chromium build 1243, pdf-lib 1.17.1.
 
 | Suite | Tests | Passed | Failed | Skipped |
 | --- | --- | --- | --- | --- |
 | Unit (`tests/unit`) | 85 | 85 | 0 | 0 |
 | Engine (`tests/engine`) | 60 | 60 | 0 | 0 |
-| Browser (`tests/browser`, real Chromium) | 28 | 28 | 0 | 0 |
-| **Total** | **173** | **173** | **0** | **0** |
+| Browser (`tests/browser`, real Chromium) | 34 | 34 | 0 | 0 |
+| **Total** | **179** | **179** | **0** | **0** |
 
 Commands: `npm test` (all), `npm run test:unit`, `npm run test:engine`,
 `npm run test:browser`, `npm run typecheck`, `npm run build`.
@@ -66,7 +66,15 @@ first 6 full runs) although it passed 14/14 in isolation.
 - **Limit:** intermittent failures can still exist elsewhere. Eight clean runs
   lower, but do not remove, that possibility.
 
-## Electron integration tests: written, never executed
+## Electron integration tests: first Windows run 11/13 (owner-reported)
+
+First real run (project owner, Windows, Node v26.13.1): 13 tests, 11 passed, 2 failed,
+0 skipped. Both failures were test defects, fixed in the next commit and **not yet
+re-run on Windows**: a tab count taken after the first of two sequentially opened
+files, and a second test depending on state the first left behind. Details in
+STATUS.md. The sections below are the original design notes.
+
+## Electron integration tests: written (originally never executed)
 
 `tests/electron/app.electron.ts` (run with `npm run test:electron`) launches the
 built app in **real Electron** through Playwright's Electron support, with no

@@ -43,9 +43,11 @@ import {
 } from '../support/fixtures';
 import {
   ACTIVE_HOST,
+  activateTab,
   layoutMetrics,
   pageInputValue,
   waitForPageRendered,
+  waitForTabCount,
   zoomLabel,
 } from '../browser/harness';
 
@@ -240,18 +242,23 @@ describe('real Electron: opening and viewing through the real IPC path', suite, 
   it('opens PDFs chosen in the dialog: tabs, rendering, thumbnails, page count', async () => {
     await answerOpenDialog(run.app, [multiPath, textPath]);
     await run.window.click('button[title="Open PDF (Ctrl+O)"]');
-    await run.window.waitForSelector('.pw-tab');
+    // Files open one after another, so wait for the FULL set (fails fast if a file errors).
+    await waitForTabCount(run.window, 2);
     assert.equal(await run.window.locator('.pw-tab').count(), 2);
     const active = run.window.locator('.pw-tab.is-active');
     assert.match((await active.textContent()) ?? '', /text\.pdf|multi\.pdf/);
     // Switch to the multi-page document and check real rendering.
-    await run.window.locator('.pw-tab', { hasText: 'multi.pdf' }).locator('[role="tab"]').click();
+    await activateTab(run.window, 'multi.pdf');
     await waitForPageRendered(run.window, 1);
     assert.equal(await run.window.locator('.pw-thumb-host:not([hidden]) .pw-thumb').count(), 6);
     assert.deepEqual(run.problems, []);
   });
 
   it('navigates and zooms the active document', async () => {
+    // Do not depend on state left by the previous test: the last-opened file (one page) is active
+    // by default, so select the six-page document explicitly.
+    await activateTab(run.window, 'multi.pdf');
+    await waitForPageRendered(run.window, 1);
     await run.window.click('button[title="Next page"]');
     await run.window.waitForFunction(() => {
       const input = document.querySelector('input[aria-label="Page number"]') as HTMLInputElement | null;

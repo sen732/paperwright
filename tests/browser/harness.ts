@@ -114,6 +114,46 @@ export async function openFiles(session: AppSession, files: string[]): Promise<v
 }
 
 /**
+ * Waits until exactly `expected` document tabs exist.
+ *
+ * Several files are opened ONE AFTER ANOTHER (open, read info, add the tab, then the next file), so
+ * tabs appear one at a time. Waiting for "a tab exists" is satisfied by the first file while the
+ * rest are still opening; a count taken right then is too low. (That produced `Expected 2, Actual
+ * 1` in the real-Electron test "opens PDFs chosen in the dialog" on Windows.)
+ *
+ * If an error notice appears before the expected count is reached (a file really failed to open),
+ * this fails immediately with the app's own message instead of waiting out the timeout, so
+ * "still opening" and "failed" are distinguishable.
+ */
+export async function waitForTabCount(page: Page, expected: number, timeout = 20_000): Promise<void> {
+  const handle = await page.waitForFunction(
+    (n) => {
+      const count = document.querySelectorAll('.pw-tab').length;
+      const alert = document.querySelector('[role="alert"]')?.textContent ?? null;
+      return count === n || alert !== null ? { count, alert } : false;
+    },
+    expected,
+    { timeout },
+  );
+  const result = await handle.jsonValue();
+  if (result && result.count !== expected) {
+    throw new Error(
+      `Expected ${expected} document tab(s) but found ${result.count} when the app reported: ${result.alert ?? '(no message)'}`,
+    );
+  }
+}
+
+/** Activates the tab with exactly this document name and waits until it is the active one. */
+export async function activateTab(page: Page, name: string, timeout = 20_000): Promise<void> {
+  await page.getByRole('tab', { name, exact: true }).click({ timeout });
+  await page.waitForFunction(
+    (n) => document.querySelector('.pw-tab.is-active [role="tab"]')?.textContent === n,
+    name,
+    { timeout },
+  );
+}
+
+/**
  * Waits until the given 1-based page of the active document has a painted canvas and a text layer
  * that are both CURRENT, i.e. drawn for the page's present on-screen size.
  *

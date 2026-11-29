@@ -12,9 +12,9 @@ what is true **now**. Nothing here is carried over from the lost original projec
 | Current phase | Phase 1 — architecture and PDF rendering. Code and Linux tests are committed and backed up; **Phase 1 is not fully verified** because Electron, Windows and `.tsx` type-checking are still open (see ROADMAP exit criteria) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
-| Application tests (this reconstruction) | **173 run, 173 passed, 0 failed, 0 skipped** (Linux only; 167 at the Phase 1 checkpoint plus 6 window-configuration tests) |
+| Application tests (this reconstruction) | **179 run, 179 passed, 0 failed, 0 skipped** (Linux only; 173 at the previous commit plus 6 multi-open/tab regression tests) |
 | TypeScript check | Passes for all `.ts` code; **`.tsx` and Electron entry files are not type-checked** (see below) |
-| Electron app launched | **No.** Electron is not installed in the development workspace. |
+| Electron app launched | **Yes, by the project owner on Windows (owner-reported, not run by me):** Node v26.13.1, npm 11.20.0, build and all 3 typechecks passed, `npm run test:electron` = 13 tests, **11 passed, 2 failed**, 0 skipped. Both failures were test defects (see below); fixes are written but **unverified on Windows until re-run**. Not available in the development workspace. |
 | Windows verified | **No.** Nothing has run on Windows. |
 | Backup | Phase 1 checkpoint `37c2bc829a776df2d6c92d53e366a3445574d576` is on `sen732/paperwright` `main` (fast-forward from `775d9a4`, no force). Verified: remote hash equals local; a fresh clone builds, type-checks, and passes 167/167 tests. See `docs/BACKUP.md`. |
 
@@ -162,3 +162,25 @@ machine with registry access (ideally Windows 10/11 as well as one other OS):
    `npm run typecheck:electron`, and fix whatever they report.
 3. Run `npm run build`, `npm test` and `npm run test:electron`.
 4. Work through `docs/WINDOWS-VERIFICATION.md` and record the results.
+
+## Windows Electron results and diagnosis (2026-11-29)
+
+Owner-reported (Windows): 11/13 real-Electron tests passed; 2 failed.
+
+1. `opens PDFs chosen in the dialog` — `Expected 2 / Actual 1` at the tab count.
+   **Cause: test race.** Files open one after another and the test counted tabs as
+   soon as the first appeared. Reproduced in Chromium through the file-input path
+   (6/6 runs: tab count always goes 1 then 2; no tab lost). It was not reproduced
+   through Electron IPC, and the first file did arrive over IPC, so IPC is not
+   implicated by the evidence, but only a Windows re-run confirms it.
+2. `navigates and zooms the active document` — 30 s timeout. **Cause: cascade.**
+   Test 1 aborted before switching tabs; the last-opened file (one page) was active,
+   so "Next page" correctly stayed on page 1. Not a viewer defect.
+
+Fix: harness helpers `waitForTabCount` (waits for the full count; fails immediately
+with the app's own message if a file errors) and `activateTab`; test 1 uses the
+first; test 2 now selects `multi.pdf` itself instead of relying on test 1. No
+assertion was removed or weakened and no timeout was raised. New regression tests:
+`tests/browser/tabs.test.ts`. **Phase 1 stays NOT fully verified** until the
+Electron tests pass on Windows, the manual checklist is done and a lockfile is
+committed and checked with `npm ci`.
