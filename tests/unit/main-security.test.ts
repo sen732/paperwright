@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   APP_ENTRY_URL,
@@ -12,7 +13,9 @@ import {
 } from '../../src/main/security';
 import { ALL_IPC_CHANNELS, IPC_CHANNELS, isOpenPdfFilesResult } from '../../src/shared/ipc';
 
-const ROOT = '/opt/app/renderer';
+// Resolved for the current platform: '/opt/app/renderer' on POSIX, 'C:\\opt\\app\\renderer' on Windows.
+const ROOT = path.resolve('/opt/app/renderer');
+const SECRET = path.resolve(ROOT, '..', 'secret');
 
 describe('Content-Security-Policy', () => {
   const csp = buildContentSecurityPolicy();
@@ -80,9 +83,12 @@ describe('navigation and sender checks', () => {
 
 describe('resolveAppAsset (path traversal protection)', () => {
   it('maps normal requests to files inside the root', () => {
-    assert.equal(resolveAppAsset(ROOT, `${APP_ORIGIN}/index.html`), `${ROOT}/index.html`);
-    assert.equal(resolveAppAsset(ROOT, `${APP_ORIGIN}/pdfjs/cmaps/a.bcmap`), `${ROOT}/pdfjs/cmaps/a.bcmap`);
-    assert.equal(resolveAppAsset(ROOT, `${APP_ORIGIN}/`), `${ROOT}/index.html`);
+    assert.equal(resolveAppAsset(ROOT, `${APP_ORIGIN}/index.html`), path.join(ROOT, 'index.html'));
+    assert.equal(
+      resolveAppAsset(ROOT, `${APP_ORIGIN}/pdfjs/cmaps/a.bcmap`),
+      path.join(ROOT, 'pdfjs', 'cmaps', 'a.bcmap'),
+    );
+    assert.equal(resolveAppAsset(ROOT, `${APP_ORIGIN}/`), path.join(ROOT, 'index.html'));
   });
 
   it('rejects other origins and schemes', () => {
@@ -100,14 +106,23 @@ describe('resolveAppAsset (path traversal protection)', () => {
       `${APP_ORIGIN}/..%5csecret`,
       `${APP_ORIGIN}/a%00b`,
       `${APP_ORIGIN}/%`,
+      // Windows-specific shapes: a drive letter or backslashes smuggled into the path.
+      `${APP_ORIGIN}/C:/Windows/win.ini`,
+      `${APP_ORIGIN}/C%3A%5CWindows%5Cwin.ini`,
+      `${APP_ORIGIN}/..%5C..%5Csecret`,
     ];
     for (const url of attempts) {
       const resolved = resolveAppAsset(ROOT, url);
       assert.ok(
-        resolved === null || resolved.startsWith(`${ROOT}/`),
+        resolved === null || resolved.startsWith(`${ROOT}${path.sep}`),
         `${url} resolved outside the root: ${resolved}`,
       );
-      assert.notEqual(resolved, '/opt/app/secret');
+      if (resolved !== null) {
+        // Independent containment check: the path relative to the root must not climb out or be absolute.
+        const relative = path.relative(ROOT, resolved);
+        assert.ok(relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative), `${url} -> ${relative}`);
+      }
+      assert.notEqual(resolved, SECRET);
     }
   });
 

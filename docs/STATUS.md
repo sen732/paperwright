@@ -12,7 +12,7 @@ what is true **now**. Nothing here is carried over from the lost original projec
 | Current phase | Phase 1 — architecture and PDF rendering. Code and Linux tests are committed and backed up; **Phase 1 is not fully verified** because Electron, Windows and `.tsx` type-checking are still open (see ROADMAP exit criteria) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
-| Application tests (this reconstruction) | **186 run, 186 passed, 0 failed, 0 skipped** (Linux only; 179 at the previous commit plus 7 test-runner path/exit-code regression tests) |
+| Application tests (this reconstruction) | **193 run, 193 passed, 0 failed, 0 skipped** (Linux only; 186 at the previous commit plus 7 asset-directory tests). **Owner-reported Windows run of `01cd5e9`: 141 passed, 45 failed, 0 cancelled, 0 skipped** (all 34 browser tests passed); the fix for those 45 is unverified on Windows until re-run |
 | TypeScript check | Passes for all `.ts` code; **`.tsx` and Electron entry files are not type-checked** (see below) |
 | Electron app launched | **Yes, by the project owner on Windows (owner-reported, not run by me):** Node v26.13.1, npm 11.20.0, build and all 3 typechecks passed, `npm run test:electron` = 13 tests, **11 passed, 2 failed**, 0 skipped. Both failures were test defects (see below); fixes are written but **unverified on Windows until re-run**. Not available in the development workspace. |
 | Windows verified | **No.** Nothing has run on Windows. |
@@ -184,3 +184,25 @@ assertion was removed or weakened and no timeout was raised. New regression test
 `tests/browser/tabs.test.ts`. **Phase 1 stays NOT fully verified** until the
 Electron tests pass on Windows, the manual checklist is done and a lockfile is
 committed and checked with `npm ci`.
+
+## Windows full-suite result for 01cd5e9 and diagnosis (2026-11-29)
+
+Owner-reported: the bounded runner started and completed on Windows (Node v26.13.1) with
+no stall; 141 passed, 45 failed. Two causes, both Windows-only defects of mine:
+
+1. **43 engine/worker failures: pdf.js asset directories.** `Invalid factory url:
+   "C:\...\pdfjs-dist\cmaps\" must include trailing slash`. pdf.js requires the string
+   to end with a **forward** slash and then calls `fs.readFile(string + name)`; the code ended it
+   with `path.sep` (a backslash on Windows). Fix: `toPdfJsDirectory` in
+   `src/engine/node/node-engine.ts` (forward slashes; a filesystem path, not a `file:` URL,
+   because the string goes to `fs.readFile`). The browser build uses real URLs and was not affected
+   (all 34 browser tests passed). The five document-store failures in that group were this same error.
+2. **2 unit failures in `tests/unit/main-security.test.ts`: test expectations hardcoded POSIX
+   paths.** The resolver returned correct Windows paths. Expectations are now platform-aware
+   (`path.resolve`/`path.join`/`path.relative`); containment is checked two independent ways and
+   Windows-shaped attacks (drive letter, `%5C`) were added. The resolver itself is unchanged.
+
+New `tests/engine/assets.test.ts` (7 tests): the Windows string rules, the real directories'
+contract, and that pdf.js decodes text needing a CMap read from the local directory (with a
+negative control showing it fails when that directory is wrong). Linux: 193/193.
+**Windows remains unverified until the owner re-runs.**
