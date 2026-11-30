@@ -20,7 +20,7 @@ what is true **now**. Nothing here is carried over from the lost original projec
 
 | Item | State |
 | --- | --- |
-| Current phase | **Phase 1 (architecture and PDF viewer): automated verification complete on Linux and Windows; manual Windows acceptance not yet done.** Phase 1 is **not finalized**. Phase 2 has not started |
+| Current phase | **Phase 1 (architecture and PDF viewer): finalized by the owner on 2026-11-30** on the strength of the automated results below and the eight mandatory manual Windows checks (owner-reported). **Qualifications apply** (next rows and "Known gaps"): it is a viewer, not a release candidate. Phase 2: plan approved with decisions D1 to D7; **only 2.0 (research and isolated spikes) is authorized**, no production editing code ([PHASE-2-PLAN.md](PHASE-2-PLAN.md)) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
 | Full automated suite (`npm test`) | **Linux:** 206 tests, 206 passed, 0 failed, 0 skipped. **Windows (owner-reported, `e483242`):** 206 run, 206 passed, 0 failed, 0 cancelled, 0 skipped, `RESULT: ALL FILES COMPLETED AND PASSED` |
@@ -29,8 +29,8 @@ what is true **now**. Nothing here is carried over from the lost original projec
 | Production build | Windows (owner-reported): passed. Linux: passed |
 | Encrypted-PDF and corrupted-document tests (need `qpdf`) | Windows (owner-reported, qpdf 12.4.2): all 11 corrupted-document tests and the password-required / wrong-password / correct-password tests passed |
 | Reproducible install | **Yes, Windows-verified:** `package-lock.json` (generated on the owner's PC, committed as `5b2aee1`) and `npm ci` passed there. Reviewed by the assistant (see "Dependency versions") |
-| Manual Windows acceptance checklist | **Not done** (14 items; see [WINDOWS-VERIFICATION.md](WINDOWS-VERIFICATION.md)) |
-| Windows 10/11 compatibility | **Automated checks pass on one Windows PC; not "verified compatible".** Manual checks, other Windows builds, and Node 22 LTS are not covered |
+| Manual Windows acceptance | **The 8 mandatory gate checks (#1, #2, #3, #6, #7, #8, #12, #14) passed (owner-reported).** Six checks remain open and are required before public release: #4, #5, #9, #10, #11, #13 (two of them are partly covered, see [WINDOWS-VERIFICATION.md](WINDOWS-VERIFICATION.md) section 5). No screenshots or logs were supplied to the assistant |
+| Windows 10/11 compatibility | **Automated checks and 8 manual gate checks pass on one Windows PC (owner-reported); not "verified compatible".** Not covered: network-share paths, unusually long paths, 100% and 200% display scaling, Windows builds other than the owner's, Node 22 LTS |
 | Feature-complete / release-ready | **No.** Only the viewer exists; nearly all MASTER-VISION features are not started |
 | Backup | For each push made by the assistant this phase, the remote hash was checked against local and a fresh clone was inspected (the owner's lockfile commit `5b2aee1` was pulled and reviewed, not independently re-cloned). Procedure in [BACKUP.md](BACKUP.md) |
 
@@ -52,12 +52,12 @@ automated run above, not manual testing.
 | Page navigation, thumbnails | Verified (Chromium; real Electron on Windows) | `tests/browser/viewer.test.ts`, `tests/electron/app.electron.ts` |
 | View rotation | Verified (Chromium) | Includes pages with their own `/Rotate`. View only; not saved |
 | Text selection | Verified (Chromium) | Selection text matches page text; alignment checked |
-| Clipboard copy | Partially verified | Headless Chromium only; native Electron/Windows clipboard is a manual item |
+| Clipboard copy | Verified (Chromium; Windows manual, owner-reported) | The owner confirmed selecting text and copying with the native clipboard (check #6) |
 | Document information | Verified (Chromium) | Metadata read from real files |
 | Multiple tabs (state kept per tab) | Verified (Chromium; real Electron on Windows) | Opening several files adds tabs one at a time; the last opened is active |
-| Drag and drop opening | Partially verified | Synthetic DOM events only; a real drag from File Explorer is a manual item |
+| Drag and drop opening | Verified (Chromium synthetic; Windows manual, owner-reported) | The owner confirmed a real drag from File Explorer (check #7) and a dropped non-PDF showing a clear error (check #8) |
 | Error handling (bad files) | Verified (Chromium; real Electron on Windows) | Messages shown, app stays usable |
-| Native "Open" dialog | **Implemented but unverified** | Electron tests make the main process answer the dialog; the real Windows dialog is a manual item |
+| Native "Open" dialog | Verified (Windows manual, owner-reported) | Electron tests stub the dialog; the owner confirmed the real Windows dialog (check #2) |
 | Open through real preload + IPC | Verified (real Electron on Windows) | Single validated channel; file bytes read in the main process |
 | Resource cleanup | Verified (Linux) | Open/close leaves no DOM, canvases, listeners; workers terminated. Electron shutdown checks passed on Windows; Task Manager check is manual |
 | Worker infrastructure (pool, timeout, cancel, crash recovery) | Verified (Linux, Windows) | `tests/engine/workers.test.ts` |
@@ -113,11 +113,14 @@ Commits: `831b87a` (#1), `9b04c40` (#2, #3), `79ab3ac` (#4), `01cd5e9` (#5),
 
 ## Known gaps and honest caveats
 
-1. **Manual Windows acceptance has not been done** (native dialog, real drag and
-   drop from Explorer, native clipboard, paths with spaces and non-ASCII
-   characters, network share, no leftover processes in Task Manager, 150%/200%
-   display scaling, no network connections observed). The Electron tests stub the
-   native dialog.
+1. **Six manual checks remain open** (#4, #5, #9, #10, #11, #13; required before
+   public release, preferably earlier). Specifically unverified: **network-share paths and
+   unusually long paths**, **100% and 200% display scaling** (125% and 150% were
+   reported), removable-drive paths, the password-protected-PDF message seen by eye,
+   and visual sharpness. The 8 gate checks are owner-reported without screenshots or logs.
+   The check-#14 observation (Resource Monitor, no unexplained external connections)
+   **does not prove the complete absence of network functionality**; it is one
+   observation on one machine.
 2. **One Windows PC, one Node version.** Node 22 (the supported baseline in
    `engines`) has not been run on Windows; Windows 10 vs 11 and the build were
    not reported.
@@ -139,10 +142,20 @@ Commits: `831b87a` (#1), `9b04c40` (#2, #3), `79ab3ac` (#4), `01cd5e9` (#5),
     than the runtime can allow APIs that do not exist at runtime. Review when
     main-process code grows.
 
+11. **One unexplained intermittent failure.** On 2026-11-30, with only documentation
+    changed, one Linux `npm test` run reported 205 of 206 passed, 1 failed. Its output
+    was not captured, so the failing test is **unidentified**. It was not reproduced in 14
+    later full or browser-suite runs, including 7 under heavy CPU load, all 206/206. **Those
+    clean runs are useful evidence but do not establish the cause** of the failure. Cause
+    unknown; recorded as a **known risk**; flakiness cannot be ruled out. Future runs must capture full output
+    (`npm test 2>&1 | Tee-Object run.txt` on Windows) so a recurrence names the test.
+
 ## Next steps
 
-1. Owner decides the Phase 1 checkpoint (see [PHASE-1-REPORT.md](PHASE-1-REPORT.md)),
-   including which manual checks must pass before Phase 2.
-2. Owner runs the manual checklist and records results.
-3. After Phase 1 is finalized, the Phase 2 plan is prepared for approval. No
-   Phase 2 code until then. See [ROADMAP.md](ROADMAP.md).
+1. Phase 2 plan approved with decisions D1 to D7 ([PHASE-2-PLAN.md](PHASE-2-PLAN.md)).
+   **Only 2.0 (research and isolated experimental spikes) is authorized.** No production
+   PDF-writing or editing code, and no 2.1, until the owner separately approves the chosen
+   architecture.
+2. Open items carried forward are listed in the Phase 1 report and the roadmap.
+3. The comprehensive software licensing audit remains mandatory before the final
+   release checkpoint (Phase 10). Not done.

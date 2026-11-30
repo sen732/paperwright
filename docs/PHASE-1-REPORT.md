@@ -1,15 +1,16 @@
-# Phase 1 Completion Report (draft for owner approval)
+# Phase 1 Completion Report
 
 Phase 1 scope (MASTER-VISION §20): application architecture and PDF rendering.
 Baseline: commit `e483242` on `sen732/paperwright` `main`. Date: 2026-11-30.
 
-**Verdict: Phase 1 is implemented and automatically verified on Linux and on one
-Windows PC (owner-reported). It is not finalized**, because the manual Windows
-acceptance checklist has not been run and the owner has not approved this report.
-Paperwright is **not** feature-complete and **not** ready for public release: it is
-a viewer. Nearly all of MASTER-VISION (editing, page management, annotations,
-redaction, forms, OCR, conversion, security, accessibility, archival, advanced
-features, the full UI, packaging) has not been started.
+**Verdict: Phase 1 is finalized (owner decision, 2026-11-30).** It is implemented
+and automatically verified on Linux and on one Windows PC, and the eight mandatory
+manual Windows checks passed. All Windows results are **owner-reported**; the
+assistant has no screenshots or raw logs for the manual checks. Finalized does not
+mean finished: Paperwright is **not** feature-complete and **not** ready for public
+release. It is a viewer. Nearly all of MASTER-VISION (editing, page management,
+annotations, redaction, forms, OCR, conversion, security, accessibility, archival,
+advanced features, the full UI, packaging) has not been started.
 
 Evidence conventions are in [STATUS.md](STATUS.md). "Owner-reported" means the
 assistant relies on the owner's report and has not seen the raw output.
@@ -82,27 +83,28 @@ later phases: Linux-green is not Windows-green; Windows paths need explicit test
 | Rendering, navigation, zoom, text selection, thumbnails, tabs, errors, info | **Verified** by automated tests (Linux; Windows automated) |
 | Electron security configuration and CSP | **Verified** in real Electron on Windows (owner-reported); no penetration or fuzz testing |
 | Offline pdf.js assets | **Verified** (a CMap is read from the local directory; control test fails when the directory is wrong) |
-| Native Windows file dialog | **Unverified** (stubbed in tests) |
-| Real drag and drop from Explorer | **Unverified** (synthetic events only) |
-| Native clipboard copy | **Partially verified** (headless Chromium only) |
-| Paths with spaces/non-ASCII/network share via the real app | **Unverified** |
-| Display scaling 150%/200%, GPU rendering | **Unverified** |
-| No leftover processes (Task Manager); no network connections observed | **Partially verified** (Electron shutdown tests; CSP; Chromium no-external-request assertion); manual check open |
+| Native Windows file dialog | **Verified manually** (check #2, owner-reported) |
+| Real drag and drop from Explorer; dropped non-PDF shows an error | **Verified manually** (checks #7, #8, owner-reported) |
+| Native clipboard copy | **Verified manually** (check #6, owner-reported) |
+| Paths with spaces and Unicode via the real app | **Verified manually** (owner-reported). **Network-share and unusually long paths: unverified** |
+| Display scaling | **125% and 150% verified manually** (owner-reported). **100% and 200% not separately reported**; GPU rendering unverified |
+| Clean shutdown (no orphaned processes); offline operation | **Verified manually** (checks #12, #14, owner-reported) plus Electron shutdown tests. The Resource Monitor observation (no unexplained external connections) is an observation on one machine, **not proof that no network functionality exists** |
 | Real-world documents, large files, memory leaks, accessibility | **Not tested** |
 | Windows 10 vs 11, other builds, Node 22 LTS on Windows | **Not tested** |
 | Licence audit, project licence, installer | **Not done** (Phase 10) |
 
-## 5. Remaining blockers before Phase 2
+## 5. Gates and remaining items
 
-**Needed to finalize Phase 1 (owner action):**
+**Phase 1 gates: satisfied (owner-reported).** Checks #1, #2, #3, #6, #7, #8, #12 and
+#14 passed; no critical security, data-integrity or stability failure was reported.
 
-1. **Run the manual checklist** in [WINDOWS-VERIFICATION.md](WINDOWS-VERIFICATION.md).
-   **Owner decision (2026-11-30): checks #1, #2, #3, #6, #7, #8, #12 and #14 are
-   mandatory gates before Phase 2**, because they exercise what the automated tests
-   stub or cannot see. Any critical security, data-integrity or stability failure found
-   during manual testing also blocks Phase 2. Checks #4, #5, #9, #10, #11 and #13
-   stay open and must be completed before public release, preferably earlier.
-2. **Approve (or amend) this report** and the documentation set.
+**Open, required before public release (preferably earlier):** manual checks #4, #5,
+#9, #10, #11 and #13. #9 and #13 are partly covered (spaces/Unicode paths; 125% and
+150% scaling); network-share paths, unusually long paths, 100% and 200% scaling, and
+the other four checks are not done.
+
+**There is no remaining Phase 1 blocker to starting Phase 2 planning.** Phase 2
+*implementation* still requires the owner's explicit authorization of the plan.
 
 **Not blockers, but recorded risks carried into Phase 2:**
 
@@ -129,12 +131,10 @@ later phases: Linux-green is not Windows-green; Windows paths need explicit test
 Acrobat-class editor with no fake or placeholder features. The feature matrix lists
 every section by status.
 
-## 7. Decision requested
+## 7. Decisions
 
-- Documentation checkpoint: approved by the owner on 2026-11-30 (this report, STATUS,
-  TESTING, WINDOWS-VERIFICATION, ROADMAP, FEATURE-MATRIX, THIRD-PARTY, BACKUP). That
-  approval is **not** approval of Phase 1 as final.
-- Manual gates: decided (see section 5). Once they pass, the Phase 2 plan (real page
-  management and content editing, with regression tests, offline operation and
-  Windows compatibility, within the full MASTER-VISION scope) is prepared for the
-  owner's approval. No Phase 2 code is written before the owner explicitly authorizes it.
+- Documentation checkpoint `36d7500`: approved by the owner.
+- Phase 1: finalized by the owner on 2026-11-30 with the qualifications above.
+- Next: the Phase 2 plan ([PHASE-2-PLAN.md](PHASE-2-PLAN.md)) was approved with decisions
+  D1 to D7. Only 2.0 (research and isolated spikes) is authorized; production PDF writing
+  needs the owner's separate approval of the chosen architecture.

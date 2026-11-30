@@ -9,14 +9,14 @@ Columns for each implemented feature: Engine = automated engine tests, UI =
 automated UI tests, Real doc = tested on real-world documents (none yet),
 Platform = where it was verified. **Windows** below means the owner-reported
 automated run on `e483242` (full suite 206/206 and real Electron 13/13), **not**
-manual testing; manual Windows acceptance has not been done.
+the 8 mandatory manual Windows gates passed (owner-reported); six manual checks remain open.
 
 ## Phase 1 — Viewer (implemented; automated verification complete, manual acceptance open)
 
 | Feature | Status | Engine | UI | Real doc | Platform | Limitations |
 | --- | --- | --- | --- | --- | --- | --- |
 | Open local PDF (bytes) | Verified | Pass | Pass | No | Linux, Windows (automated) | Encrypted PDFs rejected |
-| Open via native dialog | Partially verified | Logic tested | Real Electron IPC with the dialog **stubbed** | No | Windows (automated, stubbed dialog) | The real Windows dialog is a manual check |
+| Open via native dialog | Verified | Logic tested | Real Electron IPC with the dialog stubbed | No | Windows (automated; real dialog manual, owner-reported) | |
 | Page rendering | Verified | Pass | Pass | No | Linux, Windows (automated) | Generated fixtures only |
 | Page navigation (next/prev/number box/scroll) | Verified | Layout unit tests | Pass | No | Linux, Windows (automated) | |
 | Thumbnails | Verified | — | Pass | No | Linux, Windows (automated) | |
@@ -24,10 +24,10 @@ manual testing; manual Windows acceptance has not been done.
 | Fit width / fit page | Verified | Pass | Pass | No | Linux | |
 | View rotation | Verified | Pass | Pass | No | Linux | View only; not saved to file |
 | Text selection | Verified | Pass | Pass | No | Linux | |
-| Text copying | Partially verified | — | Pass (headless Chromium) | No | Linux | Native Electron/Windows clipboard untested (manual) |
+| Text copying | Verified | — | Pass (headless Chromium) | No | Linux; Windows manual (owner-reported) | |
 | Document information | Verified | Pass | Pass | No | Linux | |
 | Multiple tabs | Verified | Pass | Pass | No | Linux, Windows (automated) | |
-| Drag-and-drop opening | Partially verified | — | Pass (synthetic events) | No | Linux | Not a real OS drag from Explorer (manual) |
+| Drag-and-drop opening | Verified | — | Pass (synthetic events) | No | Linux; Windows manual real drag (owner-reported) | |
 | Basic error handling | Verified | Pass | Pass | No | Linux, Windows (automated) | Password entry unsupported (reported, not prompted) |
 | Keyboard shortcuts for zoom | Verified | — | Pass | No | Linux | |
 | High-DPI rendering | Verified | — | Pass | No | Linux | |

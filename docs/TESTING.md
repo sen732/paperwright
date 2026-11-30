@@ -79,6 +79,10 @@ first 6 full runs) although it passed 14/14 in isolation.
   the three affected tests passed 49/49 repeated runs under heavy CPU load.
 - **Limit:** intermittent failures can still exist elsewhere. Eight clean runs
   lower, but do not remove, that possibility.
+- **Update 2026-11-30:** that possibility materialized once. A Linux `npm test` run reported
+  205/206 with only documentation changed; its output was not captured, so the test is
+  unidentified, and 14 later runs (7 under CPU load) were all 206/206. Recorded as an open
+  item in STATUS.md; capture full output of every run.
 
 ## Windows `npm test` stall (reported 2026-11-29): history and diagnosis status
 
@@ -180,14 +184,14 @@ failures being test defects, see STATUS.md).
 | Requirement (§17) | Status |
 | --- | --- |
 | Unit, engine, UI, Electron integration tests | Done for the Phase 1 viewer (counts above) |
-| Windows compatibility testing | **Partial.** One Windows PC, Node 26, automated tests only. Manual checklist not done; Node 22 and other Windows builds not tested |
+| Windows compatibility testing | **Partial.** One Windows PC, Node 26: automated tests plus the 8 mandatory manual gates (owner-reported). Six manual checks open; network-share/long paths, 100%/200% scaling, Node 22 and other Windows builds not tested |
 | Real-world document testing | **Not done.** Fixtures are synthetic |
 | Large-file performance testing | **Not done** |
 | Memory-leak testing | Only an open/close accumulation test (DOM, canvases, listeners); no heap measurement |
 | Security testing | Policy logic, CSP enforcement and path containment tested (including Windows-shaped inputs); no penetration or fuzz testing |
 | Accessibility testing | **Not done** |
 | Independent PDF parser validation, save-and-reopen | Not applicable yet (the viewer does not write PDFs); **required from Phase 2 on** |
-| Native dialog, real drag and drop, native clipboard | **Not tested** (manual) |
+| Native dialog, real drag and drop, native clipboard | Manually verified on one Windows PC (owner-reported); not automated |
 
 ## Known test-environment notes
 

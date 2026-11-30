@@ -1,15 +1,15 @@
 # Windows and Electron Verification Guide
 
 This file separates **automated verification** (run by the test suites) from
-**manual verification** (a person using the app). Only the first has been done.
+**manual verification** (a person using the app). Both have now been done for the Phase 1 gates, as owner-reported results; the assistant has no screenshots or logs.
 
 ## 1. Result summary
 
 | Layer | State |
 | --- | --- |
 | Automated, Windows | **Passed (owner-reported)**, commit `e483242`, see section 2 |
-| Manual acceptance on Windows | **Not done.** 14 checks in section 5, all open |
-| Windows compatibility claim | **Not made.** One Windows PC and Node v26.13.1 passed the automated checks; that is evidence, not a compatibility certificate |
+| Manual acceptance on Windows | **The 8 mandatory gate checks passed (owner-reported, 2026-11-30).** Six checks stay open (section 5) |
+| Windows compatibility claim | **Not made.** One Windows PC and Node v26.13.1 passed the automated checks and the 8 gate checks; that is evidence, not a compatibility certificate |
 
 ## 2. Automated verification results (owner-reported)
 
@@ -64,33 +64,32 @@ still wanted.
 - Node.js **22.13 or newer**; Git; qpdf (for `npm test`).
 - Internet for the one-time install (Paperwright itself is offline).
 
-## 5. Manual acceptance checklist (NOT YET DONE)
+## 5. Manual acceptance checklist
 
 **Owner decision (2026-11-30): #1, #2, #3, #6, #7, #8, #12 and #14 are mandatory gates before Phase 2.**
 Any critical security, data-integrity or stability failure found while testing also
 blocks Phase 2. #4, #5, #9, #10, #11 and #13 stay open and must be done before public
 release, preferably earlier.
 
-Run `npm run build` then `npm start`. Record Pass / Fail / Notes for each. "Auto"
-shows what the automated suite already covers *in part*; it does not replace the
-manual check.
+Run `npm run build` then `npm start`. "Auto" shows what the automated suite already
+covers *in part*; it does not replace the manual check. "Result" is the owner's report.
 
 | # | Check | Auto coverage | Result |
 | --- | --- | --- | --- |
-| 1 | App starts and shows a window titled "Paperwright" | Startup tested in Electron | |
-| 2 | **Open** button shows the **native Windows file dialog** filtered to PDF | None (dialog stubbed) | |
-| 3 | Select 2 PDFs in the dialog; both open in separate tabs | Opening via IPC tested with a stubbed dialog | |
-| 4 | Pages render sharply; thumbnails appear; clicking a thumbnail jumps to the page | Render and thumbnails tested; sharpness is visual | |
-| 5 | Zoom in/out, Fit width, Fit page, rotate view all work | Tested in Chromium and Electron | |
-| 6 | Select text with the mouse and press **Ctrl+C**; paste into Notepad and confirm the text | Selection tested; native clipboard not | |
-| 7 | **Drag a PDF from File Explorer** onto the window; it opens | Synthetic DOM events only | |
-| 8 | Drag a non-PDF onto the window; a clear error appears and the app still works | Synthetic events only | |
-| 9 | Open a path with spaces and non-ASCII characters (e.g. `C:\Users\Test User\Документы\файл é.pdf`) | Temp-dir paths only | |
-| 10 | Open a PDF on a network share or removable drive, if you have one | None | |
-| 11 | Open a password-protected PDF; it reports that this is unsupported (no crash) | Engine tests with qpdf files; UI message not checked by eye | |
-| 12 | Close all tabs, then close the window; Task Manager shows **no leftover Paperwright/Electron processes** | Electron shutdown checks passed | |
-| 13 | Windows display scaling at 150% and 200%: pages stay sharp, UI usable | None | |
-| 14 | While the app is open, confirm it makes **no network connections** (Resource Monitor, Network tab) | Chromium tests assert no non-local requests; CSP enforced | |
+| 1 | App starts and shows a window titled "Paperwright" | Startup tested in Electron | **PASS** (owner-reported): starts, stays responsive, title "Paperwright" |
+| 2 | **Open** button shows the **native Windows file dialog** filtered to PDF | None (dialog stubbed) | **PASS** (owner-reported): native Windows dialog |
+| 3 | Select 2 PDFs in the dialog; both open in separate tabs | Opening via IPC tested with a stubbed dialog | **PASS** (owner-reported; confirmed on request, since the owner's first list did not name it) |
+| 4 | Pages render sharply; thumbnails appear; clicking a thumbnail jumps to the page | Render and thumbnails tested; sharpness is visual | Open (not reported) |
+| 5 | Zoom in/out, Fit width, Fit page, rotate view all work | Tested in Chromium and Electron | Open (not reported) |
+| 6 | Select text with the mouse and press **Ctrl+C**; paste into Notepad and confirm the text | Selection tested; native clipboard not | **PASS** (owner-reported): native clipboard |
+| 7 | **Drag a PDF from File Explorer** onto the window; it opens | Synthetic DOM events only | **PASS** (owner-reported): real drag from File Explorer |
+| 8 | Drag a non-PDF onto the window; a clear error appears and the app still works | Synthetic events only | **PASS** (owner-reported; confirmed on request) |
+| 9 | Open a path with spaces and non-ASCII characters (e.g. `C:\Users\Test User\Документы\файл é.pdf`) | Temp-dir paths only | **Partly covered:** the owner reported paths with spaces and Unicode characters passing. **Unusually long paths are unverified.** Open |
+| 10 | Open a PDF on a network share or removable drive, if you have one | None | Open (network-share and removable-drive paths **unverified**) |
+| 11 | Open a password-protected PDF; it reports that this is unsupported (no crash) | Engine tests with qpdf files; UI message not checked by eye | Open (not reported) |
+| 12 | Close all tabs, then close the window; Task Manager shows **no leftover Paperwright/Electron processes** | Electron shutdown checks passed | **PASS** (owner-reported): clean shutdown, no orphaned processes |
+| 13 | Windows display scaling at 150% and 200%: pages stay sharp, UI usable | None | **Partly covered:** 125% and 150% reported passing. **100% and 200% were not separately reported.** Open |
+| 14 | While the app is open, confirm it makes **no network connections** (Resource Monitor, Network tab) | Chromium tests assert no non-local requests; CSP enforced | **PASS** (owner-reported): no unexplained external connections seen. **This is an observation, not proof that no network functionality exists.** |
 
 ## 6. Manual results to report back
 
@@ -105,8 +104,8 @@ manual check.
 
 - Antivirus software can slow or block the first Electron launch and may hold
   files in `dist/` (the build and test harness retry or fail with output).
-- Path handling: all Windows-only defects found so far were path-related
-  (backslash separators, drive letters, `--import` file URLs); manual check 9 and
-  10 target more of the same class.
+- Path handling: four of the eight issues found in Phase 1 validation were Windows path
+  handling (backslash separators, drive letters, `--import` file URLs, containment of
+  drive-letter segments); network-share and long-path checks target more of the same class.
 - On Linux as root the Electron test adds `--no-sandbox`; this is test-only and
   not needed on Windows.
