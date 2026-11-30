@@ -12,7 +12,7 @@ what is true **now**. Nothing here is carried over from the lost original projec
 | Current phase | Phase 1 — architecture and PDF rendering. Code and Linux tests are committed and backed up; **Phase 1 is not fully verified** because Electron, Windows and `.tsx` type-checking are still open (see ROADMAP exit criteria) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
-| Application tests (this reconstruction) | **193 run, 193 passed, 0 failed, 0 skipped** (Linux only; 186 at the previous commit plus 7 asset-directory tests). **Owner-reported Windows run of `01cd5e9`: 141 passed, 45 failed, 0 cancelled, 0 skipped** (all 34 browser tests passed); the fix for those 45 is unverified on Windows until re-run |
+| Application tests (this reconstruction) | **206 run, 206 passed, 0 failed, 0 skipped** (Linux only; 193 at the previous commit plus 13 path-containment tests). **Owner-reported Windows run of `01cd5e9`: 141 passed, 45 failed, 0 cancelled, 0 skipped** (all 34 browser tests passed); the fix for those 45 is unverified on Windows until re-run |
 | TypeScript check | Passes for all `.ts` code; **`.tsx` and Electron entry files are not type-checked** (see below) |
 | Electron app launched | **Yes, by the project owner on Windows (owner-reported, not run by me):** Node v26.13.1, npm 11.20.0, build and all 3 typechecks passed, `npm run test:electron` = 13 tests, **11 passed, 2 failed**, 0 skipped. Both failures were test defects (see below); fixes are written but **unverified on Windows until re-run**. Not available in the development workspace. |
 | Windows verified | **No.** Nothing has run on Windows. |
@@ -206,3 +206,39 @@ New `tests/engine/assets.test.ts` (7 tests): the Windows string rules, the real 
 contract, and that pdf.js decodes text needing a CMap read from the local directory (with a
 negative control showing it fails when that directory is wrong). Linux: 193/193.
 **Windows remains unverified until the owner re-runs.**
+
+## Windows security finding: `resolveAppAsset` and `C:/...` request paths (2026-11-29)
+
+Owner-reported (Windows, 193 tests: 192 passed, 1 failed): `paperwright://app/C:/Windows/win.ini`
+failed the independent containment check in `rejects traversal in every encoding`.
+
+**What the evidence shows, and what it does not:**
+- The old resolver returned `<root>\C:\Windows\win.ini` (reproduced with `path.win32`), a path
+  that is *lexically inside* the root and passed the old string-prefix check. The text
+  `C:\Windows\win.ini` in the failure message is the `path.relative()` value printed by the
+  test's own stricter check, not the resolved path. So **it was not shown to return a file
+  outside the root.** It was a real containment-logic weakness: a drive-letter segment, and
+  also NTFS alternate-data-stream (`index.html:stream`) and device-name (`CON`, `NUL`)
+  segments, passed validation and relied on Windows to reject them.
+- **Not established:** what Windows `fs.readFile` does with `<root>\C:\Windows\win.ini`, `name:stream`
+  or `CON`. That was not run (no Windows here). Whether the old code could actually serve a file
+  outside the root is therefore **not proven either way**; the safer assumption was made and fixed.
+- Exposure: only pages already running on the `paperwright://app` origin can request these
+  URLs (strict CSP, no remote content), so exploiting it would first need script in the renderer.
+- The WHATWG URL parser collapses `/../x` and its `%2e` spellings to `/x` (inside the root)
+  before the resolver sees it; encoded slashes (`..%2f`) are not collapsed and are refused.
+  Symlinks/junctions inside the root are out of scope (the root is produced by the build).
+
+**Fix (`src/main/security.ts`):** the URL path is decoded once, split into segments, and each
+must be a plain name (platform-independently rejects `.`/`..`, `:`, backslashes, control
+characters, Windows-forbidden characters, trailing dot/space, Windows device names, empty
+segments); credentials in the URL are refused; containment is then decided with
+`path.relative` (drive- and case-aware), not a string prefix. `resolveAppAsset` takes an optional
+`pathApi` so Windows (`path.win32`) and POSIX rules are both tested on any platform.
+
+**Tests:** 13 new in `tests/unit/main-security.test.ts` (existing malicious inputs unchanged):
+the exact exploit, ~45 attack inputs under both rule sets, exact expectations for
+parser-collapsed forms, double encoding, every real pdf.js asset name and all 205 files of the
+built `dist/renderer` still resolve, and a real-file-system check with a secret beside the
+root. Against the old resolver 9 of them fail. Linux 206/206. **Windows remains unverified
+until the owner re-runs; the real Electron protocol handler was not re-run here.**

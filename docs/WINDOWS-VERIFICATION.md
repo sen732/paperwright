@@ -52,7 +52,7 @@ npm test                    # unit, engine, and real-Chromium browser tests
 npm run test:electron       # real Electron (skips with a message if Electron is missing)
 ```
 
-Expected on Linux (already observed): `npm test` = 193 passed, 0 failed.
+Expected on Linux (already observed): `npm test` = 206 passed, 0 failed.
 `npm run test:electron`: first Windows run (owner-reported) was 11 passed, 2 failed; the fixes are unverified until you re-run it. Expected after the fix: 13 passed, 0 failed.
 
 If the Electron window cannot start, note the console output.

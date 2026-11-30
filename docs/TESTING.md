@@ -11,10 +11,10 @@ pdfjs-dist 6.2.108, Playwright 1.63.0 with Chromium build 1243, pdf-lib 1.17.1.
 
 | Suite | Tests | Passed | Failed | Skipped |
 | --- | --- | --- | --- | --- |
-| Unit (`tests/unit`) | 92 | 92 | 0 | 0 |
+| Unit (`tests/unit`) | 105 | 105 | 0 | 0 |
 | Engine (`tests/engine`) | 67 | 67 | 0 | 0 |
 | Browser (`tests/browser`, real Chromium) | 34 | 34 | 0 | 0 |
-| **Total** | **193** | **193** | **0** | **0** |
+| **Total** | **206** | **206** | **0** | **0** |
 
 Commands: `npm test` (all), `npm run test:unit`, `npm run test:engine`,
 `npm run test:browser`, `npm run typecheck`, `npm run build`.
