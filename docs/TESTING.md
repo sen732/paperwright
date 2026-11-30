@@ -4,20 +4,34 @@ Requirements: [MASTER-VISION.md](MASTER-VISION.md) §17. The original project's
 149 tests are **not** counted, reused or claimed. Every number below was
 produced by running the suite in this reconstruction.
 
-## Latest full run
+## Latest full runs
 
-Date: 2026-11-29 (3 consecutive full runs). Platform: **Linux (cloud container) only.** Node v22.23.5,
-pdfjs-dist 6.2.108, Playwright 1.63.0 with Chromium build 1243, pdf-lib 1.17.1.
+| Run | Platform and versions | Suite | Result |
+| --- | --- | --- | --- |
+| Assistant, 2026-11-30, commit `e483242` | Linux, Node v22.23.5; **older dependency versions than the lockfile** (pdfjs-dist 6.2.108, Playwright 1.63.0; see STATUS.md) | `npm test` (unit 105, engine 67, browser 34) | **206 run, 206 passed, 0 failed, 0 cancelled, 0 skipped** |
+| **Owner-reported**, 2026-11-30, commit `e483242` | Windows (build not reported), Node v26.13.1, npm 11.20.0, `npm ci` from the committed lockfile (pdfjs-dist 6.5.438), qpdf 12.4.2 | `npm test` | **206 run, 206 passed, 0 failed, 0 cancelled, 0 skipped**, `RESULT: ALL FILES COMPLETED AND PASSED` |
+| **Owner-reported**, same | same | `npm run test:electron` (real Electron 45.5.0) | **13 of 13 passed** |
+| **Owner-reported**, same | same | `npm run typecheck`, `typecheck:electron`, `typecheck:react`, `npm run build` | All passed |
 
-| Suite | Tests | Passed | Failed | Skipped |
-| --- | --- | --- | --- | --- |
-| Unit (`tests/unit`) | 105 | 105 | 0 | 0 |
-| Engine (`tests/engine`) | 67 | 67 | 0 | 0 |
-| Browser (`tests/browser`, real Chromium) | 34 | 34 | 0 | 0 |
-| **Total** | **206** | **206** | **0** | **0** |
+The assistant did not see the raw output of the latest Windows run; it is recorded
+as reported. Earlier Windows runs that failed (and what was found) are in
+STATUS.md under "Validation findings".
 
-Commands: `npm test` (all), `npm run test:unit`, `npm run test:engine`,
-`npm run test:browser`, `npm run typecheck`, `npm run build`.
+Commands: `npm test` (bounded runner, all files), `npm run test:unit`,
+`npm run test:engine`, `npm run test:browser`, `npm run test:electron` (real
+Electron, separate), `npm run test:raw` (plain `node --test`, no bounds),
+`npm run typecheck`, `npm run typecheck:electron`, `npm run typecheck:react`,
+`npm run build`.
+
+## What the runner guarantees
+
+`scripts/run-tests.ts` runs each test file in its own process with a wall-clock
+bound, kills the whole process tree on expiry, prints the in-progress test and
+live handle kinds before killing, prints a per-file summary, and exits non-zero on
+any failure, timeout, cancellation, **skip**, zero-test file or interruption. A
+skipped test is never a pass. Consequently **`npm test` requires `qpdf` on the
+PATH**: the encrypted-PDF tests in `tests/engine/corrupted.test.ts` skip without
+it. qpdf is a test-only tool (see THIRD-PARTY.md).
 
 ## What each layer actually does
 
@@ -66,7 +80,7 @@ first 6 full runs) although it passed 14/14 in isolation.
 - **Limit:** intermittent failures can still exist elsewhere. Eight clean runs
   lower, but do not remove, that possibility.
 
-## Windows `npm test` stall (reported 2026-11-29): diagnosis status
+## Windows `npm test` stall (reported 2026-11-29): history and diagnosis status
 
 Owner-reported: Windows, Node v26.13.1, commit 5b2aee1. `npm ci`, the three typechecks,
 the build and the real-Electron tests passed. `npm test` ran the browser tests, stalled,
@@ -80,7 +94,7 @@ already resolved" across browser, engine and unit files.
   message is a symptom of the interrupt, **not** many separate failures. The real fault is
   the single earlier stall, which first appeared during the browser tests.
 - **NOT established:** what stalled. It has not been reproduced: the full suite passes on
-  Linux/Node 22 (179/179, repeated), and Node 26 and Windows are not available in the
+  Linux/Node 22 (179/179 at that time, repeated), and Node 26 and Windows are not available in the
   development workspace. No root cause is claimed.
 - **Hazards found by reading the code (fixed, but not proven to be the cause):**
   the browser harness built the app with a *synchronous* child process and no limit, so
@@ -97,10 +111,11 @@ already resolved" across browser, engine and unit files.
   own output in the error; Chromium launch is bounded (60 s); `close()` always runs every
   step and retries Windows file removal. `npm test`/`test:unit`/`test:engine`/`test:browser`
   use the runner; the original command remains as `npm run test:raw`.
-- **Status:** Linux 179/179 through the new runner. **The Windows full suite is not
-  verified** until the owner's run reports `RESULT: ALL FILES COMPLETED AND PASSED`.
+- **Outcome:** with the runner in place the Windows full suite later completed
+  (see the table at the top). **The original stall was never reproduced or
+  diagnosed**, so it is not known whether it can recur.
 
-### First Windows run of the bounded runner: path defect (owner-reported, fixed, unverified)
+### First Windows run of the bounded runner: path defect (owner-reported, fixed)
 
 All 16 files failed instantly with `ERR_UNSUPPORTED_ESM_URL_SCHEME ... Received protocol 'c:'`.
 **Cause (precise boundary):** `scripts/run-tests.ts` passed the absolute path of
@@ -114,8 +129,7 @@ converts only the `--import` path with `pathToFileURL`. Regression tests
 (`tests/unit/test-runner-args.test.ts`, 7 tests) cover Windows drive, UNC, space, non-ASCII
 and `#`/`%` paths, show Node rejecting the raw form, and run the real runner from a
 directory with spaces to check exit codes (pass 0, failure 1, skip 1). Reverting the fix
-makes the argument test fail. **The Windows run of the fix has not happened; Windows
-remains unverified.**
+makes the argument test fail. The owner's later Windows runs passed.
 
 ### Targeted reproduction commands (Windows PowerShell)
 
@@ -134,76 +148,53 @@ npm run test:raw
 # Isolate Node 26 from Windows: repeat with Node 22 LTS (nvm-windows / fnm) and compare.
 ```
 
-## Electron integration tests: first Windows run 11/13 (owner-reported)
+## Electron integration tests
 
-First real run (project owner, Windows, Node v26.13.1): 13 tests, 11 passed, 2 failed,
-0 skipped. Both failures were test defects, fixed in the next commit and **not yet
-re-run on Windows**: a tab count taken after the first of two sequentially opened
-files, and a second test depending on state the first left behind. Details in
-STATUS.md. The sections below are the original design notes.
+`tests/electron/app.electron.ts` (`npm run test:electron`) launches the built
+app in **real Electron** through Playwright, with no mocked Electron module. It
+is deliberately not part of `npm test`, and it has only ever run on Windows
+(owner-reported: 13 of 13 passed on `e483242`; an earlier run was 11 of 13, both
+failures being test defects, see STATUS.md).
 
-## Electron integration tests: written (originally never executed)
-
-`tests/electron/app.electron.ts` (run with `npm run test:electron`) launches the
-built app in **real Electron** through Playwright's Electron support, with no
-mocked Electron module. It is deliberately **not** part of `npm test`.
-
-- **Status: never executed anywhere.** The `electron` package cannot be installed in
-  the development workspace. Every test in it is therefore unproven and may
-  itself contain mistakes that only a real run will reveal.
-- **What it checks:** startup from the `paperwright://` scheme, secure
-  `webPreferences` (context isolation, no Node integration, sandbox), that the
-  page sees only `openPdfFiles` and no `require`/`process`/`ipcRenderer`, the CSP
-  header, blocked navigation and popups, opening files through the real
-  preload and IPC path, rendering, thumbnails, navigation, zoom, tabs, error
-  reporting for a non-PDF, dialog cancel, closing documents, and process exit.
-- **What it cannot check:** the native file dialog (the test makes the main
+- **What it checks:** startup from the `paperwright://` scheme; the page sees the
+  preload bridge but no `require`, `module`, `process` or `global`; the renderer
+  process reports `sandboxed` via the documented `app.getAppMetrics()` (Windows and
+  macOS only); the CSP header; blocked navigation and popups; opening files
+  through the real preload and IPC path; rendering, thumbnails, navigation, zoom,
+  tabs; error reporting for a non-PDF; dialog cancel; closing documents; process exit.
+- **What it cannot check:** the **native file dialog** (the test makes the main
   process answer the dialog and verifies everything after it), real OS drag and
-  drop, the native clipboard, and Windows behaviour. These are manual checks in
+  drop, the native clipboard, display scaling, network-share paths, and Windows
+  versions other than the one used. These are manual checks in
   `docs/WINDOWS-VERIFICATION.md`.
-- **Security-assertion design (changed 2026-11-28):** the first version read the live
-  window's settings with `webContents.getLastWebPreferences()`. The project owner's
-  Windows `npm run typecheck` showed that method is not in Electron's typings. It was
-  replaced, keeping the intent, by: (1) the exact values in `src/main/window-config.ts`,
-  unit-tested in `tests/unit/window-config.test.ts`, with a source-text guard that
-  `main.ts` uses them; (2) a real-Electron behavioural test that the page has the
-  preload bridge (which only works with context isolation) and no `require`,
-  `module`, `process` or `global`; (3) a real-Electron test that the renderer process
-  reports `sandboxed === true` through the documented `app.getAppMetrics()` (Windows
-  and macOS only; skipped on Linux). Items (2) and (3) are unexecuted.
-- **Observed here:** with Electron absent, the file loads, type-checks, and every
-  test group is reported as skipped with the reason "the electron package is not
-  installed". Skips are never counted as passes.
-
-## Validation-pass checks that were run (2026-11-28)
-
-| Check | Result |
-| --- | --- |
-| Registry reachable | No (DNS resolution of `registry.npmjs.org` fails) |
-| Imports vs declared dependencies | All imported packages are declared; `@napi-rs/canvas` (indirect) was added; see STATUS.md |
-| Installed versions satisfy declared ranges | Yes for everything installed; `electron`, `@types/react`, `@types/react-dom` are not installed here |
-| `npm run typecheck:react` | Fails only for reasons explained by the missing React types; not meaningful as verification |
-| Preload bundle contents | One `require("electron")`, no ESM syntax |
+- **Security-assertion design:** the exact `webPreferences` live in
+  `src/main/window-config.ts` and are unit-tested in
+  `tests/unit/window-config.test.ts`, with a source-text guard that `main.ts` uses
+  them; the real-Electron tests check behaviour (the first version used
+  `getLastWebPreferences()`, which is not in Electron's typings).
+- Without Electron installed, the file loads and every group reports as skipped
+  with the reason; skips are never counted as passes.
 
 ## Not verified — do not infer otherwise
 
 | Requirement (§17) | Status |
 | --- | --- |
-| Real Electron testing | **Not done.** Tests are written (`npm run test:electron`) but have never been executed; `electron` is unavailable in the development workspace |
-| Windows compatibility testing | **Not done.** All results are Linux-only; a procedure is in `docs/WINDOWS-VERIFICATION.md` |
+| Unit, engine, UI, Electron integration tests | Done for the Phase 1 viewer (counts above) |
+| Windows compatibility testing | **Partial.** One Windows PC, Node 26, automated tests only. Manual checklist not done; Node 22 and other Windows builds not tested |
 | Real-world document testing | **Not done.** Fixtures are synthetic |
 | Large-file performance testing | **Not done** |
 | Memory-leak testing | Only an open/close accumulation test (DOM, canvases, listeners); no heap measurement |
-| Security testing | Policy logic and CSP enforcement tested; no penetration or fuzz testing |
+| Security testing | Policy logic, CSP enforcement and path containment tested (including Windows-shaped inputs); no penetration or fuzz testing |
 | Accessibility testing | **Not done** |
-| Independent PDF parser validation | Not applicable yet (the viewer does not write PDFs) |
-| Type-checking of `.tsx` and Electron entry files | **Not done** (types unavailable offline) |
+| Independent PDF parser validation, save-and-reopen | Not applicable yet (the viewer does not write PDFs); **required from Phase 2 on** |
+| Native dialog, real drag and drop, native clipboard | **Not tested** (manual) |
 
 ## Known test-environment notes
 
-- `node_modules` is a symlink to a pre-installed toolchain directory in this
-  workspace; there is no lockfile yet.
-- Browser tests run Chromium headless without a GPU. Rendering differences on
-  real GPUs or on Windows are not covered.
-- The synthetic drag-and-drop test dispatches DOM events; it does not exercise
-  an operating-system file drag.
+- The Linux workspace's `node_modules` is a symlink to a pre-installed toolchain
+  with older versions than the lockfile; there, Electron and the React types are
+  absent. The lockfile configuration has been run only on Windows.
+- Browser tests run Chromium headless without a GPU. Rendering differences on real
+  GPUs or at other display scalings are not covered.
+- The synthetic drag-and-drop test dispatches DOM events; it does not exercise an
+  operating-system file drag.

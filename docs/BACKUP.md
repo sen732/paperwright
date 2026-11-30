@@ -43,7 +43,24 @@ guarantee.
 | Excluded content not committed | Verified: no `node_modules`, build output, source maps, scratch files, key/env files; secret-pattern scan clean; no file over 1 MB |
 | Working tree clean after push | Verified before this documentation update |
 
-Not covered by this backup verification: the Electron shell has never been run,
-`.tsx` files are not type-checked, nothing has been tested on Windows, and the
-repository has no lockfile, so a clone cannot yet reproduce the exact dependency
-versions on a machine that lacks this workspace's pre-installed toolchain.
+The Phase 1 checkpoint's own limits (Electron never run, `.tsx` unchecked, no
+Windows testing, no lockfile) have since been addressed; see STATUS.md.
+
+### Validation-period pushes (2026-11-28 to 2026-11-30)
+
+Each push below was a normal fast-forward with no force. For each push made by
+the assistant, the remote hash was compared with local, a fresh clone was
+inspected, the working tree was clean, and `docs/MASTER-VISION.md` and
+`package-lock.json` were confirmed unchanged where they were not meant to change.
+
+| Commit | Content |
+| --- | --- |
+| `831b87a` | Typecheck fix (`window-config.ts`) |
+| `9b04c40` | Electron test-race fixes and tab regression tests |
+| `5b2aee1` | Windows-generated `package-lock.json` (committed by the owner) |
+| `79ab3ac` | Bounded test runner and harness hardening |
+| `01cd5e9` | Runner `--import` file-URL fix |
+| `1d6018f` | pdf.js asset directory fix; platform-aware security tests |
+| `e483242` | `resolveAppAsset` containment hardening |
+
+The secret scan remains a pattern search, not a guarantee.

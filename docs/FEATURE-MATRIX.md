@@ -7,29 +7,31 @@ requirement from the specification is listed by section. Statuses (§17):
 
 Columns for each implemented feature: Engine = automated engine tests, UI =
 automated UI tests, Real doc = tested on real-world documents (none yet),
-Platform = where it was verified.
+Platform = where it was verified. **Windows** below means the owner-reported
+automated run on `e483242` (full suite 206/206 and real Electron 13/13), **not**
+manual testing; manual Windows acceptance has not been done.
 
-## Phase 1 — Viewer (implemented in this checkpoint)
+## Phase 1 — Viewer (implemented; automated verification complete, manual acceptance open)
 
 | Feature | Status | Engine | UI | Real doc | Platform | Limitations |
 | --- | --- | --- | --- | --- | --- | --- |
-| Open local PDF (bytes) | Verified | Pass | Pass | No | Linux | Encrypted PDFs rejected |
-| Open via native dialog | Implemented but unverified | Logic tested | No | No | None | Needs Electron |
-| Page rendering | Verified | Pass | Pass | No | Linux | Generated fixtures only |
-| Page navigation (next/prev/number box/scroll) | Verified | Layout unit tests | Pass | No | Linux | |
-| Thumbnails | Verified | — | Pass | No | Linux | |
-| Zoom in/out, limits (10%–800%) | Verified | Pass | Pass | No | Linux | |
+| Open local PDF (bytes) | Verified | Pass | Pass | No | Linux, Windows (automated) | Encrypted PDFs rejected |
+| Open via native dialog | Partially verified | Logic tested | Real Electron IPC with the dialog **stubbed** | No | Windows (automated, stubbed dialog) | The real Windows dialog is a manual check |
+| Page rendering | Verified | Pass | Pass | No | Linux, Windows (automated) | Generated fixtures only |
+| Page navigation (next/prev/number box/scroll) | Verified | Layout unit tests | Pass | No | Linux, Windows (automated) | |
+| Thumbnails | Verified | — | Pass | No | Linux, Windows (automated) | |
+| Zoom in/out, limits (10%–800%) | Verified | Pass | Pass | No | Linux, Windows (automated) | |
 | Fit width / fit page | Verified | Pass | Pass | No | Linux | |
 | View rotation | Verified | Pass | Pass | No | Linux | View only; not saved to file |
 | Text selection | Verified | Pass | Pass | No | Linux | |
-| Text copying | Partially verified | — | Pass (headless Chromium) | No | Linux | Electron clipboard untested |
+| Text copying | Partially verified | — | Pass (headless Chromium) | No | Linux | Native Electron/Windows clipboard untested (manual) |
 | Document information | Verified | Pass | Pass | No | Linux | |
-| Multiple tabs | Verified | Pass | Pass | No | Linux | |
-| Drag-and-drop opening | Verified | — | Pass (synthetic events) | No | Linux | Not a real OS drag |
-| Basic error handling | Verified | Pass | Pass | No | Linux | |
+| Multiple tabs | Verified | Pass | Pass | No | Linux, Windows (automated) | |
+| Drag-and-drop opening | Partially verified | — | Pass (synthetic events) | No | Linux | Not a real OS drag from Explorer (manual) |
+| Basic error handling | Verified | Pass | Pass | No | Linux, Windows (automated) | Password entry unsupported (reported, not prompted) |
 | Keyboard shortcuts for zoom | Verified | — | Pass | No | Linux | |
 | High-DPI rendering | Verified | — | Pass | No | Linux | |
-| Background worker pool | Verified | Pass | — | — | Linux | Only an inspect/extract-text task exists |
+| Background worker pool | Verified | Pass | — | — | Linux, Windows (automated) | Only an inspect/extract-text task exists |
 
 ## §2 Full PDF content editing — Not started
 Text selection for *viewing* exists (above); editing, replacing, deleting text,
@@ -63,7 +65,7 @@ and it is not a declared dependency.)
 ## §10 Compression and optimization — Not started
 
 ## §11 Security and digital signatures — Not started
-Encrypted PDFs are detected and reported as unsupported. No password prompt,
+Encrypted PDFs are detected and reported as unsupported (tests with qpdf-generated files pass on Windows, owner-reported). No password prompt,
 no encryption, no signing, no verification.
 
 ## §12 Accessibility — Partially started (viewer only)
@@ -85,6 +87,6 @@ scaling, high-contrast mode.
 ## §16 Architecture — Partially implemented
 Present: main/preload/renderer separation, PDF engine, rendering engine, file
 handling, worker pool with timeout, cancellation and crash recovery, secure
-Electron configuration (**written, unverified**). Missing: process-tree cleanup,
+Electron configuration (verified by real-Electron tests on Windows, owner-reported). Missing: process-tree cleanup,
 memory management beyond page release, settings and recovery system, and
 dedicated OCR/conversion/security/form engines.
