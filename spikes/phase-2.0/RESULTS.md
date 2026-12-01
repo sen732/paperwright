@@ -18,7 +18,11 @@ for anything below. Raw data: `results/matrix.json`, `results/summary.txt`. Re-r
   annotation counts, xref kind), **semantic** (pdftotext per page, Info, annotations, field values, rotations),
   **visual** (poppler raster difference per page; rotation compared after rotating back), plus **signature** (openssl over every
   /ByteRange). Known limits: the semantic check of page-structure operations (delete/reorder/merge) reports expected changes;
-  tag/ActualText correctness of *added* content is not measured; one pypdf-produced corpus file has a benign xref /Size warning.
+  tag/ActualText correctness of *added* content is not measured; pypdf's incremental output (including the `incremental.pdf` corpus file) carries a trailer /Size one larger than qpdf's
+  count of the highest object number plus one; qpdf `--check` warns. **Correction (2026-12-01):** an earlier draft called this
+  "benign" and attributed it to one file. It reproduces on every pypdf incremental output I inspected (xref-stream, linearized and the corpus file;
+  other inputs not separately checked). All five readers still opened those files, which shows only that readers tolerate it. The cause inside pypdf
+  and whether strict validators (Acrobat, veraPDF, preflight) reject it are **not established**. Details: docs/PHASE-2-1-ADR-DRAFT.md section 4.
 - Harness defects found and fixed during the work (so earlier numbers are not used): single-page delete counted as failure,
   rotate visual compare, qpdf warning exit code, a font-subset detection bug.
 

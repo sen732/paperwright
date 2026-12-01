@@ -1,0 +1,86 @@
+[
+ {
+  "file": "bad-startxref.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": false,
+  "input_linearized": false
+ },
+ {
+  "file": "deep-nesting-20000.pdf",
+  "write": "REFUSED/ERR: PdfReadError"
+ },
+ {
+  "file": "empty-file.pdf",
+  "write": "REFUSED/ERR: EmptyFileError"
+ },
+ {
+  "file": "junk-prefix.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": true,
+  "input_linearized": true
+ },
+ {
+  "file": "linearized-valid.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": true,
+  "input_linearized": false
+ },
+ {
+  "file": "missing-endobj.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": false,
+  "input_linearized": false
+ },
+ {
+  "file": "no-eof.pdf",
+  "write": "REFUSED/ERR: PdfStreamError"
+ },
+ {
+  "file": "page-tree-cycle.pdf",
+  "write": "REFUSED/ERR: PdfReadError"
+ },
+ {
+  "file": "stream-length-wrong.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": true,
+  "input_linearized": true
+ },
+ {
+  "file": "truncated-tail.pdf",
+  "write": "REFUSED/ERR: PdfStreamError"
+ },
+ {
+  "file": "two-revisions-trailing-junk.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": true,
+  "input_linearized": false
+ },
+ {
+  "file": "xref-and-objstm-valid.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": true,
+  "input_linearized": true
+ },
+ {
+  "file": "xref-offsets-shifted.pdf",
+  "write": "wrote",
+  "prefix_kept": true,
+  "qpdf": "ok+warn",
+  "subject_visible_to_poppler": false,
+  "input_linearized": false
+ }
+]

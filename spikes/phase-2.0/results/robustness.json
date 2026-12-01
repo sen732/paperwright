@@ -1,0 +1,109 @@
+[
+ {
+  "file": "bad-startxref.pdf",
+  "qpdf --check": "ok+warn",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "deep-nesting-20000.pdf",
+  "qpdf --check": "ok+warn",
+  "pikepdf": "REJECT",
+  "pypdf": "REJECT",
+  "pdftoppm": "REJECT",
+  "pdf.js": "REJECT",
+  "pdf.js detail": "UnknownErrorException: Maximum call stack size exceeded"
+ },
+ {
+  "file": "empty-file.pdf",
+  "qpdf --check": "REJECT",
+  "pikepdf": "REJECT",
+  "pypdf": "REJECT",
+  "pdftoppm": "REJECT",
+  "pdf.js": "REJECT",
+  "pdf.js detail": "InvalidPDFException: The PDF file is empty, i.e. its size is zero bytes."
+ },
+ {
+  "file": "junk-prefix.pdf",
+  "qpdf --check": "ok",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "linearized-valid.pdf",
+  "qpdf --check": "ok",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "missing-endobj.pdf",
+  "qpdf --check": "ok+warn",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "no-eof.pdf",
+  "qpdf --check": "ok",
+  "pikepdf": "ok",
+  "pypdf": "REJECT",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "page-tree-cycle.pdf",
+  "qpdf --check": "REJECT",
+  "pikepdf": "REJECT",
+  "pypdf": "REJECT",
+  "pdftoppm": "ok",
+  "pdf.js": "REJECT",
+  "pdf.js detail": "UnknownErrorException: Pages tree contains circular reference."
+ },
+ {
+  "file": "stream-length-wrong.pdf",
+  "qpdf --check": "ok+warn",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "truncated-tail.pdf",
+  "qpdf --check": "REJECT",
+  "pikepdf": "ok",
+  "pypdf": "REJECT",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "two-revisions-trailing-junk.pdf",
+  "qpdf --check": "ok+warn",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "xref-and-objstm-valid.pdf",
+  "qpdf --check": "ok",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ },
+ {
+  "file": "xref-offsets-shifted.pdf",
+  "qpdf --check": "ok+warn",
+  "pikepdf": "ok",
+  "pypdf": "ok",
+  "pdftoppm": "ok",
+  "pdf.js": "ok"
+ }
+]
