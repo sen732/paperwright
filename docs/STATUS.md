@@ -20,7 +20,7 @@ what is true **now**. Nothing here is carried over from the lost original projec
 
 | Item | State |
 | --- | --- |
-| Current phase | **Phase 1 (architecture and PDF viewer): finalized by the owner on 2026-11-30** on the strength of the automated results below and the eight mandatory manual Windows checks (owner-reported). **Qualifications apply** (next rows and "Known gaps"): it is a viewer, not a release candidate. Phase 2: plan approved with decisions D1 to D7; **only 2.0 (research and isolated spikes) is authorized**, no production editing code ([PHASE-2-PLAN.md](PHASE-2-PLAN.md)) |
+| Current phase | **Phase 1 (architecture and PDF viewer): finalized by the owner on 2026-11-30** on the strength of the automated results below and the eight mandatory manual Windows checks (owner-reported). **Qualifications apply** (next rows and "Known gaps"): it is a viewer, not a release candidate. **Phase 2 — PDF Editing and Page Management:** plan approved with decisions D1 to D7; currently **architecture research and isolated spikes only**; **production PDF editing implementation is not yet authorized** ([PHASE-2-PLAN.md](PHASE-2-PLAN.md), [PHASE-2-1-ADR-DRAFT.md](PHASE-2-1-ADR-DRAFT.md), [RESUME.md](RESUME.md)) |
 | Original application | Lost. Not recovered. |
 | Original history / 11 milestones / 149 tests | Historical reports only. **Not** used, reused or claimed anywhere. |
 | Full automated suite (`npm test`) | **Linux:** 206 tests, 206 passed, 0 failed, 0 skipped. **Windows (owner-reported, `e483242`):** 206 run, 206 passed, 0 failed, 0 cancelled, 0 skipped, `RESULT: ALL FILES COMPLETED AND PASSED` |
@@ -31,6 +31,7 @@ what is true **now**. Nothing here is carried over from the lost original projec
 | Reproducible install | **Yes, Windows-verified:** `package-lock.json` (generated on the owner's PC, committed as `5b2aee1`) and `npm ci` passed there. Reviewed by the assistant (see "Dependency versions") |
 | Manual Windows acceptance | **The 8 mandatory gate checks (#1, #2, #3, #6, #7, #8, #12, #14) passed (owner-reported).** Six checks remain open and are required before public release: #4, #5, #9, #10, #11, #13 (two of them are partly covered, see [WINDOWS-VERIFICATION.md](WINDOWS-VERIFICATION.md) section 5). No screenshots or logs were supplied to the assistant |
 | Windows 10/11 compatibility | **Automated checks and 8 manual gate checks pass on one Windows PC (owner-reported); not "verified compatible".** Not covered: network-share paths, unusually long paths, 100% and 200% display scaling, Windows builds other than the owner's, Node 22 LTS |
+| Phase 2 research evidence | `spikes/phase-2.0/` (isolated; outside build, typecheck, tests): write-engine matrix, text-edit prototype, malformed-input and incremental-append experiments are **Linux, assistant-run, synthetic corpus**. Windows atomic-save probe (10 tests: 8 OK, 2 expected EPERM rejections, 0 unexpected failures) and metadata experiment are **owner-reported, one machine, one local filesystem**: Node rename lost creation time, an explicit ACL entry and the Zone.Identifier stream; .NET `File.Replace` kept every measured property except content and last-write time; the backup kept all measured properties. No network-share, USB, OneDrive, antivirus or power-loss testing; no crash-safety or durability claim |
 | Feature-complete / release-ready | **No.** Only the viewer exists; nearly all MASTER-VISION features are not started |
 | Backup | For each push made by the assistant this phase, the remote hash was checked against local and a fresh clone was inspected (the owner's lockfile commit `5b2aee1` was pulled and reviewed, not independently re-cloned). Procedure in [BACKUP.md](BACKUP.md) |
 
@@ -142,20 +143,19 @@ Commits: `831b87a` (#1), `9b04c40` (#2, #3), `79ab3ac` (#4), `01cd5e9` (#5),
     than the runtime can allow APIs that do not exist at runtime. Review when
     main-process code grows.
 
-11. **One unexplained intermittent failure.** On 2026-11-30, with only documentation
-    changed, one Linux `npm test` run reported 205 of 206 passed, 1 failed. Its output
-    was not captured, so the failing test is **unidentified**. It was not reproduced in 14
-    later full or browser-suite runs, including 7 under heavy CPU load, all 206/206. **Those
-    clean runs are useful evidence but do not establish the cause** of the failure. Cause
-    unknown; recorded as a **known risk**; flakiness cannot be ruled out. Future runs must capture full output
-    (`npm test 2>&1 | Tee-Object run.txt` on Windows) so a recurrence names the test.
+11. **Unexplained intermittent Linux failures (cause unknown; not fixed; not shown harmless).**
+    Two separate full-suite `npm test` runs on Linux reported **205 of 206 passed, 1 failed**: the first on 2026-11-30 (only documentation had changed), the second on 2026-12-01
+    (before a docs and PowerShell-script commit). **In neither case was the output captured, so neither failing test is identified** (the same test may or may not have failed both times).
+    Afterwards, all runs passed 206/206 with 0 skipped: 14 runs after the first failure (7 under heavy CPU load), and 11 runs after the second, of which 8 have saved logs.
+    **Those clean runs are useful evidence but do not establish the cause, and do not show the failures are fixed or harmless.** Flakiness cannot be ruled out.
+    Future runs must save full output (`npm test 2>&1 | Tee-Object run.txt` on Windows; `> run.log 2>&1` on Linux) so a recurrence names the test.
 
 ## Next steps
 
-1. Phase 2 plan approved with decisions D1 to D7 ([PHASE-2-PLAN.md](PHASE-2-PLAN.md)).
-   **Only 2.0 (research and isolated experimental spikes) is authorized.** No production
-   PDF-writing or editing code, and no 2.1, until the owner separately approves the chosen
-   architecture.
+1. Phase 2 plan approved with decisions D1 to D7 ([PHASE-2-PLAN.md](PHASE-2-PLAN.md)). Research is in `spikes/phase-2.0/` and the draft decision record
+   [PHASE-2-1-ADR-DRAFT.md](PHASE-2-1-ADR-DRAFT.md). **No production PDF-writing or editing code until the owner explicitly approves the architecture.**
+   Remaining research: real-world redistributable corpus, certified (DocMDP/FieldMDP) samples, tested incremental prototype, measurement of the unevaluated libraries, and the
+   file-replacement mechanism for Windows (see ADR section 11.7).
 2. Open items carried forward are listed in the Phase 1 report and the roadmap.
 3. The comprehensive software licensing audit remains mandatory before the final
    release checkpoint (Phase 10). Not done.

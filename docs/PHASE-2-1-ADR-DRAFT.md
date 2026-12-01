@@ -113,7 +113,7 @@ Password entry UI does not exist yet.
 | Delete/reorder/merge | destroyed | as above | field /Parent and /Kids repair needed (**not tested**) | struct tree page refs need updating (**not tested**) |
 
 ## 9. Gates before the owner is asked to approve 2.1 implementation
-1. ~~Windows atomic-save probe on a local drive~~ received (owner-reported, section 11). Still open: metadata-preservation probe, and any network, USB, OneDrive and antivirus testing the owner wants guaranteed.
+1. ~~Windows atomic-save probe on a local drive~~ and ~~metadata probe~~ received (owner-reported, sections 11.1 and 11.7). Still open: network, USB, OneDrive, antivirus, open-handle behaviour of `File.Replace`, cross-volume, other filesystems and Windows versions.
 2. Real-world, legally redistributable corpus (requirement 7) with a LICENSES file. **I could not fetch binary files here (Bash network off),** so
    this needs either the owner supplying files or a session with network access. Candidate sources to verify, not yet verified: PDF Association
    sample files, veraPDF corpus, Poppler and pdf.js test PDFs (check each file's licence individually).
@@ -153,8 +153,8 @@ file operations were reported OK, which a filename defect would have broken. Pro
 - **Atomic visibility**: another reader sees either the old complete file or the new complete file, never a half-written one. Same-directory temp + rename gives this
   *on the volumes tested*; not tested on network shares, USB, OneDrive or with antivirus in the path.
 - **Byte and metadata preservation**: the new file contains exactly the bytes we wrote (checked by re-reading), and for incremental saves the original bytes as a prefix.
-  `rename` replaces the file object, so ACLs, alternate data streams (for example the downloaded-file marker), creation time and attributes of the original may not carry over;
-  ReplaceFile is documented to try to preserve them. **Not tested yet**: `atomic-save-metadata-probe.ps1` is written to measure it.
+  A replacement can also keep or lose the original's metadata (permissions, creation time, alternate data streams such as the downloaded-file marker). **Measured in 11.7:**
+  Node `rename` lost creation time, the explicit ACL entry and the Zone.Identifier stream; .NET `File.Replace` kept every measured property except the intentionally changed content and last-write time.
 - **Durability after power loss**: only an `fsync` of the temp file before the rename, and arguably of the directory afterwards, narrows this window. Node exposes
   `fsync` on a file (FlushFileBuffers on Windows); a directory flush is not portable. **A script cannot test sudden power loss and no guarantee is claimed.** Disk caches
   and network or cloud-sync layers can break the assumption.
@@ -168,7 +168,7 @@ file operations were reported OK, which a filename defect would have broken. Pro
 5. **Validate the temp file independently** (section 6): reopen with a different parser, assert the intended edit is present, prefix check for incremental, signature digest re-check, page count, visual diff for fidelity edits.
    **Any failure: delete the temp file, report what failed, leave the original untouched.**
 6. **Backup (if enabled)**: copy the original to `<name> (backup <timestamp>).pdf` in the same directory *before* replacement; verify the copy's size and hash. If the copy fails, do not replace.
-7. **Replace**: `rename` (or ReplaceFile through a helper, decided after the metadata probe). On EPERM/EBUSY/EACCES: retry a few times with short backoff for transient locks (antivirus), then stop.
+7. **Replace** through a separate **file-replacement component** (11.7): on Windows prefer a metadata-preserving replacement (ReplaceFile semantics, same volume, with backup); plain `rename` is the fallback only where metadata loss is acceptable and disclosed. On EPERM/EBUSY/EACCES: retry a few times with short backoff for transient locks (antivirus), then stop. On a partial failure (ReplaceFile can leave the original under a backup name or the new file under its temp name) follow the recovery rules in 11.7.
 8. **Post-check**: re-read the destination, compare hash with the validated temp bytes; report mismatch as an error with the backup location.
 9. **Cleanup** the temp file on every path (success, failure, cancel). The user's document state stays "dirty" until step 8 succeeds.
 
@@ -183,6 +183,36 @@ EPERM/EBUSY (file open elsewhere or locked): "The file is open in another progra
 remove the read-only attribute yourself." EACCES/ENOSPC/ENAMETOOLONG/EXDEV, a vanished target, a changed-on-disk target: each its own message, each leaving the original intact and the document dirty.
 Save As is always available as the safe fallback.
 
-### 11.6 Not established
+### 11.6 Not established (updated in 11.7)
 Network shares, USB drives, OneDrive/Dropbox folders, real antivirus interference, ACL/ADS/timestamp preservation, power-loss durability, other Windows versions, Node 22 behaviour, behaviour
 of `fsync` on the owner's drive, and cross-volume handling. No guarantee is claimed for any of these.
+
+### 11.7 Windows metadata experiment and file-replacement recommendation
+**Owner-reported result** (`spikes/phase-2.0/atomic-save-metadata-probe.ps1`, one Windows machine, one local filesystem, alternate data streams supported there, probe exit code 0).
+The assistant has the owner's summary, not the raw output.
+
+| Property measured | Node `fs.renameSync` over the original | .NET `File.Replace` (with backup) |
+| --- | --- | --- |
+| Creation timestamp | **lost** | kept |
+| Explicit ACL entry | **lost** | kept |
+| Zone.Identifier stream (Mark of the Web) | **lost** | kept |
+| Content / last-write time | changed (expected) | changed (expected) |
+| Every other measured property | not itemised in the owner's summary | kept |
+| Backup file vs original | n/a | **all measured original properties preserved** |
+
+Observed on one machine; **not a guarantee** for other volumes, Windows versions, accounts or permission setups.
+
+Documented (Microsoft `ReplaceFile`, read 2026-12-01, not tested by us): it preserves creation time, short name, object ID, DACLs, encryption, compression and named streams not already in the replacement;
+ACL preservation needs WRITE_DAC and can silently not apply when the "ignore ACL errors" flag is used; backup, replaced and replacement files must be on the **same volume**; the page makes **no atomicity claim**, and its
+error codes 1175/1176/1177 describe partial-failure states (replaced file still present, or replacement file left under its temp name having inherited streams and attributes, or the original left under the backup name).
+
+**Recommendation (subject to further testing; not approved for production):**
+1. Prefer a **metadata-preserving replacement** on Windows. Plain Node `rename` silently dropped a security-relevant stream, an ACL entry and the creation time, which conflicts with the rule that a save must not silently weaken a file.
+2. **Keep PDF writing separate from filesystem replacement.** The `PdfWriter` (section 5) produces and validates bytes in a temp file; a separate `FileCommitter` replaces the original. They share only a validated temp path and a result object, so either can be changed without the other.
+3. **Policy for the Mark of the Web is a product decision, not a technical default.** Proposed starting position: preserve it (it is security-relevant and was silently lost by rename); any "unblock" or stripping must be an explicit user action. To be confirmed by the owner.
+4. **Validate before replacing an original** (11.3 step 5); never replace on a validation failure; keep the optional backup and verify it before replacing.
+5. **Recovery for interrupted or partially failed saves:** the in-flight registry (11.4) records original path, temp path, backup path and stage. On launch, a leftover state is *reported with options* (restore from backup, keep the new file, delete the temp file), never resolved automatically. After any replace error the app re-reads both names and tells the user exactly which file holds which content.
+6. **Do not claim complete crash safety or power-loss durability.** `fsync` narrows a window; ReplaceFile and rename are not documented as atomic across a crash; the tests here cannot simulate power loss.
+7. **How to call ReplaceFile from Electron is undecided and untested:** candidates are a PowerShell/.NET helper process (startup cost, antivirus and execution-policy exposure), a small native addon that calls `ReplaceFileW` (build, signing, maintenance cost), or pure-Node `rename` followed by re-applying metadata (cannot restore ACLs or creation time with core Node APIs, so **not equivalent**). Each needs its own evaluation before a choice.
+
+Further testing that would be useful (only if the owner wants these guarantees): `File.Replace` while the target is open elsewhere, on a read-only target, across volumes, on a network share/USB/OneDrive path, with a mismatched ACL (WRITE_DAC missing), and on an NTFS file with many streams. None has been run; no guarantee is claimed for them.
