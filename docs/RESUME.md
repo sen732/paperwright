@@ -5,10 +5,9 @@ Goal: fully offline, free, professional Acrobat-class PDF editor (Electron + Rea
 Repo: https://github.com/sen732/paperwright (branch `main`).
 
 ## Git status
-- **Latest verified GitHub commit: `7c92a36`** (verified 2026-12-01: remote hash equal to local, fresh clone clean, only the two approved files changed).
-  History: `7cf9b8e` resume doc, `fce55cd` robustness research, `c6eac87` spikes, `034e85c` docs baseline, `e483242` Phase 1 code.
-- **Uncommitted changes (not backed up until pushed):** edits to `docs/RESUME.md`, `docs/STATUS.md`, `docs/PHASE-2-1-ADR-DRAFT.md`, awaiting the owner's approval of the final diff.
-  Check with `git status --short`; anything listed there is not on GitHub.
+- **Latest verified GitHub commit: `d5ad8f7`** (verified 2026-12-01: remote hash equal to local, fresh clone clean).
+  History: `7c92a36` metadata probe and Windows save findings, `7cf9b8e` resume doc, `fce55cd` robustness research, `c6eac87` spikes, `034e85c` docs baseline, `e483242` Phase 1 code.
+- **Uncommitted changes (not backed up until pushed):** none expected after the four-file documentation commit; check `git status --short`. Anything listed there is not on GitHub.
 
 ## State
 - **Current phase: Phase 2 — PDF Editing and Page Management.** Currently architecture research only (all former "2.x" labels are part of Phase 2).
@@ -23,6 +22,11 @@ Repo: https://github.com/sen732/paperwright (branch `main`).
 - Dual-mode saving is the preferred direction: incremental where demonstrably safe, full rewrite where structure requires it; shared
   command model; replaceable writer interface; independent output validation; atomic save (first-overwrite confirmation, optional
   backup). A custom TypeScript writer is **not yet approved**.
+- File replacement (approved direction, **subject to a Windows feasibility experiment**): a small purpose-built native Windows helper executable using `ReplaceFileW`, restricted validated request/response contract,
+  exact Win32 error codes, partial-failure states, no silent downgrade to Node rename. Language (Rust/C/C++) **not chosen**. PowerShell/.NET only an experimental fallback needing separate approval.
+  Default policy: **preserve Zone.Identifier** when editing a downloaded PDF.
+- First production editing target: **permanent page rotation** (90/180/270, inherited `/Rotate`, undo/redo, dirty indicator, Save/Save As, validation), unsigned+unencrypted+structurally clean only; signed/encrypted refused initially.
+  The custom incremental writer needs a separately approved implementation design first.
 - Saving: PDF writing is **separate** from filesystem replacement. Prefer a metadata-preserving Windows replacement (.NET `File.Replace` kept creation time, ACL entry and
   Zone.Identifier where Node `rename` lost them; owner-reported). Validate before replacing; verified backup; recovery for interrupted saves. No crash-safety or power-loss claim.
 - Never silently invalidate signatures, drop encryption, or repair malformed files; refuse or disclose. Never show "signature valid"
@@ -44,15 +48,15 @@ not fixed, not shown harmless.** Always save full test output. Linux uses older 
 - Licensing audit is mandatory before release and not done.
 
 ## Next
-1. Isolated research still open: real-world redistributable corpus (licences and hashes recorded; private files stay out of GitHub); certified (DocMDP/FieldMDP) samples;
-   a tested incremental prototype (annotation, form value, content-stream replacement; encrypted and xref-stream inputs); @cantoo/pdf-lib and PDFium-WASM measurement where network exists;
-   choose how to call a metadata-preserving replace from Electron (helper process, native addon; pure-Node rename is not equivalent).
-2. Final writing-architecture recommendation, then request approval before any production editing code.
+1. Prepare the isolated Windows native-helper feasibility experiment (toolchain and what it installs, files created, safe run, verification, result capture, packaging); the owner runs it. No production code.
+2. Research still open: real-world redistributable corpus; certified (DocMDP/FieldMDP) samples; tested incremental prototype incl. inherited `/Rotate`, xref/object streams, incremental sections, linearized, annotations;
+   @cantoo/pdf-lib and PDFium-WASM measurement where network exists.
+3. Then a separately approved writer implementation design and the final architecture approval, before any production editing code.
 
 ## Resume commands
 ```
 git clone https://github.com/sen732/paperwright.git && cd paperwright
-git log --oneline -3          # expect 7c92a36 (or newer, if later checkpoints were pushed)
+git log --oneline -3          # expect d5ad8f7 (or newer, if later checkpoints were pushed)
 npm ci && npm test 2>&1 | tee run.log   # needs qpdf on PATH; a skip counts as a failure; keep the log
 npm run typecheck
 # spikes (isolated): see spikes/phase-2.0/RESULTS.md; need python3 (pikepdf, pypdf, Pillow, numpy), poppler, qpdf, openssl, LibreOffice
