@@ -1,0 +1,6625 @@
+[
+ {
+  "file": "annotated.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.5701,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     3
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     0,
+     0,
+     0,
+     3,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.5701,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     3
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     0,
+     0,
+     0,
+     3,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.5701,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     3
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     3,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     0,
+     0,
+     0,
+     3,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.5701,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "unsupported op delete"
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "unsupported op reorder"
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "annotated.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.8408
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.8408
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.8408
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.0122
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.8408
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "chromium-tagged.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": false,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {
+   "encrypted": [
+    true,
+    false
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3886,
+   0.3925,
+   0.3936,
+   0.3916
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "unsupported op delete"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "unsupported op reorder"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": false,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {
+   "encrypted": [
+    true,
+    false
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.3886,
+   0.3925,
+   0.3936,
+   0.3916
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "encrypted-aes128-owner-only.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "REFUSED",
+  "detail": "REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocument.load` is encrypted. You can u)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "encrypted": [
+    true,
+    false
+   ]
+  },
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "encrypted": [
+    true,
+    false
+   ]
+  },
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "encrypted": [
+    true,
+    false
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "encrypted": [
+    true,
+    false
+   ]
+  },
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "encrypted": [
+    true,
+    false
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": true
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "ERROR",
+  "detail": "pypdf.errors.FileNotDecryptedError: File has not been decrypted"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "ERROR",
+  "detail": "pypdf.errors.FileNotDecryptedError: File has not been decrypted"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "pypdf.errors.FileNotDecryptedError: File has not been decrypted"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "pypdf.errors.FileNotDecryptedError: File has not been decrypted"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "pypdf.errors.FileNotDecryptedError: File has not been decrypted"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "ERROR",
+  "detail": "pypdf.errors.FileNotDecryptedError: File has not been decrypted"
+ },
+ {
+  "file": "encrypted-aes256.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "pypdf.errors.FileNotDecryptedError: File has not been decrypted"
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.4239,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     2
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     0,
+     0,
+     0,
+     2,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.4239,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     2
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     0,
+     0,
+     0,
+     2,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "fields",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "form.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.4239,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     2
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     2,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     0,
+     0,
+     0,
+     2,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.4239,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "unsupported op delete"
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "unsupported op reorder"
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "form.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "unsupported op delete"
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "unsupported op reorder"
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "incremental.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.9069
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.1966
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.9069
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.9069
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.1966
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.9069
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "libreoffice-text.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "unsupported op delete"
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "unsupported op reorder"
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "linearized.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "unsupported op delete"
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "unsupported op reorder"
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "multipage.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    3
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    4,
+    8
+   ],
+   "annots_per_page": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.3954,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "ERROR",
+  "detail": "unsupported op delete"
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "ERROR",
+  "detail": "unsupported op reorder"
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "sig_in": [],
+  "sig_out": [],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "objstm.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pdf-lib",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pdf-lib",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo",
+   "rotations"
+  ],
+  "visual": [
+   0.298
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pdf-lib",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pdf-lib",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pdf-lib",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "docinfo",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false,
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pdf-lib",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pdf-lib",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text",
+   "docinfo"
+  ],
+  "visual": [
+   0.2038
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "qpdf-cli",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "qpdf-cli",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.298
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "qpdf-cli",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "qpdf-cli",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "qpdf-cli",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "sig_fields": [
+    1,
+    2
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "fields",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "qpdf-cli",
+  "op": "metadata",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "qpdf-cli",
+  "op": "addtext",
+  "outcome": "UNSUPPORTED",
+  "detail": "UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/library)"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.298
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "merge",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {
+   "pages": [
+    1,
+    2
+   ],
+   "annots_per_page": [
+    [
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "semantic_changed": [
+   "text",
+   "annots",
+   "rotations"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false,
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pikepdf(qpdf lib)",
+  "op": "addtext",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [
+   "text"
+  ],
+  "visual": [
+   0.2038
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   false
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pypdf-incremental",
+  "op": "noop",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": true,
+  "prefix_kept": false,
+  "facts_changed": {},
+  "semantic_changed": [],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   true
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pypdf-incremental",
+  "op": "rotate",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "rotations"
+  ],
+  "visual": [
+   0.298
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   true
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pypdf-incremental",
+  "op": "delete",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pypdf-incremental",
+  "op": "reorder",
+  "outcome": "N/A",
+  "detail": "one-page file"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pypdf-incremental",
+  "op": "merge",
+  "outcome": "ERROR",
+  "detail": "unsupported op merge"
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pypdf-incremental",
+  "op": "metadata",
+  "outcome": "WROTE",
+  "qpdf_check": true,
+  "byte_identical": false,
+  "prefix_kept": true,
+  "facts_changed": {},
+  "semantic_changed": [
+   "docinfo"
+  ],
+  "visual": [
+   0
+  ],
+  "sig_in": [
+   true
+  ],
+  "sig_out": [
+   true
+  ],
+  "open_err": null,
+  "encrypted_out": false
+ },
+ {
+  "file": "signed.pdf",
+  "engine": "pypdf-incremental",
+  "op": "addtext",
+  "outcome": "ERROR",
+  "detail": "unsupported op addtext"
+ }
+]

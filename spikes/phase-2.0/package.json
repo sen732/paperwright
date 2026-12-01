@@ -1,0 +1,14 @@
+{
+  "name": "paperwright-spike-phase-2-0",
+  "private": true,
+  "version": "0.0.0",
+  "description": "ISOLATED Phase 2.0 experiments. Not part of the app, the build, typecheck, tests or the test runner. Nothing here is production code.",
+  "type": "module",
+  "scripts": {
+    "corpus": "bash corpus/make-corpus.sh \"$SPIKE_OUT/corpus\" && python3 corpus/make-signed.py \"$SPIKE_OUT/corpus\"",
+    "engines": "node run-engines.mjs"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
+  }
+}

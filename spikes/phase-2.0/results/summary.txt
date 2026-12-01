@@ -1,0 +1,309 @@
+file                      engine              op       result   qpdf vis%  sem-changed                 sig in>out    enc  facts-changed / detail
+annotated.pdf             pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+annotated.pdf             pdf-lib             rotate   ok       Y    0.57  docinfo,rotations                         F    {}
+annotated.pdf             pdf-lib             delete   ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 3], "annots_per_page": [[3, 0, 0, 0], [3, 0, 0]]}
+annotated.pdf             pdf-lib             reorder  ok       Y    0.00  docinfo,annots+TEXT                       F    {"annots_per_page": [[3, 0, 0, 0], [0, 0, 0, 3]]}
+annotated.pdf             pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 8], "annots_per_page": [[3, 0, 0, 0], [3, 0, 0, 0, 3, 0, 0, 0]]}
+annotated.pdf             pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+annotated.pdf             pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+annotated.pdf             qpdf-cli            noop     ok       Y    0.00                                            F    {}
+annotated.pdf             qpdf-cli            rotate   ok       Y    0.57  rotations                                 F    {}
+annotated.pdf             qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[3, 0, 0, 0], [3, 0, 0]]}
+annotated.pdf             qpdf-cli            reorder  ok       Y    0.00  annots+TEXT                               F    {"annots_per_page": [[3, 0, 0, 0], [0, 0, 0, 3]]}
+annotated.pdf             qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[3, 0, 0, 0], [3, 0, 0, 0, 3, 0, 0, 0]]}
+annotated.pdf             qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+annotated.pdf             qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+annotated.pdf             pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+annotated.pdf             pikepdf(qpdf lib)   rotate   ok       Y    0.57  rotations                                 F    {}
+annotated.pdf             pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[3, 0, 0, 0], [3, 0, 0]]}
+annotated.pdf             pikepdf(qpdf lib)   reorder  ok       Y    0.00  annots+TEXT                               F    {"annots_per_page": [[3, 0, 0, 0], [0, 0, 0, 3]]}
+annotated.pdf             pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[3, 0, 0, 0], [3, 0, 0, 0, 3, 0, 0, 0]]}
+annotated.pdf             pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+annotated.pdf             pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     F    {}
+annotated.pdf             pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+annotated.pdf             pypdf-incremental   rotate   ok       Y    0.57  docinfo,rotations                         F    {}
+annotated.pdf             pypdf-incremental   delete   ERROR                                                              unsupported op delete
+annotated.pdf             pypdf-incremental   reorder  ERROR                                                              unsupported op reorder
+annotated.pdf             pypdf-incremental   merge    ERROR                                                              unsupported op merge
+annotated.pdf             pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+annotated.pdf             pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+chromium-tagged.pdf       pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+chromium-tagged.pdf       pdf-lib             rotate   ok       Y    0.84  docinfo,rotations                         F    {}
+chromium-tagged.pdf       pdf-lib             delete   N/A                                                                one-page file
+chromium-tagged.pdf       pdf-lib             reorder  N/A                                                                one-page file
+chromium-tagged.pdf       pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+chromium-tagged.pdf       pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+chromium-tagged.pdf       pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+chromium-tagged.pdf       qpdf-cli            noop     ok       Y    0.00                                            F    {}
+chromium-tagged.pdf       qpdf-cli            rotate   ok       Y    0.84  rotations                                 F    {}
+chromium-tagged.pdf       qpdf-cli            delete   N/A                                                                one-page file
+chromium-tagged.pdf       qpdf-cli            reorder  N/A                                                                one-page file
+chromium-tagged.pdf       qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+chromium-tagged.pdf       qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+chromium-tagged.pdf       qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+chromium-tagged.pdf       pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+chromium-tagged.pdf       pikepdf(qpdf lib)   rotate   ok       Y    0.84  rotations                                 F    {}
+chromium-tagged.pdf       pikepdf(qpdf lib)   delete   N/A                                                                one-page file
+chromium-tagged.pdf       pikepdf(qpdf lib)   reorder  N/A                                                                one-page file
+chromium-tagged.pdf       pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+chromium-tagged.pdf       pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+chromium-tagged.pdf       pikepdf(qpdf lib)   addtext  ok       Y    0.01  +TEXT                                     F    {}
+chromium-tagged.pdf       pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+chromium-tagged.pdf       pypdf-incremental   rotate   ok       Y    0.84  docinfo,rotations                         F    {}
+chromium-tagged.pdf       pypdf-incremental   delete   N/A                                                                one-page file
+chromium-tagged.pdf       pypdf-incremental   reorder  N/A                                                                one-page file
+chromium-tagged.pdf       pypdf-incremental   merge    ERROR                                                              unsupported op merge
+chromium-tagged.pdf       pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+chromium-tagged.pdf       pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+encrypted-aes128-owner-on pdf-lib             noop     REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes128-owner-on pdf-lib             rotate   REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes128-owner-on pdf-lib             delete   REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes128-owner-on pdf-lib             reorder  REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes128-owner-on pdf-lib             merge    REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes128-owner-on pdf-lib             metadata REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes128-owner-on pdf-lib             addtext  REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes128-owner-on qpdf-cli            noop     ok       Y    0.00                                            T    {}
+encrypted-aes128-owner-on qpdf-cli            rotate   ok       Y    0.40  rotations                                 T    {}
+encrypted-aes128-owner-on qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     T    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+encrypted-aes128-owner-on qpdf-cli            reorder  ok       Y    0.00  +TEXT                                     T    {}
+encrypted-aes128-owner-on qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     T    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+encrypted-aes128-owner-on qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+encrypted-aes128-owner-on qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+encrypted-aes128-owner-on pikepdf(qpdf lib)   noop     ok       Y    0.00                                            T    {}
+encrypted-aes128-owner-on pikepdf(qpdf lib)   rotate   ok       Y    0.40  rotations                                 T    {}
+encrypted-aes128-owner-on pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     T    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+encrypted-aes128-owner-on pikepdf(qpdf lib)   reorder  ok       Y    0.00  +TEXT                                     T    {}
+encrypted-aes128-owner-on pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     T    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+encrypted-aes128-owner-on pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   T    {}
+encrypted-aes128-owner-on pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     T    {}
+encrypted-aes128-owner-on pypdf-incremental   noop     ok       Y    0.00                                            T    {}
+encrypted-aes128-owner-on pypdf-incremental   rotate   ok       N    0.39  docinfo,rotations+TEXT                    F    {"encrypted": [true, false]}
+encrypted-aes128-owner-on pypdf-incremental   delete   ERROR                                                              unsupported op delete
+encrypted-aes128-owner-on pypdf-incremental   reorder  ERROR                                                              unsupported op reorder
+encrypted-aes128-owner-on pypdf-incremental   merge    ERROR                                                              unsupported op merge
+encrypted-aes128-owner-on pypdf-incremental   metadata ok       N    0.39  docinfo+TEXT                              F    {"encrypted": [true, false]}
+encrypted-aes128-owner-on pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+encrypted-aes256.pdf      pdf-lib             noop     REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes256.pdf      pdf-lib             rotate   REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes256.pdf      pdf-lib             delete   REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes256.pdf      pdf-lib             reorder  REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes256.pdf      pdf-lib             merge    REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes256.pdf      pdf-lib             metadata REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes256.pdf      pdf-lib             addtext  REFUSED                                                            REFUSED: pdf-lib rejects encrypted input (Input document to `PDFDocume
+encrypted-aes256.pdf      qpdf-cli            noop     ok       Y    0.00                                            F    {"encrypted": [true, false]}
+encrypted-aes256.pdf      qpdf-cli            rotate   ok       Y    0.40  rotations                                 F    {"encrypted": [true, false]}
+encrypted-aes256.pdf      qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "encrypted": [true, false], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]
+encrypted-aes256.pdf      qpdf-cli            reorder  ok       Y    0.00  +TEXT                                     F    {"encrypted": [true, false]}
+encrypted-aes256.pdf      qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "encrypted": [true, false], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 
+encrypted-aes256.pdf      qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+encrypted-aes256.pdf      qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+encrypted-aes256.pdf      pikepdf(qpdf lib)   noop     ok       Y    0.00                                            T    {}
+encrypted-aes256.pdf      pikepdf(qpdf lib)   rotate   ok       Y    0.40  rotations                                 T    {}
+encrypted-aes256.pdf      pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     T    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+encrypted-aes256.pdf      pikepdf(qpdf lib)   reorder  ok       Y    0.00  +TEXT                                     T    {}
+encrypted-aes256.pdf      pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     T    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+encrypted-aes256.pdf      pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   T    {}
+encrypted-aes256.pdf      pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     T    {}
+encrypted-aes256.pdf      pypdf-incremental   noop     ERROR                                                              pypdf.errors.FileNotDecryptedError: File has not been decrypted
+encrypted-aes256.pdf      pypdf-incremental   rotate   ERROR                                                              pypdf.errors.FileNotDecryptedError: File has not been decrypted
+encrypted-aes256.pdf      pypdf-incremental   delete   ERROR                                                              pypdf.errors.FileNotDecryptedError: File has not been decrypted
+encrypted-aes256.pdf      pypdf-incremental   reorder  ERROR                                                              pypdf.errors.FileNotDecryptedError: File has not been decrypted
+encrypted-aes256.pdf      pypdf-incremental   merge    ERROR                                                              pypdf.errors.FileNotDecryptedError: File has not been decrypted
+encrypted-aes256.pdf      pypdf-incremental   metadata ERROR                                                              pypdf.errors.FileNotDecryptedError: File has not been decrypted
+encrypted-aes256.pdf      pypdf-incremental   addtext  ERROR                                                              pypdf.errors.FileNotDecryptedError: File has not been decrypted
+form.pdf                  pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+form.pdf                  pdf-lib             rotate   ok       Y    0.42  docinfo,rotations                         F    {}
+form.pdf                  pdf-lib             delete   ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 3], "annots_per_page": [[2, 0, 0, 0], [2, 0, 0]]}
+form.pdf                  pdf-lib             reorder  ok       Y    0.00  docinfo,annots+TEXT                       F    {"annots_per_page": [[2, 0, 0, 0], [0, 0, 0, 2]]}
+form.pdf                  pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 8], "annots_per_page": [[2, 0, 0, 0], [2, 0, 0, 0, 2, 0, 0, 0]]}
+form.pdf                  pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+form.pdf                  pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+form.pdf                  qpdf-cli            noop     ok       Y    0.00                                            F    {}
+form.pdf                  qpdf-cli            rotate   ok       Y    0.42  rotations                                 F    {}
+form.pdf                  qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[2, 0, 0, 0], [2, 0, 0]]}
+form.pdf                  qpdf-cli            reorder  ok       Y    0.00  annots+TEXT                               F    {"annots_per_page": [[2, 0, 0, 0], [0, 0, 0, 2]]}
+form.pdf                  qpdf-cli            merge    ok       Y    0.00  annots,fields,rotations+TEX               F    {"pages": [4, 8], "annots_per_page": [[2, 0, 0, 0], [2, 0, 0, 0, 2, 0, 0, 0]]}
+form.pdf                  qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+form.pdf                  qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+form.pdf                  pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+form.pdf                  pikepdf(qpdf lib)   rotate   ok       Y    0.42  rotations                                 F    {}
+form.pdf                  pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[2, 0, 0, 0], [2, 0, 0]]}
+form.pdf                  pikepdf(qpdf lib)   reorder  ok       Y    0.00  annots+TEXT                               F    {"annots_per_page": [[2, 0, 0, 0], [0, 0, 0, 2]]}
+form.pdf                  pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[2, 0, 0, 0], [2, 0, 0, 0, 2, 0, 0, 0]]}
+form.pdf                  pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+form.pdf                  pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     F    {}
+form.pdf                  pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+form.pdf                  pypdf-incremental   rotate   ok       Y    0.42  docinfo,rotations                         F    {}
+form.pdf                  pypdf-incremental   delete   ERROR                                                              unsupported op delete
+form.pdf                  pypdf-incremental   reorder  ERROR                                                              unsupported op reorder
+form.pdf                  pypdf-incremental   merge    ERROR                                                              unsupported op merge
+form.pdf                  pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+form.pdf                  pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+incremental.pdf           pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+incremental.pdf           pdf-lib             rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+incremental.pdf           pdf-lib             delete   ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+incremental.pdf           pdf-lib             reorder  ok       Y    0.00  docinfo+TEXT                              F    {}
+incremental.pdf           pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+incremental.pdf           pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+incremental.pdf           pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+incremental.pdf           qpdf-cli            noop     ok       Y    0.00                                            F    {}
+incremental.pdf           qpdf-cli            rotate   ok       Y    0.40  rotations                                 F    {}
+incremental.pdf           qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+incremental.pdf           qpdf-cli            reorder  ok       Y    0.00  +TEXT                                     F    {}
+incremental.pdf           qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+incremental.pdf           qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+incremental.pdf           qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+incremental.pdf           pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+incremental.pdf           pikepdf(qpdf lib)   rotate   ok       Y    0.40  rotations                                 F    {}
+incremental.pdf           pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+incremental.pdf           pikepdf(qpdf lib)   reorder  ok       Y    0.00  +TEXT                                     F    {}
+incremental.pdf           pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+incremental.pdf           pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+incremental.pdf           pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     F    {}
+incremental.pdf           pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+incremental.pdf           pypdf-incremental   rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+incremental.pdf           pypdf-incremental   delete   ERROR                                                              unsupported op delete
+incremental.pdf           pypdf-incremental   reorder  ERROR                                                              unsupported op reorder
+incremental.pdf           pypdf-incremental   merge    ERROR                                                              unsupported op merge
+incremental.pdf           pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+incremental.pdf           pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+libreoffice-text.pdf      pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+libreoffice-text.pdf      pdf-lib             rotate   ok       Y    0.91  docinfo,rotations                         F    {}
+libreoffice-text.pdf      pdf-lib             delete   N/A                                                                one-page file
+libreoffice-text.pdf      pdf-lib             reorder  N/A                                                                one-page file
+libreoffice-text.pdf      pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+libreoffice-text.pdf      pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+libreoffice-text.pdf      pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+libreoffice-text.pdf      qpdf-cli            noop     ok       Y    0.00                                            F    {}
+libreoffice-text.pdf      qpdf-cli            rotate   ok       Y    0.91  rotations                                 F    {}
+libreoffice-text.pdf      qpdf-cli            delete   N/A                                                                one-page file
+libreoffice-text.pdf      qpdf-cli            reorder  N/A                                                                one-page file
+libreoffice-text.pdf      qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+libreoffice-text.pdf      qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+libreoffice-text.pdf      qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+libreoffice-text.pdf      pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+libreoffice-text.pdf      pikepdf(qpdf lib)   rotate   ok       Y    0.91  rotations                                 F    {}
+libreoffice-text.pdf      pikepdf(qpdf lib)   delete   N/A                                                                one-page file
+libreoffice-text.pdf      pikepdf(qpdf lib)   reorder  N/A                                                                one-page file
+libreoffice-text.pdf      pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+libreoffice-text.pdf      pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+libreoffice-text.pdf      pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     F    {}
+libreoffice-text.pdf      pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+libreoffice-text.pdf      pypdf-incremental   rotate   ok       Y    0.91  docinfo,rotations                         F    {}
+libreoffice-text.pdf      pypdf-incremental   delete   N/A                                                                one-page file
+libreoffice-text.pdf      pypdf-incremental   reorder  N/A                                                                one-page file
+libreoffice-text.pdf      pypdf-incremental   merge    ERROR                                                              unsupported op merge
+libreoffice-text.pdf      pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+libreoffice-text.pdf      pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+linearized.pdf            pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+linearized.pdf            pdf-lib             rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+linearized.pdf            pdf-lib             delete   ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+linearized.pdf            pdf-lib             reorder  ok       Y    0.00  docinfo+TEXT                              F    {}
+linearized.pdf            pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+linearized.pdf            pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+linearized.pdf            pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+linearized.pdf            qpdf-cli            noop     ok       Y    0.00                                            F    {}
+linearized.pdf            qpdf-cli            rotate   ok       Y    0.40  rotations                                 F    {}
+linearized.pdf            qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+linearized.pdf            qpdf-cli            reorder  ok       Y    0.00  +TEXT                                     F    {}
+linearized.pdf            qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+linearized.pdf            qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+linearized.pdf            qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+linearized.pdf            pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+linearized.pdf            pikepdf(qpdf lib)   rotate   ok       Y    0.40  rotations                                 F    {}
+linearized.pdf            pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+linearized.pdf            pikepdf(qpdf lib)   reorder  ok       Y    0.00  +TEXT                                     F    {}
+linearized.pdf            pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+linearized.pdf            pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+linearized.pdf            pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     F    {}
+linearized.pdf            pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+linearized.pdf            pypdf-incremental   rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+linearized.pdf            pypdf-incremental   delete   ERROR                                                              unsupported op delete
+linearized.pdf            pypdf-incremental   reorder  ERROR                                                              unsupported op reorder
+linearized.pdf            pypdf-incremental   merge    ERROR                                                              unsupported op merge
+linearized.pdf            pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+linearized.pdf            pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+multipage.pdf             pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+multipage.pdf             pdf-lib             rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+multipage.pdf             pdf-lib             delete   ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+multipage.pdf             pdf-lib             reorder  ok       Y    0.00  docinfo+TEXT                              F    {}
+multipage.pdf             pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+multipage.pdf             pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+multipage.pdf             pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+multipage.pdf             qpdf-cli            noop     ok       Y    0.00                                            F    {}
+multipage.pdf             qpdf-cli            rotate   ok       Y    0.40  rotations                                 F    {}
+multipage.pdf             qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+multipage.pdf             qpdf-cli            reorder  ok       Y    0.00  +TEXT                                     F    {}
+multipage.pdf             qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+multipage.pdf             qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+multipage.pdf             qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+multipage.pdf             pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+multipage.pdf             pikepdf(qpdf lib)   rotate   ok       Y    0.40  rotations                                 F    {}
+multipage.pdf             pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+multipage.pdf             pikepdf(qpdf lib)   reorder  ok       Y    0.00  +TEXT                                     F    {}
+multipage.pdf             pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+multipage.pdf             pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+multipage.pdf             pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     F    {}
+multipage.pdf             pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+multipage.pdf             pypdf-incremental   rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+multipage.pdf             pypdf-incremental   delete   ERROR                                                              unsupported op delete
+multipage.pdf             pypdf-incremental   reorder  ERROR                                                              unsupported op reorder
+multipage.pdf             pypdf-incremental   merge    ERROR                                                              unsupported op merge
+multipage.pdf             pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+multipage.pdf             pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+objstm.pdf                pdf-lib             noop     ok       Y    0.00  docinfo                                   F    {}
+objstm.pdf                pdf-lib             rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+objstm.pdf                pdf-lib             delete   ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+objstm.pdf                pdf-lib             reorder  ok       Y    0.00  docinfo+TEXT                              F    {}
+objstm.pdf                pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE               F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+objstm.pdf                pdf-lib             metadata ok       Y    0.00  docinfo                                   F    {}
+objstm.pdf                pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                              F    {}
+objstm.pdf                qpdf-cli            noop     ok       Y    0.00                                            F    {}
+objstm.pdf                qpdf-cli            rotate   ok       Y    0.40  rotations                                 F    {}
+objstm.pdf                qpdf-cli            delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+objstm.pdf                qpdf-cli            reorder  ok       Y    0.00  +TEXT                                     F    {}
+objstm.pdf                qpdf-cli            merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+objstm.pdf                qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+objstm.pdf                qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+objstm.pdf                pikepdf(qpdf lib)   noop     ok       Y    0.00                                            F    {}
+objstm.pdf                pikepdf(qpdf lib)   rotate   ok       Y    0.40  rotations                                 F    {}
+objstm.pdf                pikepdf(qpdf lib)   delete   ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 3], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0]]}
+objstm.pdf                pikepdf(qpdf lib)   reorder  ok       Y    0.00  +TEXT                                     F    {}
+objstm.pdf                pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT                     F    {"pages": [4, 8], "annots_per_page": [[0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]}
+objstm.pdf                pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                                   F    {}
+objstm.pdf                pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                                     F    {}
+objstm.pdf                pypdf-incremental   noop     ok       Y    0.00                                            F    {}
+objstm.pdf                pypdf-incremental   rotate   ok       Y    0.40  docinfo,rotations                         F    {}
+objstm.pdf                pypdf-incremental   delete   ERROR                                                              unsupported op delete
+objstm.pdf                pypdf-incremental   reorder  ERROR                                                              unsupported op reorder
+objstm.pdf                pypdf-incremental   merge    ERROR                                                              unsupported op merge
+objstm.pdf                pypdf-incremental   metadata ok       Y    0.00  docinfo                                   F    {}
+objstm.pdf                pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
+signed.pdf                pdf-lib             noop     ok       Y    0.00  docinfo                     [True]>[False F    {}
+signed.pdf                pdf-lib             rotate   ok       Y    0.30  docinfo,rotations           [True]>[False F    {}
+signed.pdf                pdf-lib             delete   N/A                                                                one-page file
+signed.pdf                pdf-lib             reorder  N/A                                                                one-page file
+signed.pdf                pdf-lib             merge    ok       Y    0.00  docinfo,annots,rotations+TE [True]>[False F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+signed.pdf                pdf-lib             metadata ok       Y    0.00  docinfo                     [True]>[False F    {}
+signed.pdf                pdf-lib             addtext  ok       Y    0.20  docinfo+TEXT                [True]>[False F    {}
+signed.pdf                qpdf-cli            noop     ok       Y    0.00                              [True]>[False F    {}
+signed.pdf                qpdf-cli            rotate   ok       Y    0.30  rotations                   [True]>[False F    {}
+signed.pdf                qpdf-cli            delete   N/A                                                                one-page file
+signed.pdf                qpdf-cli            reorder  N/A                                                                one-page file
+signed.pdf                qpdf-cli            merge    ok       Y    0.00  annots,fields,rotations+TEX [True]>[False F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]], "sig_fields": [1, 2]}
+signed.pdf                qpdf-cli            metadata UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+signed.pdf                qpdf-cli            addtext  UNSUPPORTED                                                          UNSUPPORTED: qpdf CLI cannot add content / edit Info (use pikepdf/libr
+signed.pdf                pikepdf(qpdf lib)   noop     ok       Y    0.00                              [True]>[False F    {}
+signed.pdf                pikepdf(qpdf lib)   rotate   ok       Y    0.30  rotations                   [True]>[False F    {}
+signed.pdf                pikepdf(qpdf lib)   delete   N/A                                                                one-page file
+signed.pdf                pikepdf(qpdf lib)   reorder  N/A                                                                one-page file
+signed.pdf                pikepdf(qpdf lib)   merge    ok       Y    0.00  annots,rotations+TEXT       [True]>[False F    {"pages": [1, 2], "annots_per_page": [[1], [1, 1]]}
+signed.pdf                pikepdf(qpdf lib)   metadata ok       Y    0.00  docinfo                     [True]>[False F    {}
+signed.pdf                pikepdf(qpdf lib)   addtext  ok       Y    0.20  +TEXT                       [True]>[False F    {}
+signed.pdf                pypdf-incremental   noop     ok       Y    0.00                              [True]>[True] F    {}
+signed.pdf                pypdf-incremental   rotate   ok       Y    0.30  rotations                   [True]>[True] F    {}
+signed.pdf                pypdf-incremental   delete   N/A                                                                one-page file
+signed.pdf                pypdf-incremental   reorder  N/A                                                                one-page file
+signed.pdf                pypdf-incremental   merge    ERROR                                                              unsupported op merge
+signed.pdf                pypdf-incremental   metadata ok       Y    0.00  docinfo                     [True]>[True] F    {}
+signed.pdf                pypdf-incremental   addtext  ERROR                                                              unsupported op addtext
