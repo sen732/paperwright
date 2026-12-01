@@ -113,7 +113,7 @@ Password entry UI does not exist yet.
 | Delete/reorder/merge | destroyed | as above | field /Parent and /Kids repair needed (**not tested**) | struct tree page refs need updating (**not tested**) |
 
 ## 9. Gates before the owner is asked to approve 2.1 implementation
-1. Windows atomic-save probe results from the owner (local drives; also network/OneDrive/USB if wanted).
+1. ~~Windows atomic-save probe on a local drive~~ received (owner-reported, section 11). Still open: metadata-preservation probe, and any network, USB, OneDrive and antivirus testing the owner wants guaranteed.
 2. Real-world, legally redistributable corpus (requirement 7) with a LICENSES file. **I could not fetch binary files here (Bash network off),** so
    this needs either the owner supplying files or a session with network access. Candidate sources to verify, not yet verified: PDF Association
    sample files, veraPDF corpus, Poppler and pdf.js test PDFs (check each file's licence individually).
@@ -124,3 +124,65 @@ Password entry UI does not exist yet.
 
 ## 10. Isolation (requirement 10)
 All experiments stay in `spikes/`, outside every tsconfig, test glob and the runner. No AGPL dependency, no weakened test, MASTER-VISION unchanged.
+
+## 11. Windows atomic-save findings and save pipeline (owner-reported 2026-12-01)
+
+### 11.1 Findings
+Source: owner ran `spikes/phase-2.0/atomic-save-probe.mjs` on Windows, Node v26.13.1, local folder `C:\Users\SEN\pw-probe-sandbox`, baseline commit `7cf9b8e`.
+The assistant has the owner's summary, **not** the raw JSON. **Owner-reported, one machine, one local NTFS-style folder; not independently verified.**
+
+| # | Probe | Reported result | Meaning for the design |
+| --- | --- | --- | --- |
+| 1 | rename temp over existing file | OK | same-directory temp + `rename` replaces an existing file on this setup |
+| 2 | replace while another handle is open | REJECTED, EPERM, original intact | a viewer, indexer or antivirus holding the file blocks replacement: **expected**, needs a clear message and retry |
+| 3 | replace read-only file | REJECTED, EPERM, original intact | the read-only attribute is honoured; **expected**; ask the user, never clear the attribute silently |
+| 4-6 | Unicode, multiple spaces, emoji names | OK | no filename defect seen |
+| 7 | 324-character path | OK | long paths worked on this machine (settings of other machines unknown) |
+| 8 | rename from OS temp dir | OK (same volume here) | says nothing about cross-volume: still write the temp file beside the target |
+| 9 | .NET `File.Replace` with backup | OK | ReplaceFile with backup is available on this machine through PowerShell/.NET; Node has no native equivalent |
+| 10 | crash before rename (child killed) | original intact, temp file left over | orphans happen and need cleanup (11.4) |
+
+Totals reported: 10 tests, 8 OK, 2 safely rejected, 0 unexpected failures.
+
+**Mojibake in the JSON display.** Linux check (assistant): the probe writes UTF-8 without a BOM, and reading the same bytes as Windows-1252 reproduces the
+pattern the owner saw (for example `rÃ©sumÃ© æ—¥æœ¬èªž âœ“`). Most likely cause: Windows PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (or a console code page)
+decodes UTF-8 as ANSI. **This is consistent with a display issue, not proof**: confirm by `Get-Content <file> -Encoding UTF8` or opening the JSON in an editor. The probe's own
+file operations were reported OK, which a filename defect would have broken. Proposed hardening: write names in JSON with `\uXXXX` escapes so no viewer can garble them.
+
+### 11.2 Three properties, kept separate
+- **Atomic visibility**: another reader sees either the old complete file or the new complete file, never a half-written one. Same-directory temp + rename gives this
+  *on the volumes tested*; not tested on network shares, USB, OneDrive or with antivirus in the path.
+- **Byte and metadata preservation**: the new file contains exactly the bytes we wrote (checked by re-reading), and for incremental saves the original bytes as a prefix.
+  `rename` replaces the file object, so ACLs, alternate data streams (for example the downloaded-file marker), creation time and attributes of the original may not carry over;
+  ReplaceFile is documented to try to preserve them. **Not tested yet**: `atomic-save-metadata-probe.ps1` is written to measure it.
+- **Durability after power loss**: only an `fsync` of the temp file before the rename, and arguably of the directory afterwards, narrows this window. Node exposes
+  `fsync` on a file (FlushFileBuffers on Windows); a directory flush is not portable. **A script cannot test sudden power loss and no guarantee is claimed.** Disk caches
+  and network or cloud-sync layers can break the assumption.
+
+### 11.3 Proposed save pipeline (design only)
+1. **Preflight, no side effects.** Re-stat the target: if size, modification time or content hash differs from what was opened, ask (external change). Check the read-only attribute,
+   that the directory accepts a new file, and free space (output estimate plus margin). Run the writer's `capabilities`/`plan`; signed, encrypted and unsupported cases refuse or disclose here.
+2. **First-overwrite confirmation** (per document, per session) and the optional backup choice (D4).
+3. **Write** to a temp file in the **same directory** (`<name>.pw-<random>.tmp`, created exclusively with the `wx` flag), streamed from a worker with cancellation and timeout. Never in the OS temp dir.
+4. **Flush** (`fsync`) the temp file, close it.
+5. **Validate the temp file independently** (section 6): reopen with a different parser, assert the intended edit is present, prefix check for incremental, signature digest re-check, page count, visual diff for fidelity edits.
+   **Any failure: delete the temp file, report what failed, leave the original untouched.**
+6. **Backup (if enabled)**: copy the original to `<name> (backup <timestamp>).pdf` in the same directory *before* replacement; verify the copy's size and hash. If the copy fails, do not replace.
+7. **Replace**: `rename` (or ReplaceFile through a helper, decided after the metadata probe). On EPERM/EBUSY/EACCES: retry a few times with short backoff for transient locks (antivirus), then stop.
+8. **Post-check**: re-read the destination, compare hash with the validated temp bytes; report mismatch as an error with the backup location.
+9. **Cleanup** the temp file on every path (success, failure, cancel). The user's document state stays "dirty" until step 8 succeeds.
+
+### 11.4 Orphaned temp files
+Identification relies on three things: the name pattern `*.pw-<16 hex>.tmp`, exclusive creation by the app, and a registry of in-flight saves
+(`userData/pending-saves.json`, written before step 3, removed after step 9). On launch, for each registry entry whose process is gone: if the temp file exists, **offer** to delete it
+(never auto-delete a file that does not match the pattern or is not listed; never touch the original or backups). Temp files from other sessions found by scanning are only *reported* with a
+"delete" choice. Unvalidated temp files are never promoted to the original automatically after a crash.
+
+### 11.5 Errors the UI must handle (Windows)
+EPERM/EBUSY (file open elsewhere or locked): "The file is open in another program. Close it and try again, or Save As." EPERM on read-only: "This file is read-only. Save a copy instead, or
+remove the read-only attribute yourself." EACCES/ENOSPC/ENAMETOOLONG/EXDEV, a vanished target, a changed-on-disk target: each its own message, each leaving the original intact and the document dirty.
+Save As is always available as the safe fallback.
+
+### 11.6 Not established
+Network shares, USB drives, OneDrive/Dropbox folders, real antivirus interference, ACL/ADS/timestamp preservation, power-loss durability, other Windows versions, Node 22 behaviour, behaviour
+of `fsync` on the owner's drive, and cross-volume handling. No guarantee is claimed for any of these.
