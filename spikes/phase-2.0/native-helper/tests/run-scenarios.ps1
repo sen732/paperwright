@@ -11,7 +11,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Helper,
   [string]$Root = 'C:\pw-experiment\work\scenarios',
   [switch]$Stress,
-  [int]$StressIterations = 200
+  [int]$StressIterations = 200,
+  [switch]$FailOnSkip      # treat any SKIPPED (not tested) scenario as a failure exit code (3)
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Helper)) { [Console]::Error.WriteLine("ERROR: helper not found: $Helper"); exit 2 }
@@ -28,7 +29,7 @@ $script:rng = New-Object System.Random 12345
 function Ext([string]$p) { if ($p.StartsWith('\\?\')) { return $p } else { return '\\?\' + $p } }
 function Hex16 { $script:counter++; return ('{0:x16}' -f [long]($script:counter * 7919 + 0x1000)) }
 function Add-Result([string]$id, [string]$name, [string]$outcome, [string]$detail) {
-  # outcome: PASS | FAIL | SKIP | INFO
+  # outcome: PASS | FAIL | SKIPPED (= NOT TESTED, never a pass) | INFO
   [void]$Results.Add([ordered]@{ id = $id; name = $name; outcome = $outcome; detail = $detail })
   Write-Host ("{0,-5} {1,-5} {2} -- {3}" -f $outcome, $id, $name, $detail)
 }
@@ -130,6 +131,56 @@ function Finish-Case($id, $name, $fx, $res, [string[]]$allowed, [string[]]$extra
 }
 function New-Case([string]$sub) { return (Join-Path $Run $sub) }
 
+# ---------------- provenance: recorded into results.json so a result can be tied to exact source, machine and volume ----------------
+function Invoke-Capture([string]$exeName, [string]$argLine) {
+  # Runs a program without a shell and returns trimmed stdout, or $null if unavailable or failing. Read-only uses only.
+  try {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exeName; $psi.Arguments = $argLine; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $o = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch { }; return $null }
+    if ($p.ExitCode -ne 0) { return $null }
+    return $o.Result.Trim()
+  } catch { return $null }
+}
+function Get-Provenance {
+  $e = [ordered]@{}
+  $self = $MyInvocation.MyCommand.Path
+  if (-not $self) { $self = $PSCommandPath }
+  $e.harness_script_sha256 = $null; if ($self) { try { $e.harness_script_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $self).Hash } catch { } }
+  $top = Invoke-Capture 'git' ('-C "' + $PSScriptRoot + '" rev-parse --show-toplevel')
+  $e.git_toplevel = $top
+  $e.git_commit = Invoke-Capture 'git' ('-C "' + $PSScriptRoot + '" rev-parse HEAD')
+  $dirty = Invoke-Capture 'git' ('-C "' + $PSScriptRoot + '" status --porcelain -- .')
+  if ($null -eq $e.git_commit) { $e.git_note = 'git unavailable or not a repository; rely on harness_script_sha256' }
+  else { $e.native_helper_tree_dirty = [bool]$dirty; if ($dirty) { $e.native_helper_dirty_files = @($dirty -split "`n" | ForEach-Object { $_.Trim() }) } }
+  $e.is_elevated = $false
+  try { $e.is_elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
+  $e.os = [System.Environment]::OSVersion.VersionString
+  $e.is_64bit_os = [System.Environment]::Is64BitOperatingSystem
+  $e.powershell = $PSVersionTable.PSVersion.ToString()
+  $e.test_root = $Run
+  $vol = [ordered]@{}
+  try {
+    $di = New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot($Run))
+    $vol.name = $di.Name; $vol.drive_format = $di.DriveFormat; $vol.drive_type = [string]$di.DriveType
+    $vol.volume_label = $di.VolumeLabel; $vol.total_bytes = $di.TotalSize; $vol.free_bytes = $di.AvailableFreeSpace
+  } catch { $vol.error = $_.Exception.Message }
+  try {
+    $letter = ([System.IO.Path]::GetPathRoot($Run)).Substring(0, 1)
+    $gv = Get-Volume -DriveLetter $letter -ErrorAction Stop
+    $vol.get_volume_filesystem = [string]$gv.FileSystem; $vol.get_volume_health = [string]$gv.HealthStatus
+  } catch { $vol.get_volume = 'unavailable' }
+  $e.volume = $vol
+  $lp = 'unreadable'
+  try { $lp = [string](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -ErrorAction Stop).LongPathsEnabled } catch { $lp = 'value absent or unreadable' }
+  $e.long_paths_enabled_registry = $lp
+  return $e
+}
+
+
 # ---------------- S01 happy path with full metadata preservation ----------------
 try {
   $fx = New-Fixture (New-Case 's01') 'doc'
@@ -225,7 +276,7 @@ try {
   if ($fx.Target.Length -le 260) { throw 'fixture path not long enough' }
   $res = Invoke-Helper (New-Req $fx.Target $fx.Temp $fx.Backup)
   Finish-Case 'S07' ("long path ($($fx.Target.Length) chars)") $fx $res @('replaced') @()
-} catch { Add-Result 'S07' 'long path' 'SKIP' ("setup or run problem: " + $_.Exception.Message) }
+} catch { Add-Result 'S07' 'long path' 'SKIPPED' ("NOT TESTED (setup or run problem): " + $_.Exception.Message) }
 
 # ---------------- S08 Unicode names (code points only; source stays ASCII) ----------------
 try {
@@ -244,125 +295,184 @@ try {
   }
 } catch { Add-Result 'S08' 'unicode' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
 
-# ---------------- S09 path rejection table: each must be rejected and leave a canary untouched ----------------
+# ---------------- rejection helper: asserts the exact reason token and field, not merely "not replaced" ----------------
+function Expect-Reject([string]$id, [string]$name, [byte[]]$req, [string[]]$reasons, [string]$field, [hashtable]$guards, [string[]]$mustNotExist) {
+  # PASS only if: state=rejected, exit 50, reason is one of $reasons, field matches, guarded files unchanged, forbidden files not created
+  $res = Invoke-Helper $req; $c = Parse-Claim $res.Out; $probs = @()
+  if ($res.TimedOut) { $probs += 'helper timed out' }
+  if ($c.state -ne 'rejected' -or $res.Exit -ne 50) { $probs += "expected rejected/50, got $($c.state)/$($res.Exit) out='$($res.Out.Trim())'" }
+  elseif ($reasons -notcontains [string]$c.reason) { $probs += "WRONG REASON '$($c.reason)' (expected: $($reasons -join ' | '))" }
+  elseif ($field -and ([string]$c.field -ne $field)) { $probs += "WRONG FIELD '$($c.field)' (expected: $field)" }
+  if ($guards) { foreach ($k in $guards.Keys) { if (-not (Exists $k)) { $probs += "guarded file missing: $(Split-Path -Leaf $k)" } elseif ((Sha $k) -ne $guards[$k]) { $probs += "guarded file changed: $(Split-Path -Leaf $k)" } } }
+  if ($mustNotExist) { foreach ($k in $mustNotExist) { if (Exists $k) { $probs += "file must not exist but does: $(Split-Path -Leaf $k)" } } }
+  if ($res.Out -match '[A-Za-z]:\\') { $probs += 'response echoes a path' }
+  if ($probs.Count -eq 0) { Add-Result $id $name 'PASS' "rejected reason=$($c.reason) field=$($c.field) win32=$($c.win32)" } else { Add-Result $id $name 'FAIL' ($probs -join '; ') }
+}
+
+# ---------------- S09 path rejection table: each must be rejected for the EXPECTED reason and leave canaries untouched ----------------
 try {
   $fx = New-Fixture (New-Case 's09') 'canary'
   $dir = $fx.Dir
+  $guard = @{}; $guard[$fx.Target] = $fx.OldHash; $guard[$fx.Temp] = $fx.NewHash
+  # name = @(target path, expected reason)
   $cases = [ordered]@{
-    'relative'         = 'canary.pdf'
-    'forward-slash'    = ($dir -replace '\\', '/') + '/canary.pdf'
-    'dotdot'           = $dir + '\..\canary.pdf'
-    'dot-segment'      = $dir + '\.\canary.pdf'
-    'unc'              = '\\server\share\canary.pdf'
-    'extended-prefix'  = '\\?\' + $fx.Target
-    'device-prefix'    = '\\.\' + $fx.Target
-    'trailing-dot'     = $dir + '\canary.pdf.'
-    'trailing-space'   = $dir + '\canary.pdf '
-    'ads-colon'        = $fx.Target + ':stream'
-    'wildcard-star'    = $dir + '\can*ry.pdf'
-    'wildcard-q'       = $dir + '\can?ry.pdf'
-    'reserved-CON'     = $dir + '\CON.pdf'
-    'reserved-nul'     = $dir + '\nul.pdf'
-    'reserved-COM1'    = $dir + '\com1.pdf'
-    'segment-256'      = $dir + '\' + ('a' * 252) + '.pdf'
-    'empty-segment'    = $dir + '\\canary.pdf'
-    'drive-root'       = 'C:\'
-    'not-pdf'          = $dir + '\canary.txt'
-    'pipe-char'        = $dir + '\ca|nary.pdf'
-    'drive-only'       = 'C:canary.pdf'
+    'relative'         = @('canary.pdf', 'not-drive-absolute')
+    'forward-slash'    = @((($dir -replace '\\', '/') + '/canary.pdf'), 'not-drive-absolute')
+    'dotdot'           = @(($dir + '\..\canary.pdf'), 'dot-segment')
+    'dot-segment'      = @(($dir + '\.\canary.pdf'), 'dot-segment')
+    'unc'              = @('\\server\share\canary.pdf', 'not-drive-absolute')
+    'extended-prefix'  = @(('\\?\' + $fx.Target), 'not-drive-absolute')
+    'device-prefix'    = @(('\\.\' + $fx.Target), 'not-drive-absolute')
+    'trailing-dot'     = @(($dir + '\canary.pdf.'), 'trailing-dot-or-space')
+    'trailing-space'   = @(($dir + '\canary.pdf '), 'trailing-dot-or-space')
+    'ads-colon'        = @(($fx.Target + ':stream'), 'stream-syntax')
+    'wildcard-star'    = @(($dir + '\can*ry.pdf'), 'illegal-char')
+    'wildcard-q'       = @(($dir + '\can?ry.pdf'), 'illegal-char')
+    'reserved-CON'     = @(($dir + '\CON.pdf'), 'reserved-name')
+    'reserved-nul'     = @(($dir + '\nul.pdf'), 'reserved-name')
+    'reserved-COM1'    = @(($dir + '\com1.pdf'), 'reserved-name')
+    'segment-256'      = @(($dir + '\' + ('a' * 252) + '.pdf'), 'segment-too-long')
+    'empty-segment'    = @(($dir + '\\canary.pdf'), 'empty-segment')
+    'drive-root'       = @('C:\', 'is-root')
+    'not-pdf'          = @(($dir + '\canary.txt'), 'not-pdf-target')
+    'pipe-char'        = @(($dir + '\ca|nary.pdf'), 'illegal-char')
+    'drive-only'       = @('C:canary.pdf', 'not-drive-absolute')
   }
   foreach ($k in $cases.Keys) {
-    $res = Invoke-Helper (New-Req $cases[$k] $fx.Temp '')
-    $c = Parse-Claim $res.Out
-    $probs = @()
-    if ($res.TimedOut) { $probs += 'timeout' }
-    if ($c.state -ne 'rejected' -or $res.Exit -ne 50) { $probs += "expected rejected/50, got $($c.state)/$($res.Exit)" }
-    if ((Sha $fx.Target) -ne $fx.OldHash -or (Sha $fx.Temp) -ne $fx.NewHash) { $probs += 'canary files changed' }
-    if ($probs.Count -eq 0) { Add-Result "S09-$k" "reject target '$k'" 'PASS' "reason=$($c.reason)" } else { Add-Result "S09-$k" "reject target '$k'" 'FAIL' ($probs -join '; ') }
+    Expect-Reject "S09-$k" "reject target '$k'" (New-Req $cases[$k][0] $fx.Temp '') @($cases[$k][1]) 'target' $guard $null
   }
-  # replacement/backup policy violations
   $other = New-Case 's09-other'; [System.IO.Directory]::CreateDirectory((Ext $other)) | Out-Null
+  # name = @(target, replacement, backup, expected reason, expected field)
   $pol = [ordered]@{
-    'replacement-not-tmp-pattern' = @($fx.Target, ($dir + '\canary.pdf.new'), '')
-    'replacement-wrong-hex-case'  = @($fx.Target, ($dir + '\canary.pdf.pw-ABCDEF0123456789.tmp'), '')
-    'replacement-other-directory' = @($fx.Target, ($other + '\canary.pdf.pw-0123456789abcdef.tmp'), '')
-    'backup-same-as-target'       = @($fx.Target, $fx.Temp, $fx.Target)
-    'backup-same-as-replacement'  = @($fx.Target, $fx.Temp, $fx.Temp)
-    'backup-other-directory'      = @($fx.Target, $fx.Temp, ($other + '\canary.pdf.bak'))
-    'backup-bad-extension'        = @($fx.Target, $fx.Temp, ($dir + '\canary.exe'))
-    'target-equals-replacement'   = @($fx.Target, $fx.Target, '')
+    'replacement-not-tmp-pattern' = @($fx.Target, ($dir + '\canary.pdf.new'), '', 'bad-replacement-name', 'replacement')
+    'replacement-wrong-hex-case'  = @($fx.Target, ($dir + '\canary.pdf.pw-ABCDEF0123456789.tmp'), '', 'bad-replacement-name', 'replacement')
+    'replacement-other-directory' = @($fx.Target, ($other + '\canary.pdf.pw-0123456789abcdef.tmp'), '', 'different-directory', 'replacement')
+    'backup-same-as-target'       = @($fx.Target, $fx.Temp, $fx.Target, 'same-name', 'backup')
+    'backup-same-as-replacement'  = @($fx.Target, $fx.Temp, $fx.Temp, 'same-name', 'backup')
+    'backup-other-directory'      = @($fx.Target, $fx.Temp, ($other + '\canary.pdf.bak'), 'different-directory', 'backup')
+    'backup-bad-extension'        = @($fx.Target, $fx.Temp, ($dir + '\canary.exe'), 'bad-backup-name', 'backup')
+    'target-equals-replacement'   = @($fx.Target, $fx.Target, '', 'bad-replacement-name', 'replacement')
   }
   foreach ($k in $pol.Keys) {
-    $v = $pol[$k]; $res = Invoke-Helper (New-Req $v[0] $v[1] $v[2]); $c = Parse-Claim $res.Out
-    $probs = @(); if ($c.state -ne 'rejected' -or $res.Exit -ne 50) { $probs += "expected rejected/50, got $($c.state)/$($res.Exit)" }
-    if ((Sha $fx.Target) -ne $fx.OldHash -or (Sha $fx.Temp) -ne $fx.NewHash) { $probs += 'canary files changed' }
-    if ($probs.Count -eq 0) { Add-Result "S09-$k" "policy '$k'" 'PASS' "reason=$($c.reason)" } else { Add-Result "S09-$k" "policy '$k'" 'FAIL' ($probs -join '; ') }
+    $v = $pol[$k]
+    Expect-Reject "S09-$k" "policy '$k'" (New-Req $v[0] $v[1] $v[2]) @($v[3]) $v[4] $guard $null
   }
 } catch { Add-Result 'S09' 'path table' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
 
-# ---------------- S10 links and reparse points ----------------
-function Reject-Case([string]$id, [string]$name, $fx, $target, $temp, [string]$reasonLike) {
-  $res = Invoke-Helper (New-Req $target $temp $fx.Backup); $c = Parse-Claim $res.Out
-  $probs = @()
-  if ($c.state -ne 'rejected') { $probs += "expected rejected, got $($c.state) ($($res.Out.Trim()))" }
-  if ($reasonLike -and ($c.reason -notlike $reasonLike)) { $probs += "reason '$($c.reason)' not like '$reasonLike' (informational)" }
-  if ((Sha $fx.Temp) -ne $fx.NewHash) { $probs += 'replacement changed' }
-  if ($probs.Count -eq 0) { Add-Result $id $name 'PASS' "reason=$($c.reason)" } else { Add-Result $id $name 'FAIL' ($probs -join '; ') }
-}
-try {   # hard link: target has link count 2
+# ---------------- S10 links, reparse points and filesystem-level rejections (each asserts the exact reason) ----------------
+try {   # target is hard-linked (link count 2)
   $fx = New-Fixture (New-Case 's10a') 'doc'
   $lnk = Join-Path $fx.Dir 'other-name-for-same-data.pdf'
   New-Item -ItemType HardLink -Path $lnk -Target $fx.Target | Out-Null
-  Reject-Case 'S10a' 'hard-linked target refused' $fx $fx.Target $fx.Temp 'hardlinked'
-  if ((Sha $fx.Target) -ne $fx.OldHash -or (Sha $lnk) -ne $fx.OldHash) { Add-Result 'S10a-data' 'hard-link data untouched' 'FAIL' 'content changed' }
-} catch { Add-Result 'S10a' 'hardlink' 'SKIP' ("setup: " + $_.Exception.Message) }
-try {   # junction as an ancestor directory
+  $g = @{}; $g[$fx.Target] = $fx.OldHash; $g[$lnk] = $fx.OldHash; $g[$fx.Temp] = $fx.NewHash
+  Expect-Reject 'S10a' 'hard-linked target refused' (New-Req $fx.Target $fx.Temp $fx.Backup) @('hardlinked') 'target' $g @($fx.Backup)
+} catch { Add-Result 'S10a' 'hard-linked target' 'SKIPPED' ("NOT TESTED (setup failed): " + $_.Exception.Message) }
+try {   # replacement is hard-linked
+  $fx = New-Fixture (New-Case 's10a2') 'doc' -NoBackup
+  $other = Join-Path $fx.Dir 'unrelated.bin'; [System.IO.File]::WriteAllBytes((Ext $other), (Rand-Bytes 'UNRELATED' 800))
+  $tmp2 = Join-Path $fx.Dir ('doc.pdf.pw-' + (Hex16) + '.tmp')
+  New-Item -ItemType HardLink -Path $tmp2 -Target $other | Out-Null
+  $g = @{}; $g[$fx.Target] = $fx.OldHash; $g[$other] = (Sha $other); $g[$tmp2] = (Sha $tmp2)
+  Expect-Reject 'S10a2' 'hard-linked replacement refused' (New-Req $fx.Target $tmp2 '') @('hardlinked') 'replacement' $g $null
+} catch { Add-Result 'S10a2' 'hard-linked replacement' 'SKIPPED' ("NOT TESTED (setup failed): " + $_.Exception.Message) }
+try {   # S10b: the PARENT directory is itself a junction; target, replacement AND backup all go through the junction (fixes the earlier harness defect)
   $fx = New-Fixture (New-Case 's10b-real') 'doc'
   $jn = New-Case 's10b-junction'
   New-Item -ItemType Junction -Path $jn -Target $fx.Dir | Out-Null
-  Reject-Case 'S10b' 'target reached through a junction refused' $fx (Join-Path $jn 'doc.pdf') (Join-Path $jn (Split-Path -Leaf $fx.Temp)) $null
-} catch { Add-Result 'S10b' 'junction' 'SKIP' ("setup: " + $_.Exception.Message) }
-try {   # file symbolic link (may need privilege or developer mode)
+  $jt = Join-Path $jn 'doc.pdf'; $jr = Join-Path $jn (Split-Path -Leaf $fx.Temp); $jb = Join-Path $jn 'doc.pdf.bak'
+  $g = @{}; $g[$fx.Target] = $fx.OldHash; $g[$fx.Temp] = $fx.NewHash
+  Expect-Reject 'S10b' 'target, replacement and backup all via a junction parent: refused' (New-Req $jt $jr $jb) @('directory-is-reparse') 'target' $g @($fx.Backup)
+} catch { Add-Result 'S10b' 'junction as parent directory' 'SKIPPED' ("NOT TESTED (setup failed): " + $_.Exception.Message) }
+try {   # S10b2: a junction is an ANCESTOR of the (real) parent directory -> final path differs from the lexical path
+  $realRoot = New-Case 's10b2-real'
+  $fx = New-Fixture (Join-Path $realRoot 'sub') 'doc'
+  $jn = New-Case 's10b2-junction'
+  New-Item -ItemType Junction -Path $jn -Target $realRoot | Out-Null
+  $jd = Join-Path $jn 'sub'
+  $jt = Join-Path $jd 'doc.pdf'; $jr = Join-Path $jd (Split-Path -Leaf $fx.Temp); $jb = Join-Path $jd 'doc.pdf.bak'
+  $g = @{}; $g[$fx.Target] = $fx.OldHash; $g[$fx.Temp] = $fx.NewHash
+  Expect-Reject 'S10b2' 'junction as ANCESTOR of the directory: refused (final path differs)' (New-Req $jt $jr $jb) @('path-resolves-elsewhere') 'target' $g @($fx.Backup)
+} catch { Add-Result 'S10b2' 'junction as ancestor' 'SKIPPED' ("NOT TESTED (setup failed): " + $_.Exception.Message) }
+try {   # S10c: file symbolic link; needs a privilege this harness does not request. Outcome is SKIPPED (not tested) unless creation works.
   $fx = New-Fixture (New-Case 's10c') 'doc'
   $sl = Join-Path $fx.Dir 'symlink.pdf'
-  New-Item -ItemType SymbolicLink -Path $sl -Target $fx.Target | Out-Null
-  Reject-Case 'S10c' 'symbolic-link target refused' $fx $sl $fx.Temp 'reparse*'
-} catch { Add-Result 'S10c' 'symlink' 'SKIP' ("no privilege or unsupported: " + $_.Exception.Message) }
-try {   # replacement is a directory / target missing
+  $made = $false
+  try { New-Item -ItemType SymbolicLink -Path $sl -Target $fx.Target | Out-Null; $made = $true } catch { }
+  if (-not $made) { Add-Result 'S10c' 'symbolic-link target refused' 'SKIPPED' 'NOT TESTED: this account cannot create symbolic links (privilege). The helper branch reason=reparse-point for a file has NO Windows evidence.' }
+  else {
+    $g = @{}; $g[$fx.Target] = $fx.OldHash; $g[$fx.Temp] = $fx.NewHash
+    Expect-Reject 'S10c' 'symbolic-link target refused' (New-Req $sl $fx.Temp $fx.Backup) @('reparse-point') 'target' $g @($fx.Backup)
+  }
+} catch { Add-Result 'S10c' 'symlink' 'SKIPPED' ("NOT TESTED (setup failed): " + $_.Exception.Message) }
+try {   # S10d: target does not exist
   $fx = New-Fixture (New-Case 's10d') 'doc'
-  Reject-Case 'S10d' 'missing target refused' $fx (Join-Path $fx.Dir 'does-not-exist.pdf') $fx.Temp $null
+  $g = @{}; $g[$fx.Temp] = $fx.NewHash
+  Expect-Reject 'S10d' 'missing target refused' (New-Req (Join-Path $fx.Dir 'does-not-exist.pdf') $fx.Temp $fx.Backup) @('target-open-failed') 'target' $g @($fx.Backup)
 } catch { Add-Result 'S10d' 'missing target' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
 
-# ---------------- S11 malformed and oversized protocol input ----------------
+# ---------------- S16 further filesystem-level rejections ----------------
+try {   # target path is a DIRECTORY named like a pdf. Accepted reasons: the helper opens without backup-semantics, so Windows may refuse the open first.
+  $fx = New-Fixture (New-Case 's16a') 'doc' -NoBackup
+  $dp = Join-Path $fx.Dir 'isdir.pdf'; [System.IO.Directory]::CreateDirectory((Ext $dp)) | Out-Null
+  $g = @{}; $g[$fx.Temp] = $fx.NewHash
+  Expect-Reject 'S16a' 'target is a directory' (New-Req $dp $fx.Temp '') @('not-regular-file', 'target-open-failed') 'target' $g $null
+} catch { Add-Result 'S16a' 'target is directory' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+try {   # replacement does not exist
+  $fx = New-Fixture (New-Case 's16b') 'doc' -NoBackup
+  $missing = Join-Path $fx.Dir ('doc.pdf.pw-' + (Hex16) + '.tmp')
+  $g = @{}; $g[$fx.Target] = $fx.OldHash
+  Expect-Reject 'S16b' 'replacement missing' (New-Req $fx.Target $missing '') @('replacement-open-failed') 'replacement' $g $null
+} catch { Add-Result 'S16b' 'replacement missing' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+try {   # replacement path is a directory
+  $fx = New-Fixture (New-Case 's16c') 'doc' -NoBackup
+  $dtmp = Join-Path $fx.Dir ('doc.pdf.pw-' + (Hex16) + '.tmp'); [System.IO.Directory]::CreateDirectory((Ext $dtmp)) | Out-Null
+  $g = @{}; $g[$fx.Target] = $fx.OldHash
+  Expect-Reject 'S16c' 'replacement is a directory' (New-Req $fx.Target $dtmp '') @('not-regular-file', 'replacement-open-failed') 'replacement' $g $null
+} catch { Add-Result 'S16c' 'replacement is directory' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+try {   # backup path already exists as a DIRECTORY
+  $fx = New-Fixture (New-Case 's16d') 'doc'
+  [System.IO.Directory]::CreateDirectory((Ext $fx.Backup)) | Out-Null
+  $g = @{}; $g[$fx.Target] = $fx.OldHash; $g[$fx.Temp] = $fx.NewHash
+  Expect-Reject 'S16d' 'backup path exists as a directory' (New-Req $fx.Target $fx.Temp $fx.Backup) @('backup-exists') 'backup' $g $null
+} catch { Add-Result 'S16d' 'backup is directory' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+try {   # parent directory does not exist
+  $nodir = New-Case 's16e-never-created'
+  $fx = New-Fixture (New-Case 's16e') 'doc' -NoBackup
+  $probe = Join-Path $nodir 'x.pdf'; $probeT = Join-Path $nodir ('x.pdf.pw-' + (Hex16) + '.tmp')
+  $g = @{}; $g[$fx.Target] = $fx.OldHash
+  Expect-Reject 'S16e' 'parent directory missing' (New-Req $probe $probeT '') @('directory-open-failed') 'target' $g $null
+  if ([System.IO.Directory]::Exists((Ext $nodir))) { Add-Result 'S16e2' 'helper must not create directories' 'FAIL' 'directory was created' } else { Add-Result 'S16e2' 'helper must not create directories' 'PASS' 'directory still absent' }
+} catch { Add-Result 'S16e' 'parent missing' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+# Branches that cannot be reached from this harness; recorded so nobody reads their absence as a pass.
+Add-Result 'S16f' 'reason=same-file branch' 'SKIPPED' 'NOT TESTABLE: a second name for the same file needs a hard link, which is refused earlier (hardlinked); the branch is defensive and has no Windows evidence.'
+Add-Result 'S16g' 'reason=volume-mismatch branch' 'SKIPPED' 'NOT TESTABLE: all three paths must share one directory, so one volume; the branch is defensive and has no Windows evidence.'
+
+# ---------------- S11 malformed and oversized protocol input (exact reason asserted; field is always "request") ----------------
 try {
   $fx = New-Fixture (New-Case 's11') 'canary'
+  $guard = @{}; $guard[$fx.Target] = $fx.OldHash; $guard[$fx.Temp] = $fx.NewHash
   $good = New-Req $fx.Target $fx.Temp ''
-  $mal = [ordered]@{}
-  $mal['empty-input'] = [byte[]]@()
-  $mal['one-byte'] = [byte[]]@(0x50)
-  $mal['bad-magic'] = (New-RawRequest 'XXXX' 1 1 @($fx.Target, $fx.Temp, ''))
-  $mal['version-2'] = (New-RawRequest 'PWRQ' 2 1 @($fx.Target, $fx.Temp, ''))
-  $mal['op-9'] = (New-RawRequest 'PWRQ' 1 9 @($fx.Target, $fx.Temp, ''))
-  $mal['newline-text'] = $Utf8.GetBytes($fx.Target + "`n" + $fx.Temp + "`n`n")
-  $mal['truncated-field'] = $good[0..($good.Length - 6)]
-  $mal['trailing-bytes'] = ($good + [byte[]]@(1, 2, 3))
-  $mal['field-len-100001'] = (New-RawRequest 'PWRQ' 1 1 @($fx.Target, $fx.Temp, (New-Object byte[] 100001)))
-  $hdr = New-RawRequest 'PWRQ' 1 1 @(); $huge = $hdr + [BitConverter]::GetBytes([uint32]4294967295)
-  $mal['field-len-0xFFFFFFFF'] = $huge
-  $mal['empty-target'] = (New-RawRequest 'PWRQ' 1 1 @('', $fx.Temp, ''))
-  $mal['overlong-utf8'] = (New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0xC0, 0x80), $fx.Temp, ''))
-  $mal['lone-surrogate'] = (New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0xED, 0xA0, 0x80, 0x2E, 0x70, 0x64, 0x66), $fx.Temp, ''))
-  $mal['nul-in-path'] = (New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0x61, 0x00, 0x62, 0x2E, 0x70, 0x64, 0x66), $fx.Temp, ''))
-  $mal['control-char'] = (New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0x61, 0x07, 0x62, 0x2E, 0x70, 0x64, 0x66), $fx.Temp, ''))
-  $mal['oversized-400000-bytes'] = (New-Object byte[] 400000)
-  $mal['random-garbage-5000'] = (Rand-Bytes 'GARBAGE' 5000)
+  $mal = [ordered]@{}   # name = @(bytes, expected reason)
+  $mal['empty-input'] = @([byte[]]@(), 'too-short')
+  $mal['one-byte'] = @([byte[]]@(0x50), 'too-short')
+  $mal['bad-magic'] = @((New-RawRequest 'XXXX' 1 1 @($fx.Target, $fx.Temp, '')), 'bad-magic')
+  $mal['version-2'] = @((New-RawRequest 'PWRQ' 2 1 @($fx.Target, $fx.Temp, '')), 'bad-version')
+  $mal['op-9'] = @((New-RawRequest 'PWRQ' 1 9 @($fx.Target, $fx.Temp, '')), 'bad-op')
+  $mal['newline-text'] = @($Utf8.GetBytes($fx.Target + "`n" + $fx.Temp + "`n`n"), 'bad-magic')
+  $mal['truncated-field'] = @($good[0..($good.Length - 6)], 'truncated-field')
+  $mal['trailing-bytes'] = @(($good + [byte[]]@(1, 2, 3)), 'trailing-bytes')
+  $mal['field-len-100001'] = @((New-RawRequest 'PWRQ' 1 1 @($fx.Target, $fx.Temp, (New-Object byte[] 100001))), 'field-too-large')
+  $hdr = New-RawRequest 'PWRQ' 1 1 @()
+  $mal['field-len-0xFFFFFFFF'] = @(($hdr + [BitConverter]::GetBytes([uint32]4294967295)), 'field-too-large')
+  $mal['empty-target'] = @((New-RawRequest 'PWRQ' 1 1 @('', $fx.Temp, '')), 'empty-field')
+  $mal['overlong-utf8'] = @((New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0xC0, 0x80), $fx.Temp, '')), 'bad-utf8')
+  $mal['lone-surrogate'] = @((New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0xED, 0xA0, 0x80, 0x2E, 0x70, 0x64, 0x66), $fx.Temp, '')), 'bad-utf8')
+  $mal['nul-in-path'] = @((New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0x61, 0x00, 0x62, 0x2E, 0x70, 0x64, 0x66), $fx.Temp, '')), 'bad-utf8')
+  $mal['control-char'] = @((New-RawRequest 'PWRQ' 1 1 @([byte[]]@(0x43, 0x3A, 0x5C, 0x61, 0x07, 0x62, 0x2E, 0x70, 0x64, 0x66), $fx.Temp, '')), 'bad-utf8')
+  $mal['oversized-400000-bytes'] = @((New-Object byte[] 400000), 'oversized')
+  $mal['random-garbage-5000'] = @((Rand-Bytes 'GARBAGE' 5000), 'bad-magic')
   foreach ($k in $mal.Keys) {
-    $res = Invoke-Helper ([byte[]]$mal[$k] ) 20000 $true
-    $c = Parse-Claim $res.Out; $probs = @()
-    if ($res.TimedOut) { $probs += 'helper hung' }
-    if ($c.state -ne 'rejected' -or $res.Exit -ne 50) { $probs += "expected rejected/50, got $($c.state)/$($res.Exit) out='$($res.Out.Trim())'" }
-    if ((Sha $fx.Target) -ne $fx.OldHash -or (Sha $fx.Temp) -ne $fx.NewHash) { $probs += 'canary files changed' }
-    if ($probs.Count -eq 0) { Add-Result "S11-$k" "malformed input '$k'" 'PASS' "reason=$($c.reason)" } else { Add-Result "S11-$k" "malformed input '$k'" 'FAIL' ($probs -join '; ') }
+    Expect-Reject "S11-$k" "malformed input '$k'" ([byte[]]$mal[$k][0]) @($mal[$k][1]) 'request' $guard $null
   }
 } catch { Add-Result 'S11' 'malformed' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
 
@@ -392,16 +502,74 @@ try {
     if ($cls -eq 'other') { $bad++ }
   }
   $sd = ($shapes.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
-  if ($bad -eq 0) { Add-Result 'S13' 'helper killed at random moments (40 runs)' 'PASS' "all shapes consistent: $sd" } else { Add-Result 'S13' 'helper killed at random moments (40 runs)' 'FAIL' "$bad inconsistent disk shapes: $sd" }
+  if ($bad -eq 0) { Add-Result 'S13' 'helper killed at random moments (40 runs)' 'PASS' "all shapes consistent: $sd. NOTE: a millisecond-long process is rarely killed INSIDE ReplaceFileW; this does not demonstrate mid-replace safety" } else { Add-Result 'S13' 'helper killed at random moments (40 runs)' 'FAIL' "$bad inconsistent disk shapes: $sd" }
 } catch { Add-Result 'S13' 'kill' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
 
-# ---------------- S14 recovery classifier self-test (tests the HARNESS logic and the documented recovery rules only) ----------------
-try {
-  $fx = New-Fixture (New-Case 's14') 'doc'
-  [System.IO.File]::Move((Ext $fx.Target), (Ext $fx.Backup))          # simulate "original at backup, new at temp, target absent"
+# ---------------- S14 recovery: a HARNESS REFERENCE implementation (not application code) performed on disposable fixtures ----------------
+function Invoke-Recovery($fx) {
+  # Conservative reference rules: act only on the one recognised interrupted shape; never overwrite; never delete; refuse everything else.
   $cls = Get-FsClass $fx
-  if ($cls -eq 'at-backup-shape') { Add-Result 'S14' 'recovery shape detection (simulated interrupted replace)' 'PASS' 'shape recognized; documented recovery = move backup back to target, keep temp' } else { Add-Result 'S14' 'recovery shape detection' 'FAIL' "shape=$cls" }
-} catch { Add-Result 'S14' 'recovery' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+  if ($cls -eq 'replaced-shape') { return 'no-action-replaced' }
+  if ($cls -eq 'untouched') { return 'no-action-untouched' }
+  if ($cls -eq 'at-backup-shape') {
+    if (Exists $fx.Target) { return 'refused' }
+    [System.IO.File]::Move((Ext $fx.Backup), (Ext $fx.Target))     # File.Move fails if the destination exists: no overwrite possible
+    return 'restored-backup-to-target'
+  }
+  return 'refused'
+}
+function Snap-Files($fx) {
+  $h = [ordered]@{}
+  foreach ($p in @($fx.Target, $fx.Temp, $fx.Backup)) { if ($p) { if (Exists $p) { $h[$p] = Sha $p } else { $h[$p] = '<absent>' } } }
+  return $h
+}
+function Same-Snap($a, $b) { foreach ($k in $a.Keys) { if ($a[$k] -ne $b[$k]) { return $false } }; return $true }
+try {   # S14a: interrupted shape (target absent, old at backup, new at temp) -> recovery restores the old file and keeps the new one
+  $fx = New-Fixture (New-Case 's14a') 'doc'
+  $created = [datetime]::SpecifyKind([datetime]'2002-03-04 05:06:07', 'Utc')
+  [System.IO.File]::SetCreationTimeUtc((Ext $fx.Target), $created)
+  $sddl0 = (Get-Acl -LiteralPath $fx.Target).Sddl
+  [System.IO.File]::Move((Ext $fx.Target), (Ext $fx.Backup))
+  $probs = @()
+  if ((Get-FsClass $fx) -ne 'at-backup-shape') { $probs += 'simulated shape not recognised' }
+  $act = Invoke-Recovery $fx
+  if ($act -ne 'restored-backup-to-target') { $probs += "unexpected action $act" }
+  if ((Get-FsClass $fx) -ne 'untouched') { $probs += 'disk not in original shape after recovery' }
+  if ((Sha $fx.Target) -ne $fx.OldHash) { $probs += 'restored target content differs from the original' }
+  if ((Sha $fx.Temp) -ne $fx.NewHash) { $probs += 'replacement not preserved' }
+  if (Exists $fx.Backup) { $probs += 'backup path still exists (move should have consumed it)' }
+  if ([System.IO.File]::GetCreationTimeUtc((Ext $fx.Target)) -ne $created) { $probs += 'creation time changed by recovery' }
+  if ((Get-Acl -LiteralPath $fx.Target).Sddl -ne $sddl0) { $probs += 'SDDL changed by recovery' }
+  if ($probs.Count -eq 0) { Add-Result 'S14a' 'recovery of interrupted shape on a disposable fixture' 'PASS' "action=$act; content, replacement, creation time and ACL independently verified" } else { Add-Result 'S14a' 'recovery of interrupted shape' 'FAIL' ($probs -join '; ') }
+} catch { Add-Result 'S14a' 'recovery' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+try {   # S14b: after a REAL successful helper run, recovery must do nothing
+  $fx = New-Fixture (New-Case 's14b') 'doc'
+  $res = Invoke-Helper (New-Req $fx.Target $fx.Temp $fx.Backup)
+  $before = Snap-Files $fx; $act = Invoke-Recovery $fx; $after = Snap-Files $fx
+  $c = Parse-Claim $res.Out; $probs = @()
+  if ($c.state -ne 'replaced') { $probs += "precondition: helper state was '$($c.state)'" }
+  if ($act -ne 'no-action-replaced') { $probs += "unexpected action $act" }
+  if (-not (Same-Snap $before $after)) { $probs += 'recovery changed files after a completed replace' }
+  if ($probs.Count -eq 0) { Add-Result 'S14b' 'recovery after a completed replace is a no-op' 'PASS' "action=$act" } else { Add-Result 'S14b' 'recovery no-op' 'FAIL' ($probs -join '; ') }
+} catch { Add-Result 'S14b' 'recovery no-op' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+try {   # S14c: target, backup absent; only the temp remains -> ambiguous, must refuse and touch nothing
+  $fx = New-Fixture (New-Case 's14c') 'doc'
+  [System.IO.File]::Move((Ext $fx.Target), (Ext (Join-Path $fx.Dir 'moved-away-by-test.bin')))
+  $before = Snap-Files $fx; $act = Invoke-Recovery $fx; $after = Snap-Files $fx; $probs = @()
+  if ($act -ne 'refused') { $probs += "expected refused, got $act" }
+  if (-not (Same-Snap $before $after)) { $probs += 'files changed by a refused recovery' }
+  if ($probs.Count -eq 0) { Add-Result 'S14c' 'ambiguous shape (target and backup absent): recovery refuses' 'PASS' "action=$act; nothing touched" } else { Add-Result 'S14c' 'ambiguous refuse' 'FAIL' ($probs -join '; ') }
+} catch { Add-Result 'S14c' 'ambiguous refuse' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
+try {   # S14d: target holds unrelated content AND a backup exists -> ambiguous, must refuse and overwrite nothing
+  $fx = New-Fixture (New-Case 's14d') 'doc'
+  [System.IO.File]::WriteAllBytes((Ext $fx.Backup), (Rand-Bytes 'BACKUP-OLD-COPY' 900))
+  $fx2 = [pscustomobject]@{ Dir = $fx.Dir; Target = $fx.Target; Temp = $fx.Temp; Backup = $fx.Backup; OldHash = (Sha $fx.Backup); NewHash = $fx.NewHash }
+  [System.IO.File]::WriteAllBytes((Ext $fx.Target), (Rand-Bytes 'THIRD-CONTENT' 700))
+  $before = Snap-Files $fx2; $act = Invoke-Recovery $fx2; $after = Snap-Files $fx2; $probs = @()
+  if ($act -ne 'refused') { $probs += "expected refused, got $act" }
+  if (-not (Same-Snap $before $after)) { $probs += 'files changed by a refused recovery' }
+  if ($probs.Count -eq 0) { Add-Result 'S14d' 'ambiguous shape (target has unknown content, backup exists): recovery refuses' 'PASS' "action=$act; nothing overwritten" } else { Add-Result 'S14d' 'ambiguous refuse 2' 'FAIL' ($probs -join '; ') }
+} catch { Add-Result 'S14d' 'ambiguous refuse 2' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
 
 # ---------------- S15 optional stress: race the replacement file while the helper runs ----------------
 if ($Stress) {
@@ -425,16 +593,20 @@ if ($Stress) {
     $td = ($tally.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
     if ($badn -eq 0) { Add-Result 'S15' "replacement-file race x$StressIterations (target always old or new)" 'PASS' $td } else { Add-Result 'S15' 'replacement-file race' 'FAIL' "$badn runs left target missing/other/hung; $td" }
   } catch { Add-Result 'S15' 'stress' 'FAIL' ("HARNESS ERROR: " + $_.Exception.Message) }
-} else { Add-Result 'S15' 'race stress' 'SKIP' 'run with -Stress to enable' }
+} else { Add-Result 'S15' 'race stress' 'SKIPPED' 'NOT RUN: -Stress was not supplied' }
 
 # ---------------- summary ----------------
-$counts = @{ PASS = 0; FAIL = 0; SKIP = 0; INFO = 0 }
+$counts = [ordered]@{ PASS = 0; FAIL = 0; SKIPPED = 0; INFO = 0 }
 foreach ($r in $Results) { $counts[$r.outcome]++ }
+$notTested = @($Results | Where-Object { $_.outcome -eq 'SKIPPED' } | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name; reason = $_.detail } })
 $summary = [ordered]@{ run = $Run; helper = $Helper; helper_size = (Get-Item -LiteralPath $Helper).Length; helper_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $Helper).Hash
-  os = [System.Environment]::OSVersion.VersionString; ps = $PSVersionTable.PSVersion.ToString(); counts = $counts; results = $Results }
-[System.IO.File]::WriteAllText((Join-Path $Run 'results.json'), ($summary | ConvertTo-Json -Depth 5), $Utf8)
+  provenance = (Get-Provenance); counts = $counts; not_tested = $notTested; results = $Results }
+[System.IO.File]::WriteAllText((Join-Path $Run 'results.json'), ($summary | ConvertTo-Json -Depth 6), $Utf8)
 Write-Host ''
-Write-Host ("PASS={0} FAIL={1} SKIP={2} INFO={3}" -f $counts.PASS, $counts.FAIL, $counts.SKIP, $counts.INFO)
+Write-Host ("PASS={0} FAIL={1} SKIPPED(NOT TESTED)={2} INFO={3}" -f $counts.PASS, $counts.FAIL, $counts.SKIPPED, $counts.INFO)
+if ($notTested.Count -gt 0) { Write-Host 'NOT TESTED (a skip is NOT a pass):'; foreach ($n in $notTested) { Write-Host ("  {0}: {1}" -f $n.id, $n.reason) } }
 Write-Host "Results: $(Join-Path $Run 'results.json')"
 Write-Host 'Run folder left in place (nothing deleted). Remove it yourself when finished.'
-if ($counts.FAIL -gt 0) { exit 1 } else { exit 0 }
+if ($counts.FAIL -gt 0) { exit 1 }
+if ($FailOnSkip -and $counts.SKIPPED -gt 0) { exit 3 }
+exit 0

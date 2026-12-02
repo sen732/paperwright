@@ -5,9 +5,9 @@ Goal: fully offline, free, professional Acrobat-class PDF editor (Electron + Rea
 Repo: https://github.com/sen732/paperwright (branch `main`).
 
 ## Git status
-- **Latest verified GitHub commit: `d5ad8f7`** (verified 2026-12-01: remote hash equal to local, fresh clone clean).
-  History: `7c92a36` metadata probe and Windows save findings, `7cf9b8e` resume doc, `fce55cd` robustness research, `c6eac87` spikes, `034e85c` docs baseline, `e483242` Phase 1 code.
-- **Uncommitted changes (not backed up until pushed):** none expected after the four-file documentation commit; check `git status --short`. Anything listed there is not on GitHub.
+- **Latest verified GitHub commit: `cd170af`** (verified 2026-12-02: remote hash equal to local, fresh clone clean). The owner's Windows native-helper results were produced from this commit.
+  History: `8604675` native-helper experiment (C helper and PowerShell harness), `8dee430` architecture direction and Zone.Identifier policy, `d5ad8f7` metadata results and resume update, `7c92a36` metadata probe and Windows save findings, `7cf9b8e` resume doc, `fce55cd` robustness research, `c6eac87` spikes, `034e85c` docs baseline, `e483242` Phase 1 code.
+- **Uncommitted changes (not backed up until pushed):** at the time of writing, a revised `spikes/phase-2.0/native-helper/tests/run-scenarios.ps1` and these two docs were pending the owner's approval to commit; check `git status --short`. Anything listed there is not on GitHub.
 
 ## State
 - **Current phase: Phase 2 — PDF Editing and Page Management.** Currently architecture research only (all former "2.x" labels are part of Phase 2).
@@ -48,7 +48,11 @@ not fixed, not shown harmless.** Always save full test output. Linux uses older 
 - Licensing audit is mandatory before release and not done.
 
 ## Next
-1. Prepare the isolated Windows native-helper feasibility experiment (toolchain and what it installs, files created, safe run, verification, result capture, packaging); the owner runs it. No production code.
+1. Native-helper experiment, first Windows run done (owner-reported, commit `cd170af`: 65 PASS, 0 FAIL, 2 SKIPPED, 1 INFO; build 26,624 bytes, identical rebuilds, no network DLLs). Review found a harness defect (S10b junction passed for the wrong reason) and several unexercised branches (see STATUS.md gap 11). Next, in order, one step at a time with the owner:
+   a. Review and (with approval) commit the revised harness (exact-reason assertions, extra rejection cases, provenance, recovery executed on a fixture, SKIPPED = not tested).
+   b. Owner runs the revised harness twice (non-elevated), saving `results.json`; compare against the earlier run; triage helper defects vs harness defects.
+   c. Only after review: `-Stress`, an elevated run for the symlink case, optionally a FAT32/exFAT volume to test the predicted false "metadata partial".
+   d. Then propose helper changes (request nonce and version token, a "metadata not applicable" state, wider metadata checks, msvcrt dependency) and a way to induce real `ReplaceFileW` partial failures. No production code.
 2. Research still open: real-world redistributable corpus; certified (DocMDP/FieldMDP) samples; tested incremental prototype incl. inherited `/Rotate`, xref/object streams, incremental sections, linearized, annotations;
    @cantoo/pdf-lib and PDFium-WASM measurement where network exists.
 3. Then a separately approved writer implementation design and the final architecture approval, before any production editing code.
@@ -56,7 +60,7 @@ not fixed, not shown harmless.** Always save full test output. Linux uses older 
 ## Resume commands
 ```
 git clone https://github.com/sen732/paperwright.git && cd paperwright
-git log --oneline -3          # expect d5ad8f7 (or newer, if later checkpoints were pushed)
+git log --oneline -3          # expect cd170af (or newer, if later checkpoints were pushed)
 npm ci && npm test 2>&1 | tee run.log   # needs qpdf on PATH; a skip counts as a failure; keep the log
 npm run typecheck
 # spikes (isolated): see spikes/phase-2.0/RESULTS.md; need python3 (pikepdf, pypdf, Pillow, numpy), poppler, qpdf, openssl, LibreOffice
