@@ -3,7 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import { LOAD_OPTIONS } from '../../src/engine/edit/analyze';
 import { N, refKey, walkReachable } from '../../src/engine/edit/pdf-objects';
 import { validateEditedDocument } from '../../src/engine/edit/validate';
-import { haveQpdf, popplerPageCount, qpdfCheck } from './edit-fixtures';
+import { popplerPageCount, qpdfCheck } from './edit-fixtures';
 import { flattenOutline, inspect, pageNumbers, type Inspection } from './edit-inspect';
 
 /** Label expected for fixture page k (see makeFeatureDoc's `labels` option). */
@@ -20,10 +20,9 @@ export function expectedLabel(k: number): string {
  * engine's own validator accepts them. Returns the pdf.js inspection.
  */
 export async function assertValidPdf(bytes: Uint8Array, expectedPages: number, what = 'document'): Promise<Inspection> {
-  if (haveQpdf()) {
-    const check = qpdfCheck(bytes);
-    assert.equal(check.status, 0, `${what}: qpdf --check reported problems:\n${check.output}`);
-  }
+  // Both independent checks are mandatory: a missing tool throws with setup instructions (never a silent skip).
+  const check = qpdfCheck(bytes);
+  assert.equal(check.status, 0, `${what}: qpdf --check reported problems:\n${check.output}`);
   assert.equal(popplerPageCount(bytes), expectedPages, `${what}: poppler page count`);
   const ins = await inspect(bytes);
   assert.equal(ins.numPages, expectedPages, `${what}: pdf.js page count`);

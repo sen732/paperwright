@@ -5,6 +5,7 @@
  */
 
 import crypto from 'node:crypto';
+import path from 'node:path';
 import type { FileSignature } from './save/file-committer';
 
 export const MAX_REGISTERED_FILES = 500;
@@ -42,7 +43,7 @@ export class DocumentRegistry {
 
   /** The id of another registered file with this path, if any. Windows compares case-insensitively. */
   idOfPath(filePath: string, caseInsensitive: boolean): string | undefined {
-    const norm = (p: string): string => (caseInsensitive ? p.toLowerCase() : p);
+    const norm = (p: string): string => (caseInsensitive ? path.win32.normalize(p).toLowerCase() : p);
     for (const [id, p] of this.paths) if (norm(p) === norm(filePath)) return id;
     return undefined;
   }

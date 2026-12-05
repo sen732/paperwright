@@ -61,6 +61,7 @@ Each carries its own licence file, which is copied alongside it. These have been
 | Tool | Use | Ships in app? |
 | --- | --- | --- |
 | `qpdf` (tested with 11.9.0 on Linux, 12.4.2 on Windows) | **Test-only:** `tests/engine/corrupted.test.ts` generates encrypted PDFs with it. `npm test` fails if it is missing | **No.** Not bundled, not called by the app. Licence (Apache-2.0 for current qpdf releases, to be confirmed) is only relevant if a later phase ships or calls it |
+| `pdfinfo` (poppler utilities; tested with 24.02.0 on Linux) | **Test-only:** `tests/support/edit-fixtures.ts` uses it as a second, unrelated page counter for every saved or edited PDF. `npm test` fails if it is missing. Poppler publishes no official Windows binaries; the documented Windows source is the community build `oschwartz10612/poppler-windows` (MIT-licensed packaging of poppler, which is GPL), downloaded by the developer, never committed or shipped | **No.** Not bundled, not called by the app. Licence implications arise only if a later phase ships or calls it |
 | `pdftoppm`/`pdftotext` (poppler), `tesseract` | Exist in the Linux workspace; **nothing in Paperwright uses them** | No |
 
 If a later phase adopts any external tool for the product (OCR, conversion,

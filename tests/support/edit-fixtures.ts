@@ -8,6 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { requireTool, resolveTool } from './tools';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -233,13 +234,9 @@ export async function makeSignedLookingDoc(): Promise<Uint8Array> {
   return doc.save({ useObjectStreams: false });
 }
 
+/** True when qpdf is installed. Tests must not use this to skip silently: use requireTool / skipIfToolMissingAndAllowed. */
 export function haveQpdf(): boolean {
-  try {
-    execFileSync('qpdf', ['--version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  return resolveTool('qpdf') !== null;
 }
 
 /** Encrypts with qpdf (a test-only tool, see THIRD-PARTY.md). */
@@ -249,7 +246,7 @@ export function encryptWithQpdf(bytes: Uint8Array): Uint8Array {
     const input = path.join(dir, 'in.pdf');
     const output = path.join(dir, 'out.pdf');
     fs.writeFileSync(input, bytes);
-    execFileSync('qpdf', ['--encrypt', 'user', 'owner', '256', '--', input, output], { stdio: 'ignore' });
+    execFileSync(requireTool('qpdf'), ['--encrypt', 'user', 'owner', '256', '--', input, output], { stdio: 'ignore' });
     return new Uint8Array(fs.readFileSync(output));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -263,7 +260,7 @@ export function linearizeWithQpdf(bytes: Uint8Array): Uint8Array {
     const input = path.join(dir, 'in.pdf');
     const output = path.join(dir, 'out.pdf');
     fs.writeFileSync(input, bytes);
-    execFileSync('qpdf', ['--linearize', input, output], { stdio: 'ignore' });
+    execFileSync(requireTool('qpdf'), ['--linearize', input, output], { stdio: 'ignore' });
     return new Uint8Array(fs.readFileSync(output));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -277,7 +274,7 @@ export function qpdfCheck(bytes: Uint8Array): { status: number; output: string }
     const file = path.join(dir, 'x.pdf');
     fs.writeFileSync(file, bytes);
     try {
-      const output = execFileSync('qpdf', ['--check', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      const output = execFileSync(requireTool('qpdf'), ['--check', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       return { status: 0, output };
     } catch (error) {
       const e = error as { status?: number; stdout?: string; stderr?: string };
@@ -294,7 +291,7 @@ export function popplerPageCount(bytes: Uint8Array): number {
   try {
     const file = path.join(dir, 'x.pdf');
     fs.writeFileSync(file, bytes);
-    const out = execFileSync('pdfinfo', [file], { encoding: 'utf8' });
+    const out = execFileSync(requireTool('pdfinfo'), [file], { encoding: 'utf8', windowsHide: true });
     const m = /^Pages:\s+(\d+)/m.exec(out);
     return m ? Number(m[1]) : -1;
   } finally {

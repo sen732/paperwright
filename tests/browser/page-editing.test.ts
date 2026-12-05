@@ -13,6 +13,7 @@ import type { Page } from 'playwright';
 import { DocumentRegistry } from '../../src/main/documents';
 import { createIpcHandlers } from '../../src/main/ipc-handlers';
 import { commitFile } from '../../src/main/save/file-committer';
+import { hostCommitDeps } from '../support/host-commit';
 import { PaperwrightError } from '../../src/shared/errors';
 import { APP_ENTRY_URL } from '../../src/main/security';
 import { IPC_CHANNELS } from '../../src/shared/ipc';
@@ -53,13 +54,13 @@ async function openEditorApp(): Promise<{ app: AppSession; page: Page; bridge: B
   const bridge: Bridge = { nextOpen: [], nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry() };
   const handlers = createIpcHandlers({
     registry: bridge.registry,
-    platform: 'linux',
+    platform: process.platform,
     commit: async (target, bytes, options) => {
       bridge.saves++;
       if (bridge.helperProblem && fs.existsSync(target)) {
         throw new PaperwrightError('save-refused', `${bridge.helperProblem} Existing files are not overwritten without it. Save As to a new name works.`);
       }
-      return commitFile(target, bytes, { platform: 'linux' }, options);
+      return commitFile(target, bytes, hostCommitDeps(), options);
     },
     dialog: {
       showOpenDialog: async (options) => {

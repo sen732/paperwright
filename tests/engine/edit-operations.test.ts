@@ -5,7 +5,8 @@ import { createNodeCanvas, createNodePdfEngine, readPixel } from '../../src/engi
 import { renderPage } from '../../src/engine/render/page-renderer';
 import { PaperwrightError } from '../../src/shared/errors';
 import { assertFeaturesConsistent, assertNoGarbageObjects, assertValidPdf, catalogHas } from '../support/edit-assertions';
-import { encryptWithQpdf, haveQpdf, linearizeWithQpdf, makeFeatureDoc, makeSignedLookingDoc } from '../support/edit-fixtures';
+import { skipIfToolMissingAndAllowed } from '../support/tools';
+import { encryptWithQpdf, linearizeWithQpdf, makeFeatureDoc, makeSignedLookingDoc } from '../support/edit-fixtures';
 import { pageNumbers } from '../support/edit-inspect';
 import { makeRotatedPdf } from '../support/fixtures';
 
@@ -319,7 +320,7 @@ describe('documents that must not be edited', () => {
     await expectError(loadForEdit(signed), 'edit-refused-signed', 'loadForEdit');
   });
 
-  it('refuses an encrypted document', { skip: !haveQpdf() && 'qpdf is required' }, async () => {
+  it('refuses an encrypted document', { skip: skipIfToolMissingAndAllowed('qpdf') }, async () => {
     const encrypted = encryptWithQpdf(await makeFeatureDoc({ pages: 2 }));
     await expectError(applyOperation(encrypted, { kind: 'delete', pages: [0] }), 'edit-refused-encrypted', 'encrypted');
   });
@@ -341,7 +342,7 @@ describe('documents that must not be edited', () => {
 });
 
 describe('different file structures', () => {
-  it('edits a linearized document (the result is an ordinary valid file)', { skip: !haveQpdf() && 'qpdf is required' }, async () => {
+  it('edits a linearized document (the result is an ordinary valid file)', { skip: skipIfToolMissingAndAllowed('qpdf') }, async () => {
     const src = linearizeWithQpdf(await makeFeatureDoc(featureOptions(6)));
     const r = await applyOperation(src, { kind: 'move', pages: [5], before: 0 });
     const ins = await assertValidPdf(r.bytes, 6);

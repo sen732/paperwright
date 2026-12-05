@@ -4,8 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { createProcessLauncher, runReplace, type HelperLauncher } from '../../src/main/save/helper-client';
-import { commitFile, findOrphanTemps, isTempName } from '../../src/main/save/file-committer';
+import { checkTargetPath, commitFile, findOrphanTemps, isTempName, windowsPathProblem } from '../../src/main/save/file-committer';
+import { canCreateFileSymlink, hostCommitDeps, hostHelperStatus } from '../support/host-commit';
 import { buildReplaceRequest, parseReplaceResponse } from '../../src/main/save/replace-protocol';
 import { createIpcHandlers } from '../../src/main/ipc-handlers';
 import { HELPER_ENV, locateReplaceHelper, type HelperFs } from '../../src/main/save/helper-locator';
@@ -82,24 +84,30 @@ describe('replace helper protocol', () => {
   });
 });
 
-describe('commitFile on a POSIX-style platform (real file system)', () => {
+describe('commitFile with this machine’s real strategy (rename on POSIX; the real native helper on Windows)', () => {
   it('creates a new file and leaves no temporary file', async () => {
     const target = fresh();
     const bytes = await makeFeatureDoc({ pages: 2 });
-    const r = await commitFile(target, bytes, { platform: 'linux' });
+    const r = await commitFile(target, bytes, hostCommitDeps());
     assert.deepEqual(r.notes, []);
     assert.deepEqual(new Uint8Array(await fs.readFile(target)), bytes);
     assert.ok((await names()).every((x) => !isTempName(x)));
   });
-  it('replaces an existing file with exactly the new bytes and keeps its permissions', async () => {
+  it('replaces an existing file with exactly the new bytes', async () => {
+    const target = fresh();
+    await fs.writeFile(target, await makeTextPdf(['old']));
+    const bytes = await makeFeatureDoc({ pages: 3 });
+    await commitFile(target, bytes, hostCommitDeps());
+    assert.deepEqual(new Uint8Array(await fs.readFile(target)), bytes);
+    assert.ok((await names()).every((x) => !isTempName(x)));
+  });
+  // POSIX permission bits do not exist on Windows (the helper preserves Windows attributes; see CONTRACT.md).
+  it('keeps the file permissions when replacing (POSIX rename strategy)', { skip: process.platform === 'win32' && 'POSIX permission bits do not apply on Windows' }, async () => {
     const target = fresh();
     await fs.writeFile(target, await makeTextPdf(['old']));
     await fs.chmod(target, 0o640);
-    const bytes = await makeFeatureDoc({ pages: 3 });
-    await commitFile(target, bytes, { platform: 'linux' });
-    assert.deepEqual(new Uint8Array(await fs.readFile(target)), bytes);
+    await commitFile(target, await makeFeatureDoc({ pages: 3 }), hostCommitDeps());
     assert.equal((await fs.stat(target)).mode & 0o777, 0o640);
-    assert.ok((await names()).every((x) => !isTempName(x)));
   });
   it('keeps the original intact when the temp file cannot be written', async () => {
     const target = fresh();
@@ -107,23 +115,146 @@ describe('commitFile on a POSIX-style platform (real file system)', () => {
     await fs.writeFile(target, old);
     const clash = `${path.basename(target, '.pdf')}.pw-aaaaaaaaaaaaaaaa.tmp`;
     await fs.writeFile(path.join(dir, clash), 'someone else');
-    await assert.rejects(commitFile(target, await makeFeatureDoc({ pages: 1 }), { platform: 'linux', randomHex: () => 'aaaaaaaaaaaaaaaa' }), (e: unknown) => (e as { code?: string }).code === 'save-failed');
+    await assert.rejects(commitFile(target, await makeFeatureDoc({ pages: 1 }), { ...hostCommitDeps(), randomHex: () => 'aaaaaaaaaaaaaaaa' }), (e: unknown) => (e as { code?: string }).code === 'save-failed');
     assert.deepEqual(new Uint8Array(await fs.readFile(target)), old);
     assert.equal(await fs.readFile(path.join(dir, clash), 'utf8'), 'someone else', 'a file we did not create is never touched');
   });
   it('fails cleanly in a missing folder and refuses non-pdf or relative targets', async () => {
     const bytes = await makeFeatureDoc({ pages: 1 });
-    await assert.rejects(commitFile(path.join(dir, 'no-such-dir', 'a.pdf'), bytes, { platform: 'linux' }), (e: unknown) => (e as { code?: string }).code === 'save-failed');
-    await assert.rejects(commitFile(fresh('a.txt'), bytes, { platform: 'linux' }), (e: unknown) => (e as { code?: string }).code === 'save-refused');
-    await assert.rejects(commitFile('relative.pdf', bytes, { platform: 'linux' }), (e: unknown) => (e as { code?: string }).code === 'save-refused');
+    await assert.rejects(commitFile(path.join(dir, 'no-such-dir', 'a.pdf'), bytes, hostCommitDeps()), (e: unknown) => (e as { code?: string }).code === 'save-failed');
+    await assert.rejects(commitFile(fresh('a.txt'), bytes, hostCommitDeps()), (e: unknown) => (e as { code?: string }).code === 'save-refused');
+    await assert.rejects(commitFile('relative.pdf', bytes, hostCommitDeps()), (e: unknown) => (e as { code?: string }).code === 'save-refused');
   });
-  it('refuses to write through a symbolic link', async () => {
-    const real = fresh();
-    await fs.writeFile(real, await makeTextPdf(['real']));
-    const link = fresh('link.pdf');
-    await fs.symlink(real, link);
-    await assert.rejects(commitFile(link, await makeFeatureDoc({ pages: 1 }), { platform: 'linux' }), (e: unknown) => (e as { code?: string }).code === 'save-refused');
-    assert.ok((await fs.readFile(real)).length > 0);
+  // Defined only where the OS lets this user create file symlinks (always on POSIX; Windows needs Developer Mode
+  // or elevation). The junction test below always runs, and `npm run check:test-tools` says which variants apply.
+  if (canCreateFileSymlink()) {
+    it('refuses to write through a symbolic link', async () => {
+      const real = fresh();
+      await fs.writeFile(real, await makeTextPdf(['real']));
+      const link = fresh('link.pdf');
+      await fs.symlink(real, link, 'file');
+      await assert.rejects(commitFile(link, await makeFeatureDoc({ pages: 1 }), hostCommitDeps()), (e: unknown) => (e as { code?: string }).code === 'save-refused');
+      assert.ok((await fs.readFile(real)).length > 0);
+    });
+  }
+  it('refuses to write through a directory link (a junction on Windows, needs no privilege)', async () => {
+    const folder = path.join(dir, `junction-target-${++n}`);
+    await fs.mkdir(folder);
+    const link = fresh('junction.pdf');
+    await fs.symlink(folder, link, 'junction'); // 'junction' is ignored on POSIX (a plain directory symlink); on Windows it needs no privilege
+    await assert.rejects(commitFile(link, await makeFeatureDoc({ pages: 1 }), hostCommitDeps()), (e: unknown) => (e as { code?: string }).code === 'save-refused');
+    assert.deepEqual(await fs.readdir(folder), [], 'nothing was written through the link');
+  });
+});
+
+describe('Save As on Windows-style paths (handler logic with a recording commit)', () => {
+  const trusted = { senderFrame: { url: APP_ENTRY_URL } };
+  const bytes = async () => makeFeatureDoc({ pages: 2 });
+  function make(dialogPath: string) {
+    const registry = new DocumentRegistry();
+    const seen: Array<{ target: string; expected: unknown }> = [];
+    const handlers = createIpcHandlers({
+      platform: 'win32',
+      registry,
+      dialog: {
+        showOpenDialog: async () => ({ canceled: false, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: false, filePath: dialogPath }),
+      },
+      commit: async (target, _b, options) => {
+        seen.push({ target, expected: options?.expected });
+        return { notes: [], signature: { size: 1, mtimeMs: 2 } };
+      },
+    });
+    return { registry, handlers, seen };
+  }
+
+  it('keeps conflict detection when the same file is chosen with different letter case or slashes', async () => {
+    const { registry, handlers, seen } = make('c:/docs/report.PDF');
+    const id = registry.register('C:\\Docs\\report.pdf', { size: 10, mtimeMs: 20 }) as string;
+    const r = await handlers[IPC_CHANNELS.saveFileAs](trusted, id, await bytes());
+    assert.equal((r as SaveResult).ok, true);
+    assert.deepEqual(seen[0]?.expected, { size: 10, mtimeMs: 20 }, 'the opened file’s signature is still enforced');
+  });
+  it('does not enforce another file’s signature when a genuinely different file is chosen', async () => {
+    const { registry, handlers, seen } = make('C:\\Docs\\other.pdf');
+    const id = registry.register('C:\\Docs\\report.pdf', { size: 10, mtimeMs: 20 }) as string;
+    await handlers[IPC_CHANNELS.saveFileAs](trusted, id, await bytes());
+    assert.equal(seen[0]?.expected, undefined);
+  });
+  it('refuses a Save As onto a file open in another tab even when only the case differs', async () => {
+    const { registry, handlers, seen } = make('C:\\DOCS\\Other.PDF');
+    const id = registry.register('C:\\Docs\\report.pdf') as string;
+    registry.register('c:\\docs\\other.pdf');
+    const r = (await handlers[IPC_CHANNELS.saveFileAs](trusted, id, await bytes())) as SaveResult;
+    assert.equal(r.ok, false);
+    assert.equal(seen.length, 0, 'nothing was written');
+  });
+});
+
+// On Windows the machine-strategy tests above must run against the REAL compiled helper, never a stand-in.
+if (process.platform === 'win32') {
+  describe('Windows host: the save tests use the real compiled helper', () => {
+    it('hostCommitDeps returns a launcher for the verified dist\\native\\pw-replace.exe', async () => {
+      const deps = hostCommitDeps();
+      assert.equal(deps.platform, 'win32');
+      assert.ok(deps.launcher, 'a real helper launcher is present');
+      const status = hostHelperStatus();
+      assert.equal(status.state, 'ready');
+      const exe = status.state === 'ready' ? status.path : '';
+      assert.match(exe, /pw-replace\.exe$/i);
+      assert.ok(!exe.includes('fake'), 'not a stand-in');
+    });
+  });
+}
+
+describe('save location validation', () => {
+  it('accepts ordinary local-drive Windows paths', () => {
+    for (const ok of ['C:\\Users\\Test User\\a.pdf', 'c:\\docs\\a.PDF', 'D:\\a b\\c.d\\x.pdf', 'C:\\CONSOLE\\a.pdf', 'C:\\COM10\\a.pdf']) {
+      assert.equal(windowsPathProblem(ok), undefined, ok);
+    }
+  });
+  it('rejects every path the native helper would refuse, before any file is written', () => {
+    const bad: Array<[string, RegExp]> = [
+      ['a.pdf', /full file path/],
+      ['\\a.pdf', /full file path/],
+      ['/tmp/a.pdf', /full file path/],
+      ['C:a.pdf', /full file path/],
+      ['c:/docs/a.pdf', /full file path/],
+      ['C:\\docs/a.pdf', /characters/],
+      ['C:\\', /is a drive/],
+      ['C:\\a\\\\b.pdf', /empty folder/],
+      ['\\\\?\\C:\\a.pdf', /device path/],
+      ['\\\\.\\PhysicalDrive0\\a.pdf', /device path/],
+      ['\\\\server\\share\\a.pdf', /network location/],
+      ['//server/share/a.pdf', /network location/],
+      ['C:\\a.pdf:hidden', /characters/],
+      ['C:\\a*.pdf', /characters/],
+      ['C:\\x\\..\\a.pdf', /plain file path/],
+      ['C:\\x\\.\\a.pdf', /plain file path/],
+      ['C:\\x\\CON.pdf', /reserved/],
+      ['C:\\x\\CON .pdf', /reserved/],
+      ['C:\\nul\\a.pdf', /reserved/],
+      ['C:\\x\\com1.backup.pdf', /reserved/],
+      ['C:\\x\\COM\u00B2.pdf', /reserved/],
+      ['C:\\x\\a. \\b.pdf', /dot or a space/],
+      [`C:\\${'a'.repeat(256)}\\b.pdf`, /too long/],
+      [`C:\\${'a\\'.repeat(16000)}b.pdf`, /too long/],
+    ];
+    for (const [input, why] of bad) assert.match(windowsPathProblem(input) ?? 'ACCEPTED', why, input.slice(0, 60));
+  });
+  it('is consistent with the helper contract: its documented refusals are all refused here too', async () => {
+    const contract = await fs.readFile(fileURLToPath(new URL('../../native/pw-replace/CONTRACT.md', import.meta.url)), 'utf8');
+    assert.match(contract, /Refused: UNC/, 'the contract still says UNC is refused; update windowsPathProblem if this changes');
+    assert.ok(windowsPathProblem('\\\\server\\share\\a.pdf'), 'UNC refused by the app as by the helper');
+  });
+  it('judges a path by the machine it will be written on', () => {
+    assert.throws(() => checkTargetPath('relative.pdf'), (e: unknown) => (e as { code?: string }).code === 'save-refused');
+    assert.throws(() => checkTargetPath(path.join(dir, 'a.txt')), (e: unknown) => (e as { code?: string }).code === 'save-refused');
+    assert.doesNotThrow(() => checkTargetPath(path.join(dir, 'ok.pdf')));
+    assert.doesNotThrow(() => checkTargetPath('C:\\Users\\x\\a.pdf', 'win32'));
+    assert.throws(() => checkTargetPath('\\\\server\\share\\a.pdf', 'win32'), (e: unknown) => (e as { code?: string; userMessage?: string }).code === 'save-refused' && /network location/.test((e as { userMessage: string }).userMessage));
+    assert.throws(() => checkTargetPath('C:\\Users\\x\\a.pdf', 'linux'), (e: unknown) => (e as { code?: string }).code === 'save-refused');
+    assert.throws(() => checkTargetPath('/tmp/a.pdf', 'win32'), (e: unknown) => (e as { code?: string }).code === 'save-refused');
   });
 });
 
@@ -147,7 +278,7 @@ describe('commitFile with the Windows strategy (helper simulated on this machine
   it('still saves a brand-new file without the helper', async () => {
     const fresh1 = fresh();
     // path.win32 rules require a drive path on a real Windows host; on this host only the strategy is exercised.
-    await commitFile(fresh1, await makeFeatureDoc({ pages: 1 }), { platform: 'linux' });
+    await commitFile(fresh1, await makeFeatureDoc({ pages: 1 }), hostCommitDeps());
     assert.ok((await fs.stat(fresh1)).isFile());
   });
   it('sends the target and the temp file to the helper and accepts "replaced"', async () => {
@@ -203,10 +334,10 @@ describe('Save / Save As IPC handlers', () => {
       },
       commit: async (target, bytes) => {
         calls.push([target, bytes.length]);
-        return commitFile(target, bytes, { platform: 'linux' });
+        return commitFile(target, bytes, hostCommitDeps());
       },
       registry,
-      platform: 'linux',
+      platform: process.platform,
     });
     return { registry, handlers, calls };
   }
@@ -306,10 +437,10 @@ describe('export and bookkeeping handlers', () => {
         showOpenDialog: async () => (folder ? { canceled: false, filePaths: [folder] } : { canceled: true, filePaths: [] }),
         showSaveDialog: async () => (saveAs ? { canceled: false, filePath: saveAs } : { canceled: true }),
       },
-      commit: (t, b) => commitFile(t, b, { platform: 'linux' }),
+      commit: (t, b) => commitFile(t, b, hostCommitDeps()),
       registry,
       onDirtyCount: (n) => (dirty = n),
-      platform: 'linux',
+      platform: process.platform,
     });
     return { handlers, registry, dirty: () => dirty };
   }
@@ -341,7 +472,10 @@ describe('export and bookkeeping handlers', () => {
   it('sanitises suggested names', () => {
     assert.equal(safeBaseName('../a:b*c?.pdf'), '.._a_b_c_');
     assert.equal(safeBaseName('   '), 'document');
-    assert.equal(safeBaseName('con.'), 'con');
+    assert.equal(safeBaseName('con.'), '_con', 'Windows device names get a prefix instead of becoming unusable file names');
+    assert.equal(safeBaseName('NUL.pdf'), '_NUL');
+    assert.equal(safeBaseName('com1.backup'), '_com1.backup');
+    assert.equal(safeBaseName('console'), 'console');
   });
   it('accepts a dirty count only as a small non-negative integer', async () => {
     const { handlers, dirty } = make(null);
@@ -438,25 +572,25 @@ describe('commit safety: conflicts, backups, recovery after uncertain helper out
     await new Promise((r) => setTimeout(r, 20));
     await fs.writeFile(target, 'changed by someone else, longer');
     const bytes = await makeFeatureDoc({ pages: 1 });
-    await assert.rejects(commitFile(target, bytes, { platform: 'linux' }, { expected: sig }), code('save-conflict'));
+    await assert.rejects(commitFile(target, bytes, hostCommitDeps(), { expected: sig }), code('save-conflict'));
     assert.equal(await fs.readFile(target, 'utf8'), 'changed by someone else, longer');
     assert.deepEqual(await findOrphanTemps(target), []);
-    await commitFile(target, bytes, { platform: 'linux' }, { expected: sig, force: true });
+    await commitFile(target, bytes, hostCommitDeps(), { expected: sig, force: true });
     assert.deepEqual(new Uint8Array(await fs.readFile(target)), bytes);
   });
   it('returns the new signature, so the next save is not a false conflict', async () => {
     const { target, sig } = await make();
-    const first = await commitFile(target, await makeFeatureDoc({ pages: 1 }), { platform: 'linux' }, { expected: sig });
-    await commitFile(target, await makeFeatureDoc({ pages: 2 }), { platform: 'linux' }, { expected: first.signature });
+    const first = await commitFile(target, await makeFeatureDoc({ pages: 1 }), hostCommitDeps(), { expected: sig });
+    await commitFile(target, await makeFeatureDoc({ pages: 2 }), hostCommitDeps(), { expected: first.signature });
   });
   it('keeps the previous version as .bak, never overwrites an older backup, and notes it', async () => {
     const { target, original } = await make();
-    const r1 = await commitFile(target, await makeFeatureDoc({ pages: 1 }), { platform: 'linux' }, { backup: true });
+    const r1 = await commitFile(target, await makeFeatureDoc({ pages: 1 }), hostCommitDeps(), { backup: true });
     assert.match(r1.notes.join(' '), /\.bak/);
     const stem = target.slice(0, -4);
     assert.deepEqual(new Uint8Array(await fs.readFile(`${stem}.bak`)), original);
     const second = await makeFeatureDoc({ pages: 1 });
-    await commitFile(target, await makeFeatureDoc({ pages: 2 }), { platform: 'linux' }, { backup: true });
+    await commitFile(target, await makeFeatureDoc({ pages: 2 }), hostCommitDeps(), { backup: true });
     assert.deepEqual(new Uint8Array(await fs.readFile(`${stem}.bak`)), original, 'the first backup is untouched');
     assert.deepEqual(new Uint8Array(await fs.readFile(`${stem} (2).bak`)), second);
   });
@@ -546,7 +680,7 @@ describe('commit safety: conflicts, backups, recovery after uncertain helper out
     const { target } = await make();
     const a = await makeFeatureDoc({ pages: 1 });
     const b = await makeFeatureDoc({ pages: 2 });
-    await Promise.all([commitFile(target, a, { platform: 'linux' }), commitFile(target, b, { platform: 'linux' })]);
+    await Promise.all([commitFile(target, a, hostCommitDeps()), commitFile(target, b, hostCommitDeps())]);
     assert.deepEqual(new Uint8Array(await fs.readFile(target)), b);
     assert.deepEqual(await findOrphanTemps(target), []);
   });

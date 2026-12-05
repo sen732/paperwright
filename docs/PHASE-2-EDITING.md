@@ -76,6 +76,34 @@ and the mandatory copyright / open-source redistribution audit before release.
   TSX and `src/main/main.ts` are therefore checked only by the bundler. Run both after `npm ci` on Windows.
 - `package-lock.json` was edited by hand (pdf-lib moved to production dependencies). It is **not independently verified**; regenerate with `npm install` online and review.
 
+## Windows test run at `bb1923f` (owner-reported): 311 run, 256 passed, 50 failed, 5 skipped
+
+Classification (the Windows output itself was summarised by the owner, not seen in full by the assistant):
+
+| Failures | Cause | Kind |
+| --- | --- | --- |
+| Browser editing 13/16, and the save-pipeline tests that save real files | Tests passed `platform: 'linux'` to the committer, so a Windows path (`C:\...`) was judged by POSIX rules: "The save location is not a full file path". In the app `platform` always equals `process.platform`, so the shipped behaviour was not affected | **Test defect**; the investigation also exposed two real gaps, fixed below |
+| Edit operations 21, edit session 1 (`spawnSync pdfinfo ENOENT`) | poppler's `pdfinfo` not installed | **Missing test dependency** |
+| 5 skipped | `qpdf` not installed (the checks were skipped silently) | **Missing test dependency**; silent skipping removed |
+| Save pipeline: EPERM creating a symlink | Windows only lets a user create file symlinks with Developer Mode or elevation | **Test assumption**; fixed without requiring administrator rights |
+| Save pipeline: POSIX permission bits (`0o640`) | Windows has no such bits | **Test assumption**; the check now runs on POSIX only |
+| Save pipeline: other "assertion mismatches" | Not individually identified from the summary. Most likely the same path/strategy mismatch; **must be confirmed from the next Windows run** | Unconfirmed |
+
+Application changes made because of this:
+
+- `checkTargetPath` now judges a path by the file system it will be written on and applies strict Windows rules there (`windowsPathProblem`):
+  local drive paths with backslashes only (`C:\Folder\a.pdf`), with exactly the helper's rules (see "Path policy" in `native/pw-replace/CONTRACT.md`): no device paths, alternate data streams, wildcards, `.`/`..`, empty segments, reserved names (`CON`, `NUL`, `COM1`...), names ending in a dot or space, over-long names. Previously `path.win32.isAbsolute` also accepted `\foo` and `/tmp/x`.
+- **Network shares are not supported for saving, and this is stated, not implied.** The native helper refuses UNC paths (`\\server\share\...`) and its contract lists network shares, USB, OneDrive and cloud placeholders as untested. The app now refuses such a save up front with a clear message instead of writing a temporary file and letting the helper reject it. A mapped drive letter that points at a share passes the text check but the helper's own checks (final-path comparison, link count, reparse points) may still refuse it; that is untested. Opening a file from a share still works for reading; use Save As to a local drive.
+- Save As on Windows compared the chosen path with the opened path **case-sensitively**, so choosing the same file as `c:\docs\A.PDF` skipped conflict detection before an overwrite. It now compares normalised, case-insensitively (the same normalisation is used to detect a file open in another tab). A regression test fails if this is reverted.
+- `safeBaseName` no longer suggests Windows device names (`con` becomes `_con`).
+
+Test infrastructure changes:
+
+- `tests/support/host-commit.ts`: tests that save real files use the machine's real strategy; on Windows that is the real `pw-replace.exe` from `dist\native`, located and verified by the app's own locator. A missing helper fails the tests with the fix; there is no silent simulation.
+- `tests/support/tools.ts`: qpdf and pdfinfo are explicit prerequisites (PATH, `PAPERWRIGHT_QPDF`, `PAPERWRIGHT_PDFINFO`, or `PAPERWRIGHT_TEST_TOOLS_DIR`). Missing means failure with instructions; the only escape is the explicit `PAPERWRIGHT_ALLOW_MISSING_TEST_TOOLS=1`. `npm test` runs `npm run check:test-tools` first. `assertValidPdf` no longer runs the qpdf check conditionally.
+- The file-symlink test is defined only where the OS permits it; a junction test (no privilege) always runs.
+- The same host-strategy approach means the Windows save path is now exercised against the real helper by the browser tests: a **new, unverified** source of possible Windows failures.
+
 ## Viewer tab-switch test: root cause found and fixed (Linux)
 
 `tests/browser/viewer.test.ts` "opens several documents, switches between them…" failed intermittently (about 7 in 100 on the committed baseline). Instrumenting the

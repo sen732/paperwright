@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { requireTool, skipIfToolMissingAndAllowed } from '../support/tools';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -137,17 +138,19 @@ describe('randomised corruption (deterministic seed)', () => {
 });
 
 describe('encrypted PDFs (generated with qpdf)', () => {
-  const haveQpdf = spawnSync('qpdf', ['--version']).status === 0;
+  // A missing qpdf FAILS these tests (with setup instructions); only an explicit opt-out skips them.
+  const skip = skipIfToolMissingAndAllowed('qpdf');
   let dir = '';
   let encrypted = new Uint8Array(0);
 
   before(async () => {
-    if (!haveQpdf) return;
+    if (skip) return;
+    const qpdf = requireTool('qpdf');
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwright-enc-'));
     const plain = path.join(dir, 'plain.pdf');
     const out = path.join(dir, 'enc.pdf');
     fs.writeFileSync(plain, await makeTextPdf(['Secret contents']));
-    execFileSync('qpdf', ['--encrypt', 'userpw', 'ownerpw', '256', '--', plain, out]);
+    execFileSync(qpdf, ['--encrypt', 'userpw', 'ownerpw', '256', '--', plain, out], { windowsHide: true });
     encrypted = new Uint8Array(fs.readFileSync(out));
   });
 
@@ -155,21 +158,18 @@ describe('encrypted PDFs (generated with qpdf)', () => {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('reports password-required when no password is supplied', async (t) => {
-    if (!haveQpdf) return t.skip('qpdf not installed');
+  it('reports password-required when no password is supplied', { skip }, async () => {
     await expectCode(encrypted, 'password-required', 'no password');
   });
 
-  it('reports incorrect-password for a wrong password', async (t) => {
-    if (!haveQpdf) return t.skip('qpdf not installed');
+  it('reports incorrect-password for a wrong password', { skip }, async () => {
     await assert.rejects(
       engine.open(encrypted, { password: 'wrong' }),
       (e: unknown) => e instanceof PaperwrightError && e.code === 'incorrect-password',
     );
   });
 
-  it('opens with the correct password and reads the protected text', async (t) => {
-    if (!haveQpdf) return t.skip('qpdf not installed');
+  it('opens with the correct password and reads the protected text', { skip }, async () => {
     const session = await engine.open(encrypted, { password: 'userpw' });
     try {
       assert.equal(await session.getText(1), 'Secret contents');

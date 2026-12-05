@@ -73,7 +73,9 @@ export function safeBaseName(name: string): string {
     .replace(/[. ]+$/g, '')
     .trim()
     .slice(0, 120);
-  return cleaned.length > 0 ? cleaned : 'document';
+  if (cleaned.length === 0) return 'document';
+  // Windows device names (CON, NUL, COM1, ...) cannot be file names, with or without an extension.
+  return /^(con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])(\..*)?$/i.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
 function saveFailure(error: unknown): SaveResult {
@@ -90,6 +92,9 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
   const fileSystem = deps.fileSystem ?? nodeFileSystem;
   const registry = deps.registry ?? new DocumentRegistry();
   const platform = deps.platform ?? process.platform;
+  /** The same file? Windows paths differ in case and slash style without being different files. */
+  const samePath = (a: string, b: string): boolean =>
+    platform === 'win32' ? path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase() : a === b;
 
   async function openOne(filePath: string): Promise<PdfFileResult> {
     let signature: { size: number; mtimeMs: number } | undefined;
@@ -213,7 +218,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       try {
         const result = await deps.commit(target, bytes, {
           backup: options?.backup === true,
-          expected: target === current ? registry.signatureOf(fileId) : undefined,
+          expected: samePath(target, current) ? registry.signatureOf(fileId) : undefined,
           force: options?.force === true,
         });
         registry.rebind(fileId, target);

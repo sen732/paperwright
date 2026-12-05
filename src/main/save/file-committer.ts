@@ -71,11 +71,61 @@ function fail(code: 'save-failed' | 'save-refused' | 'save-conflict', message: s
 const code = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;
 const sha256 = (bytes: Uint8Array): string => crypto.createHash('sha256').update(bytes).digest('hex');
 
-export function checkTargetPath(target: string, platform: NodeJS.Platform): void {
-  const isAbsolute = platform === 'win32' ? path.win32.isAbsolute(target) : path.posix.isAbsolute(target);
-  if (!isAbsolute) fail('save-refused', 'The save location is not a full file path.');
+/** Limits and rules mirror native/pw-replace (see its CONTRACT.md, "Path policy"): one policy, checked before any file is touched. */
+const WINDOWS_MAX_PATH_UNITS = 32000;
+const WINDOWS_MAX_SEGMENT_UNITS = 255;
+
+function isWindowsReservedName(segment: string): boolean {
+  // The name before the first dot, ignoring spaces before that dot ("CON .txt" is CON). Includes superscript digits.
+  const base = segment.split('.')[0]?.replace(/ +$/, '').toUpperCase() ?? '';
+  return /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$)$/.test(base) || /^(COM|LPT)[1-9\u00B9\u00B2\u00B3]$/.test(base);
+}
+
+/**
+ * Why a Windows save location is not accepted, or undefined when it is allowed. Pure string rules (they run on
+ * any host so they can be tested everywhere) and deliberately identical to the native helper's, so the app never
+ * writes a temporary file for a path the helper would then refuse.
+ *
+ * Accepted: `C:\folder\a.pdf` only (a local drive letter, backslashes, no empty segments).
+ * NOT supported yet: network shares (UNC `\\server\share\...`), because the helper refuses them and replacing a
+ * file on a network share is untested. Also refused: `\\?\` and `\\.\` device paths, `C:a.pdf`, forward slashes,
+ * the drive root, `.` and `..`, alternate data streams (`a.pdf:s`), `<>"|?*` and control characters, reserved
+ * device names (`CON`, `NUL`, `COM1`, `LPT1`..., with or without an extension), names ending in a dot or space,
+ * segments over 255 UTF-16 units and paths over 32000. A mapped drive letter that points at a share passes this
+ * text check, but the helper's own checks may still refuse it.
+ */
+export function windowsPathProblem(target: string): string | undefined {
+  if (/^[\\/]{2}[?.][\\/]/.test(target)) return 'The save location uses a special Windows device path, which Paperwright does not write to.';
+  if (/^[\\/]{2}/.test(target)) return 'Saving to a network location (a \\\\server\\share path) is not supported yet. Save to a local drive such as C:\\.';
+  if (target.length > WINDOWS_MAX_PATH_UNITS) return 'The save location is too long.';
+  if (!/^[A-Za-z]:\\/.test(target)) return 'The save location is not a full file path on a local drive (for example C:\\Folder\\file.pdf).';
+  const rest = target.slice(3);
+  if (rest === '') return 'The save location is a drive, not a file.';
+  for (const segment of rest.split('\\')) {
+    if (segment === '') return 'The save location contains an empty folder name.';
+    if (segment.length > WINDOWS_MAX_SEGMENT_UNITS) return 'A folder or file name in the save location is too long.';
+    if (segment === '.' || segment === '..') return 'The save location is not a plain file path.';
+    if (/[<>:"/|?*\u0000-\u001f]/.test(segment)) return 'The save location contains characters that Windows does not allow in file names.';
+    if (/[. ]$/.test(segment)) return 'Windows does not allow file or folder names that end with a dot or a space.';
+    if (isWindowsReservedName(segment)) return 'That name is reserved by Windows and cannot be used for a file.';
+  }
+  return undefined;
+}
+
+/**
+ * Rejects save locations that are not an ordinary absolute .pdf path. The path is judged by the file
+ * system it will be used on (`host`, normally this machine), not by the replace strategy: a Windows
+ * host gets the strict Windows rules above, every other host the POSIX rule.
+ */
+export function checkTargetPath(target: string, host: NodeJS.Platform = process.platform): void {
+  if (typeof target !== 'string' || target.includes('\0')) fail('save-refused', 'The save location is not valid.');
+  if (host === 'win32') {
+    const problem = windowsPathProblem(target);
+    if (problem) fail('save-refused', problem);
+  } else if (!path.posix.isAbsolute(target)) {
+    fail('save-refused', 'The save location is not a full file path.');
+  }
   if (!/\.pdf$/i.test(target)) fail('save-refused', 'Paperwright only saves files with the .pdf extension.');
-  if (target.includes('\0')) fail('save-refused', 'The save location is not valid.');
 }
 
 // One commit per target at a time, so two quick saves can never interleave their replace steps.
@@ -171,7 +221,7 @@ export async function commitFile(
   deps: CommitDeps,
   options: CommitOptions = {},
 ): Promise<CommitResult> {
-  checkTargetPath(target, deps.platform);
+  checkTargetPath(target);
   return withLock(deps.platform === 'win32' ? target.toLowerCase() : target, () => commitLocked(target, bytes, deps, options));
 }
 

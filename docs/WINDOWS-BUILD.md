@@ -69,15 +69,62 @@ If the helper dies, times out (30 s) or returns an unreadable reply, the app ins
 reports one of: saved (new bytes verified), not saved (file unchanged), or "left in place", naming every
 file involved. A temp file that might hold the only copy of your work is never deleted automatically.
 
+## Test tools (required by `npm test`)
+
+The tests validate every saved PDF with programs that share no code with Paperwright or pdf-lib: **qpdf**
+(`--check`, plus generating encrypted and linearized test files) and poppler's **pdfinfo** (a second page
+count). They are test-only: never bundled, never used by the app. A missing tool makes the tests **fail
+with instructions**; nothing is skipped silently. `npm test` first runs `npm run check:test-tools`, which lists
+what is found and what is missing, and (on Windows) whether the built helper is present.
+
+Setup without administrator rights or an installer, as plain folders under your user profile:
+
+1. **qpdf**: download `qpdf-<version>-msvc64.zip` from <https://github.com/qpdf/qpdf/releases> (official
+   project; the release also lists SHA-256 checksums in its `.sha256` file).
+2. **poppler**: poppler has no official Windows binaries. The commonly used community build is
+   `Release-<version>.zip` from <https://github.com/oschwartz10612/poppler-windows/releases>. It is
+   third-party and unsigned, so compare its hash with the one on the release/winget manifest and treat it as
+   a test tool only.
+3. Check each zip against its published hash, then extract (PowerShell):
+
+```powershell
+$tools = "$env:USERPROFILE\pw-test-tools"
+Get-FileHash "$tools\downloads\*.zip" -Algorithm SHA256        # compare with the published values
+Expand-Archive "$tools\downloads\qpdf-*-msvc64.zip"  -DestinationPath "$tools\qpdf"
+Expand-Archive "$tools\downloads\Release-*.zip"      -DestinationPath "$tools\poppler"
+$env:PAPERWRIGHT_QPDF    = (Get-ChildItem "$tools\qpdf"    -Recurse -Filter qpdf.exe    | Select-Object -First 1).FullName
+$env:PAPERWRIGHT_PDFINFO = (Get-ChildItem "$tools\poppler" -Recurse -Filter pdfinfo.exe | Select-Object -First 1).FullName
+npm run check:test-tools
+```
+
+   Those variables last for the current PowerShell window. To keep them, run `setx PAPERWRIGHT_QPDF "<full path>"`
+   and `setx PAPERWRIGHT_PDFINFO "<full path>"` (per-user, no administrator rights; open a new window afterwards),
+   or put the two folders on your user PATH. `PAPERWRIGHT_TEST_TOOLS_DIR` may instead point at one folder
+   that contains both programs. Keep each program next to its own DLLs (do not copy the `.exe` alone).
+4. Knowingly running without a tool: `PAPERWRIGHT_ALLOW_MISSING_TEST_TOOLS=1`. The affected tests are then
+   skipped visibly and the run is **not** a complete verification.
+
+**Symbolic links.** One test creates a file symlink to prove saves are refused through links. Windows allows
+that only with Developer Mode (Settings, For developers) or elevation. Without it that single test is not
+defined (so it cannot turn the run into a failure) and `npm run check:test-tools` says so; a second test using a
+directory junction, which needs no privilege, always runs. Nothing in the suite requires running as administrator.
+
+**Windows save tests use the real helper.** Tests that save real files run the same strategy as the app:
+on Windows that is `dist\native\pw-replace.exe`, found and verified by the app's own locator. If it is not
+built they fail with the fix (`npm run build:helper`) instead of using a simulation.
+
 ## Test commands
 
 ```powershell
 npm run typecheck         # node + web projects (works offline)
-npm test                  # unit, engine and browser tests (browser tests need Playwright's Chromium)
+npm run check:test-tools  # lists qpdf, pdfinfo, the helper and symlink support
+npm test                  # runs the check above, then unit, engine and browser tests (browser tests need Playwright's Chromium)
 npm run test:electron     # real Electron tests; needs Electron, a build and the helper. Never yet run.
 ```
 
 ## Known limitations
+
+* **Saving is limited to local drive-letter paths** (`C:\Folder\file.pdf`). Network shares (UNC paths) are refused by the native helper and are therefore refused by the app with an explanation; mapped network drives, USB drives and OneDrive/cloud folders are untested and may be refused. Opening files from those places for reading is not restricted.
 
 * `typecheck:react` and `typecheck:electron` need `@types/react`, `electron` types and similar packages.
   They could not be run on the Linux development machine (no network), so TSX files and `main.ts` have

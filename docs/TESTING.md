@@ -29,9 +29,12 @@ Electron, separate), `npm run test:raw` (plain `node --test`, no bounds),
 bound, kills the whole process tree on expiry, prints the in-progress test and
 live handle kinds before killing, prints a per-file summary, and exits non-zero on
 any failure, timeout, cancellation, **skip**, zero-test file or interruption. A
-skipped test is never a pass. Consequently **`npm test` requires `qpdf` on the
-PATH**: the encrypted-PDF tests in `tests/engine/corrupted.test.ts` skip without
-it. qpdf is a test-only tool (see THIRD-PARTY.md).
+skipped test is never a pass. Consequently **`npm test` requires `qpdf` and poppler's
+`pdfinfo`** (found on PATH, or via `PAPERWRIGHT_QPDF`, `PAPERWRIGHT_PDFINFO` or
+`PAPERWRIGHT_TEST_TOOLS_DIR`), and on Windows the built `dist\native\pw-replace.exe`.
+`npm run check:test-tools` (run automatically first by `npm test`) lists what is missing and
+how to install it; a missing tool fails the tests instead of skipping them. Both are test-only
+tools (see THIRD-PARTY.md; Windows setup in WINDOWS-BUILD.md).
 
 ## What each layer actually does
 
