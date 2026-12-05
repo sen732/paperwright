@@ -33,7 +33,9 @@ import {
   resolve,
   textOf,
   walkReachable,
+  currentPages,
 } from './pdf-objects';
+import { repairAction, repairAnnotationBackReferences, repairThreads, sweepActionsAndDestinations, type ActionRules } from './repair';
 
 export type RefSet = Set<string>;
 
@@ -114,7 +116,7 @@ function destinationPage(ctx: PDFContext, dest: PDFObject | undefined, named: Ma
   return undefined;
 }
 
-class DestinationChecker {
+export class DestinationChecker {
   constructor(
     private readonly ctx: PDFContext,
     private readonly named: Map<string, PDFObject>,
@@ -126,17 +128,24 @@ class DestinationChecker {
     return page !== undefined && this.removed.has(refKey(page));
   }
 
-  /** True when `holder` has a /Dest or a GoTo action that points at a removed page. */
-  clearDeadDestinations(holder: PDFDict): boolean {
+  /**
+   * True when `holder` had a /Dest or an action that pointed at a removed page. A dead action is replaced
+   * by whatever remains of its /Next chain.
+   */
+  clearDeadDestinations(holder: PDFDict, rules: ActionRules): boolean {
     let changed = false;
     if (holder.get(N('Dest')) !== undefined && this.isDead(holder.get(N('Dest')))) {
       holder.delete(N('Dest'));
       changed = true;
     }
-    const action = dictOf(this.ctx, holder.get(N('A')));
-    if (action && isName(this.ctx, action.get(N('S')), 'GoTo') && this.isDead(action.get(N('D')))) {
-      holder.delete(N('A'));
-      changed = true;
+    const action = holder.get(N('A'));
+    if (action !== undefined) {
+      const fixed = repairAction(this.ctx, action, rules);
+      if (fixed !== action) {
+        if (fixed === undefined) holder.delete(N('A'));
+        else holder.set(N('A'), fixed);
+        changed = true;
+      }
     }
     return changed;
   }
@@ -198,31 +207,24 @@ function pruneNameTree(ctx: PDFContext, node: PDFDict, isDead: (value: PDFObject
   return count;
 }
 
-/** Links, outline items, named destinations and open actions that pointed at removed pages. */
+/**
+ * Everything that pointed at a removed page: links and actions anywhere in the document (including action
+ * chains and additional actions), bookmarks, named destinations (/Dests, /Names/Dests, /Names/Pages),
+ * article threads, and stale annotation back-references. See repair.ts for the sweeps.
+ */
 export function fixDestinations(doc: PDFDocument, removed: RefSet): void {
   if (removed.size === 0) return;
   const ctx = doc.context;
   const named = namedDestinations(doc);
   const checker = new DestinationChecker(ctx, named, removed);
+  const deadThreads = repairThreads(doc, removed);
+  const rules: ActionRules = { isDeadDestination: (dest) => checker.isDead(dest), deadThreads };
 
-  // Annotations on the pages that remain (links, and anything with a GoTo action).
-  for (const page of doc.getPages()) {
-    for (const annot of items(arrayOf(ctx, page.node.get(N('Annots'))))) {
-      const dict = dictOf(ctx, annot);
-      if (dict) checker.clearDeadDestinations(dict);
-    }
-  }
-
-  // The document's open action.
-  const open = resolve(ctx, doc.catalog.get(N('OpenAction')));
-  if (open instanceof PDFArray && checker.isDead(open)) doc.catalog.delete(N('OpenAction'));
-  else if (open instanceof PDFDict) {
-    const action = open;
-    if (isName(ctx, action.get(N('S')), 'GoTo') && checker.isDead(action.get(N('D')))) doc.catalog.delete(N('OpenAction'));
-  }
-
-  // Bookmarks.
-  fixOutlines(doc, checker);
+  // Bookmarks first: they decide whether an item whose target is gone is dropped or kept as a heading.
+  fixOutlines(doc, checker, rules);
+  // Then every other link, action and destination, wherever it lives.
+  sweepActionsAndDestinations(doc, rules);
+  repairAnnotationBackReferences(doc, removed);
 
   // Named destinations (done last: the checker above needs the old table).
   const legacy = dictOf(ctx, doc.catalog.get(N('Dests')));
@@ -237,9 +239,12 @@ export function fixDestinations(doc: PDFDocument, removed: RefSet): void {
     const remaining = pruneNameTree(ctx, tree, (value) => checker.isDead(value), new Set());
     if (remaining === 0) names.delete(N('Dests'));
   }
-
-  // Page-level structures that cannot be repaired page by page are removed, and the caller is told.
-  doc.catalog.delete(N('Threads'));
+  // /Names/Pages maps names to pages of this document.
+  const pageNames = dictOf(ctx, names?.get(N('Pages')));
+  if (names && pageNames) {
+    const remaining = pruneNameTree(ctx, pageNames, (value) => value instanceof PDFRef && removed.has(refKey(value)), new Set());
+    if (remaining === 0) names.delete(N('Pages'));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +265,7 @@ function childrenOf(ctx: PDFContext, parent: PDFDict): Array<{ ref: PDFObject; d
   return out;
 }
 
-function fixOutlines(doc: PDFDocument, checker: DestinationChecker): void {
+function fixOutlines(doc: PDFDocument, checker: DestinationChecker, rules: ActionRules): void {
   const ctx = doc.context;
   const root = dictOf(ctx, doc.catalog.get(N('Outlines')));
   if (!root) return;
@@ -274,7 +279,7 @@ function fixOutlines(doc: PDFDocument, checker: DestinationChecker): void {
     const kept: Array<{ ref: PDFObject; dict: PDFDict }> = [];
     for (const child of children) {
       process(child.dict);
-      const hadDead = checker.clearDeadDestinations(child.dict);
+      const hadDead = checker.clearDeadDestinations(child.dict, rules);
       const hasChildren = childrenOf(ctx, child.dict).length > 0;
       // A dead item with no remaining children is removed; one with children stays as a heading.
       if (hadDead && !hasChildren && child.dict.get(N('Dest')) === undefined && child.dict.get(N('A')) === undefined) continue;
@@ -350,7 +355,7 @@ export function pruneFormFields(doc: PDFDocument): void {
   const form = dictOf(ctx, doc.catalog.get(N('AcroForm')));
   if (!form) return;
   const live = new Set<string>();
-  for (const page of doc.getPages()) {
+  for (const page of currentPages(ctx, doc.catalog)) {
     for (const annot of items(arrayOf(ctx, page.node.get(N('Annots'))))) {
       if (annot instanceof PDFRef) live.add(refKey(annot));
     }

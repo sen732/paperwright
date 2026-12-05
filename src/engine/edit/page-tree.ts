@@ -6,7 +6,7 @@
  * open in other readers.
  */
 
-import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFPageLeaf, PDFRef, type PDFContext } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFPageLeaf, PDFPageTree, PDFRef, type PDFContext } from 'pdf-lib';
 import { makeError } from '../../shared/errors';
 import { N } from './pdf-objects';
 
@@ -42,7 +42,8 @@ export function rebuildPageTree(doc: PDFDocument, leaves: readonly PDFRef[]): vo
     const next: Array<{ ref: PDFRef; count: number }> = [];
     for (let i = 0; i < level.length; i += FANOUT) {
       const group = level.slice(i, i + FANOUT);
-      const node = PDFDict.withContext(ctx);
+      // A real PDFPageTree, not a bare dictionary: pdf-lib's page copier walks /Parent with PDFPageTree.ascend().
+      const node = PDFPageTree.withContext(ctx);
       const nodeRef = ctx.nextRef();
       node.set(N('Type'), N('Pages'));
       node.set(N('Kids'), ctx.obj(group.map((g) => g.ref)));

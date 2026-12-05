@@ -11,10 +11,10 @@ import { PaperwrightError, makeError } from '../../shared/errors';
 import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
 import { createBlankLeaf, rebuildPageTree } from './page-tree';
+import { clearDeadStructureLinks, repairStructureTree } from './repair';
 import { N, arrayOf, dictOf, items, refKey } from './pdf-objects';
 import {
   capturePageLabels,
-  dropTagsIfPresent,
   fixDestinations,
   materializeInheritedAttributes,
   pageRefKeys,
@@ -316,10 +316,13 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     if (removed.size > 0) {
       fixDestinations(doc, removed);
       pruneFormFields(doc);
-      if (dropTagsIfPresent(doc)) {
+      // Tags are pruned to the remaining pages, not discarded; only a tree this code cannot reason about is removed (and reported).
+      const tags = repairStructureTree(doc, removed);
+      clearDeadStructureLinks(doc, tags);
+      if (tags.state === 'removed') {
         warnings.push({
           code: 'tags-removed',
-          message: 'The document’s accessibility tags (logical structure) were removed because pages were deleted.',
+          message: `The document’s accessibility tags (logical structure) were removed because ${tags.reason ?? 'pages were deleted'}.`,
         });
       }
     }

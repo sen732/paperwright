@@ -11,7 +11,7 @@
 import { PDFDict, PDFDocument, PDFRef } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { LOAD_OPTIONS } from './analyze';
-import { N, arrayOf, dictOf, isName, items, numberOf, refKey, walkReachable } from './pdf-objects';
+import { N, arrayOf, dictOf, findReferencePaths, isName, items, numberOf, refKey, walkReachable } from './pdf-objects';
 
 export interface Expectation {
   pageCount: number;
@@ -72,11 +72,22 @@ export async function validateEditedDocument(bytes: Uint8Array, expectation: Exp
     }
   });
 
-  let orphans = 0;
-  walkReachable(ctx, [ctx.trailerInfo.Root as PDFRef], (object, ref) => {
-    if (object instanceof PDFDict && isName(ctx, object.get(N('Type')), 'Page') && ref && !leafKeys.has(refKey(ref))) orphans++;
-  });
-  if (orphans > 0) fail(`${orphans} page object(s) outside the page tree are still referenced`);
+  const orphanKeys = new Set<string>();
+  // Spawnable page templates (/Names/Templates) are legitimate Page objects outside the page tree.
+  const templates = dictOf(ctx, dictOf(ctx, doc.catalog.get(N('Names')))?.get(N('Templates')));
+  walkReachable(
+    ctx,
+    [ctx.trailerInfo.Root as PDFRef],
+    (object, ref) => {
+      if (object instanceof PDFDict && isName(ctx, object.get(N('Type')), 'Page') && ref && !leafKeys.has(refKey(ref))) orphanKeys.add(refKey(ref));
+    },
+    (object) => templates !== undefined && object === templates,
+  );
+  if (orphanKeys.size > 0) {
+    // Say exactly which structure still holds the page. Paths contain object numbers and key names only.
+    const routes = findReferencePaths(ctx, [{ label: 'Catalog', object: ctx.trailerInfo.Root as PDFRef }], orphanKeys, 3);
+    fail(`${orphanKeys.size} page object(s) outside the page tree are still referenced${routes.length > 0 ? `; first route: ${routes[0]}` : ''}`);
+  }
 }
 
 

@@ -42,7 +42,9 @@ poppler `pdfinfo` and pdf.js (independent of the pdf-lib code that wrote them).
 
 - Bookmarks of inserted or merged documents are **not** carried over (warning `bookmarks-not-copied`; the first document's bookmarks are kept).
 - Form fields are not duplicated by "Duplicate" (warning); fields travel with copied pages and are renamed on a name clash.
-- Deleting pages removes the tag tree (accessibility structure) with a warning; rotation, move and duplicate keep it.
+- Deleting pages **prunes** the tag tree (accessibility structure) to the remaining pages: elements, marked-content and object references, ParentTree entries, IDTree names and `/Ref` links of removed pages go; everything else stays. The tree is removed (with a `tags-removed` warning saying why) only when none of the remaining pages has tagged content or the tree is too exotic to reason about. Rotation, move and duplicate keep it unchanged.
+- Page removal repairs a **fixed set of reference kinds** (see "Page-deletion root cause"). Any other structure that still references a removed page is refused by output validation, with the route named, never saved damaged. Not specially handled: structure destinations (`/SD`), Rendition/Movie actions that name annotations, OBJR entries for exotic objects, and a dead GoTo step followed by several `/Next` steps is only approximated.
+- Article-thread repair assumes beads are reachable through the thread's `/F` → `/N` chain.
 - A duplicated page continues the previous page's numbering run for page labels.
 - Edits run on the renderer's main thread (pdf-lib), so very large files will block the interface during an edit; moving the engine to a worker is planned.
 - Whole-document snapshot undo (default 100 steps / 768 MiB, reported when trimmed); a full-rewrite save, not an incremental one.
@@ -112,3 +114,25 @@ text layer first and rebuilt it in place**, leaving it empty for roughly 15 to 3
 would see an empty page during any re-render), not only a test race. `PageView.renderText` now builds the layer detached and swaps it in when complete, the same way
 the canvas already worked. The test and its assertions are unchanged. Instrumented loop: 4 in 150 failures before, 0 in 150 after; full suite 308/308. Residual
 risk: a failure rate under about 1 in 150 would not have been detected.
+
+
+## Page-deletion root cause (owner report: 977-page PDF on Windows)
+
+**Symptom.** Deleting a page was refused with "The edit produced a file that failed validation (1 page object(s) outside the page tree are still referenced). The document was left unchanged." The original was preserved, which is the intended behaviour of the output validator.
+
+**Cause (a genuine implementation defect, not an unsupported file).** The engine rebuilt the page tree without the deleted page and then repaired only a hard-coded list of reference kinds (`/Dest` and GoTo `/A` on page annotations, bookmarks, named destinations, `OpenAction`). Any other reachable reference kept the deleted page object alive as an orphan. Reproduced kinds, all now repaired:
+
+- article-thread beads (`/B` on kept pages → bead `/P`; the old code deleted `Threads` from the catalog but left the beads);
+- bookmark `/SE` → structure element `/Pg`; the old code dropped the whole tag tree, silently losing accessibility data for every remaining page;
+- `/Next` action chains, page / annotation / catalog `/AA` additional actions;
+- reply annotations (`/IRT`) to a comment on a deleted page, and stale annotation `/P`;
+- `/Names/Pages`.
+
+Two further defects were found while building the regression fixture:
+
+- repair loops that iterated `doc.getPages()` after the page tree had been rebuilt by hand got an **empty list** from pdf-lib's stale cache, so form-field pruning and annotation clean-up silently did nothing. They now walk the real tree (`currentPages`);
+- balanced page-tree nodes were plain dictionaries, so **merging or inserting from a document with more than 32 pages failed** (`Parent.ascend is not a function`). They are now `PDFPageTree` nodes.
+
+Validator change: `/Names/Templates` page objects are legitimate pages outside the tree and no longer count as orphans. The check was **not** weakened otherwise; it now also reports the first route (`Catalog [2 0] > Dests > … > IRT > P -> page object 196 0`) — key names and object numbers only, never document content — so a failure on a file we cannot see can be diagnosed from one line.
+
+**Tests.** `tests/engine/edit-structures.test.ts` (25 tests) builds a 977-page book (nested page tree, inherited attributes, tags with a figure spanning pages, article thread, bookmarks, named destinations, labels, forms, action chains, replies). It fails on the previous engine with the owner's exact message for every deletion. Checks are independent of the engine: exactly N page objects in the file, no destination to a missing page, deleted page text absent, tag-tree and thread consistency, plus qpdf, pdfinfo and pdf.js validity. It also covers each reference kind alone and a refusal for an unrecognised structure. Run on Linux only; nothing here has run on Windows or in the real Electron app.

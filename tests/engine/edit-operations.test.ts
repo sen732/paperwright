@@ -8,6 +8,7 @@ import { assertFeaturesConsistent, assertNoGarbageObjects, assertValidPdf, catal
 import { skipIfToolMissingAndAllowed } from '../support/tools';
 import { encryptWithQpdf, linearizeWithQpdf, makeFeatureDoc, makeSignedLookingDoc } from '../support/edit-fixtures';
 import { pageNumbers } from '../support/edit-inspect';
+import { load, readTags } from '../support/edit-structure';
 import { makeRotatedPdf } from '../support/fixtures';
 
 const ALL = { links: true, outlines: true, namedDests: true, forms: true, labels: true, tagged: true } as const;
@@ -99,8 +100,13 @@ describe('delete pages', () => {
     assert.ok(r.bytes.length < src.length, 'the deleted page content must not stay in the file');
     await assertNoGarbageObjects(r.bytes, 'after delete');
     assert.deepEqual(r.pageMap, [0, 2, 3, 4, 5]);
-    assert.equal(await catalogHas(r.bytes, 'StructTreeRoot'), false, 'tags that point at deleted pages are removed');
-    assert.ok(r.warnings.some((w) => w.code === 'tags-removed'), 'removing tags must be reported');
+    // Tags are pruned to the remaining pages, not discarded (the old engine dropped the whole tree).
+    assert.ok(await catalogHas(r.bytes, 'StructTreeRoot'), 'the tag tree of the remaining pages is preserved');
+    assert.equal(r.warnings.filter((w) => w.code === 'tags-removed').length, 0, 'nothing was lost, so nothing is reported as lost');
+    const tags = readTags(await load(r.bytes));
+    // (This fixture's tag tree is empty; populated trees are covered in edit-structures.test.ts.)
+    assert.ok(tags.danglingPg === 0 && tags.danglingContentPages === 0, 'no tag refers to the deleted page');
+    assert.equal(tags.strayRefs, 0);
   });
 
   it('deletes several pages, keeps order, and a bookmark whose page is gone but which has live children survives as a heading', async () => {
