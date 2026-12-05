@@ -120,22 +120,29 @@ export class PageView {
     signal: AbortSignal,
   ): Promise<void> {
     this.activeText?.cancel();
-    this.textLayerEl.replaceChildren();
-    this.textLayerEl.style.setProperty('--total-scale-factor', String(viewport.scale));
-    this.textLayerEl.style.setProperty('--scale-factor', String(viewport.scale));
+    // Build the new text layer detached and swap it in only when complete, exactly like the canvas:
+    // the visible layer is never empty or half-built while a re-render (zoom, resize, tab switch)
+    // is in progress, so selection and search keep working throughout.
+    const staging = this.element.ownerDocument.createElement('div');
     const layer = new TextLayer({
       textContentSource: page.streamTextContent(),
-      container: this.textLayerEl,
+      container: staging,
       viewport,
     });
     this.activeText = layer;
+    let completed = false;
     try {
       await layer.render();
+      completed = true;
     } catch (error) {
       if (!isCancellation(error) && !signal.aborted) throw error;
     } finally {
       if (this.activeText === layer) this.activeText = null;
     }
+    if (!completed || signal.aborted) return;
+    this.textLayerEl.style.setProperty('--total-scale-factor', String(viewport.scale));
+    this.textLayerEl.style.setProperty('--scale-factor', String(viewport.scale));
+    this.textLayerEl.replaceChildren(...Array.from(staging.childNodes));
   }
 
   private cancelActive(): void {

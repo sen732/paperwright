@@ -4,24 +4,46 @@
  * sending frame and validates its arguments before doing any work.
  */
 
-import { makeError, USER_MESSAGES } from '../shared/errors';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { validateBytesForSave } from '../engine/edit/validate';
+import { PaperwrightError, makeError, USER_MESSAGES } from '../shared/errors';
 import {
   IPC_CHANNELS,
+  validateExportArgs,
+  validateExportPartsArgs,
+  validateDirtyCountArgs,
+  validateFileIdArgs,
   validateOpenPdfFilesArgs,
+  validateSaveArgs,
+  type ExportPartsResult,
+  type ExportResult,
   type IpcChannel,
   type OpenPdfFilesResult,
   type PdfFileResult,
+  type PickedPdf,
+  type SaveResult,
 } from '../shared/ipc';
+import { MAX_PDF_BYTES } from '../shared/pdf-bytes';
+import { DocumentRegistry } from './documents';
 import { nodeFileSystem, readPdfFile, type FileSystemPort } from './file-service';
+import type { CommitOptions, CommitResult } from './save/file-committer';
 import { isTrustedSender } from './security';
 
 export interface OpenDialogOptions {
   title: string;
-  properties: Array<'openFile' | 'multiSelections'>;
+  properties: Array<'openFile' | 'multiSelections' | 'openDirectory' | 'createDirectory'>;
+  filters: Array<{ name: string; extensions: string[] }>;
+}
+
+export interface SaveDialogOptions {
+  title: string;
+  defaultPath: string;
   filters: Array<{ name: string; extensions: string[] }>;
 }
 
 export interface DialogPort {
+  showSaveDialog(options: SaveDialogOptions): Promise<{ canceled: boolean; filePath?: string }>;
   showOpenDialog(options: OpenDialogOptions): Promise<{ canceled: boolean; filePaths: string[] }>;
 }
 
@@ -35,6 +57,30 @@ export type IpcHandler = (event: IpcEventLike, ...args: unknown[]) => Promise<un
 export interface IpcDependencies {
   dialog: DialogPort;
   fileSystem?: FileSystemPort;
+  /** Writes bytes to a path safely (see save/file-committer). */
+  commit(target: string, bytes: Uint8Array, options?: CommitOptions): Promise<CommitResult>;
+  registry?: DocumentRegistry;
+  /** Called when the renderer reports how many documents have unsaved changes. */
+  onDirtyCount?(count: number): void;
+  platform?: NodeJS.Platform;
+}
+
+/** A file name that is safe to suggest: no folders, no reserved characters, never empty. */
+export function safeBaseName(name: string): string {
+  const cleaned = name
+    .replace(/\.pdf$/i, '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+    .replace(/[. ]+$/g, '')
+    .trim()
+    .slice(0, 120);
+  return cleaned.length > 0 ? cleaned : 'document';
+}
+
+function saveFailure(error: unknown): SaveResult {
+  if (error instanceof PaperwrightError) {
+    return { ok: false, canceled: false, code: error.code, message: error.userMessage || USER_MESSAGES[error.code] };
+  }
+  return { ok: false, canceled: false, code: 'save-failed', message: USER_MESSAGES['save-failed'] };
 }
 
 /** Upper bound on files opened by one dialog interaction. */
@@ -42,6 +88,39 @@ export const MAX_FILES_PER_OPEN = 50;
 
 export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, IpcHandler> {
   const fileSystem = deps.fileSystem ?? nodeFileSystem;
+  const registry = deps.registry ?? new DocumentRegistry();
+  const platform = deps.platform ?? process.platform;
+
+  async function openOne(filePath: string): Promise<PdfFileResult> {
+    let signature: { size: number; mtimeMs: number } | undefined;
+    try {
+      const st = await fileSystem.stat(filePath);
+      if (st.mtimeMs !== undefined) signature = { size: st.size, mtimeMs: st.mtimeMs };
+    } catch {
+      /* readPdfFile reports the failure */
+    }
+    const result = await readPdfFile(filePath, fileSystem);
+    if (!result.ok) return result;
+    const fileId = registry.register(filePath, signature);
+    if (!fileId) {
+      return { ok: false, name: result.name, code: 'invalid-request', message: `Too many files are open. ${USER_MESSAGES['invalid-request']}` };
+    }
+    return { ...result, fileId };
+  }
+
+  async function exists(p: string): Promise<boolean> {
+    try {
+      await fs.lstat(p);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function checkedBytes(bytes: Uint8Array): Promise<void> {
+    if (bytes.length > MAX_PDF_BYTES) throw makeError('file-too-large');
+    await validateBytesForSave(bytes);
+  }
 
   return {
     [IPC_CHANNELS.openPdfFiles]: async (event, ...args): Promise<OpenPdfFilesResult> => {
@@ -60,7 +139,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       const accepted = selection.filePaths.slice(0, MAX_FILES_PER_OPEN);
       const files: PdfFileResult[] = [];
       for (const filePath of accepted) {
-        files.push(await readPdfFile(filePath, fileSystem));
+        files.push(await openOne(filePath));
       }
       for (const filePath of selection.filePaths.slice(MAX_FILES_PER_OPEN)) {
         files.push({
@@ -71,6 +150,165 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
         });
       }
       return { canceled: false, files };
+    },
+
+    [IPC_CHANNELS.pickPdfFile]: async (event, ...args): Promise<PickedPdf> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
+      const selection = await deps.dialog.showOpenDialog({
+        title: 'Choose a PDF',
+        properties: ['openFile'],
+        filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
+      });
+      const first = selection.filePaths[0];
+      if (selection.canceled || first === undefined) return { canceled: true };
+      return { canceled: false, file: { ...(await readPdfFile(first, fileSystem)), fileId: '' } as PdfFileResult };
+    },
+
+    [IPC_CHANNELS.saveFile]: async (event, ...args): Promise<SaveResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateSaveArgs(args)) throw makeError('invalid-request');
+      const [fileId, bytes, options] = args;
+      const target = registry.pathOf(fileId);
+      if (!target) throw makeError('invalid-request');
+      try {
+        await checkedBytes(bytes);
+        const result = await deps.commit(target, bytes, {
+          expected: registry.signatureOf(fileId),
+          force: options?.force === true,
+          backup: options?.backup === true,
+        });
+        registry.setSignature(fileId, result.signature);
+        return { ok: true, name: path.basename(target), notes: result.notes };
+      } catch (error) {
+        return saveFailure(error);
+      }
+    },
+
+    [IPC_CHANNELS.saveFileAs]: async (event, ...args): Promise<SaveResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateSaveArgs(args)) throw makeError('invalid-request');
+      const [fileId, bytes, options] = args;
+      const current = registry.pathOf(fileId);
+      if (!current) throw makeError('invalid-request');
+      try {
+        await checkedBytes(bytes);
+      } catch (error) {
+        return saveFailure(error);
+      }
+      const choice = await deps.dialog.showSaveDialog({
+        title: 'Save PDF as',
+        defaultPath: current,
+        filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
+      });
+      if (choice.canceled || !choice.filePath) {
+        return { ok: false, canceled: true, code: 'cancelled', message: USER_MESSAGES.cancelled };
+      }
+      let target = choice.filePath;
+      if (!/\.pdf$/i.test(target)) target += '.pdf';
+      const other = registry.idOfPath(target, platform === 'win32');
+      if (other !== undefined && other !== fileId) {
+        return { ok: false, canceled: false, code: 'save-refused', message: 'That file is open in another tab. Close it first or choose a different name.' };
+      }
+      try {
+        const result = await deps.commit(target, bytes, {
+          backup: options?.backup === true,
+          expected: target === current ? registry.signatureOf(fileId) : undefined,
+          force: options?.force === true,
+        });
+        registry.rebind(fileId, target);
+        registry.setSignature(fileId, result.signature);
+        return { ok: true, name: path.basename(target), notes: result.notes };
+      } catch (error) {
+        return saveFailure(error);
+      }
+    },
+
+    [IPC_CHANNELS.exportPdf]: async (event, ...args): Promise<ExportResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateExportArgs(args)) throw makeError('invalid-request');
+      const [bytes, suggested] = args;
+      try {
+        await checkedBytes(bytes);
+      } catch (error) {
+        const f = saveFailure(error);
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
+      }
+      const choice = await deps.dialog.showSaveDialog({
+        title: 'Save new PDF',
+        defaultPath: `${safeBaseName(suggested)}.pdf`,
+        filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
+      });
+      if (choice.canceled || !choice.filePath) {
+        return { ok: false, canceled: true, code: 'cancelled', message: USER_MESSAGES.cancelled };
+      }
+      let target = choice.filePath;
+      if (!/\.pdf$/i.test(target)) target += '.pdf';
+      if (registry.idOfPath(target, platform === 'win32') !== undefined) {
+        return { ok: false, canceled: false, code: 'save-refused', message: 'That file is open in another tab. Close it first or choose a different name.' };
+      }
+      try {
+        const result = await deps.commit(target, bytes);
+        const fileId = registry.register(target, result.signature);
+        if (!fileId) throw makeError('invalid-request');
+        return { ok: true, fileId, name: path.basename(target), notes: result.notes };
+      } catch (error) {
+        const f = saveFailure(error);
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
+      }
+    },
+
+    [IPC_CHANNELS.exportPdfParts]: async (event, ...args): Promise<ExportPartsResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateExportPartsArgs(args)) throw makeError('invalid-request');
+      const [parts, base] = args;
+      try {
+        for (const part of parts) await checkedBytes(part);
+      } catch (error) {
+        const f = saveFailure(error);
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
+      }
+      const choice = await deps.dialog.showOpenDialog({
+        title: 'Choose a folder for the new PDFs',
+        properties: ['openDirectory', 'createDirectory'],
+        filters: [],
+      });
+      const folder = choice.filePaths[0];
+      if (choice.canceled || folder === undefined) {
+        return { ok: false, canceled: true, code: 'cancelled', message: USER_MESSAGES.cancelled };
+      }
+      const stem = safeBaseName(base);
+      const width = String(parts.length).length;
+      const names: string[] = [];
+      const notes: string[] = [];
+      try {
+        for (const [i, part] of parts.entries()) {
+          let name = `${stem}-${String(i + 1).padStart(width, '0')}.pdf`;
+          for (let n = 2; await exists(path.join(folder, name)); n++) {
+            name = `${stem}-${String(i + 1).padStart(width, '0')} (${n}).pdf`;
+          }
+          const result = await deps.commit(path.join(folder, name), part);
+          names.push(name);
+          notes.push(...result.notes);
+        }
+        return { ok: true, names, notes };
+      } catch (error) {
+        const f = saveFailure(error);
+        const done = names.length > 0 ? ` ${names.length} of ${parts.length} files were already written.` : '';
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : { ...f, message: f.message + done };
+      }
+    },
+
+    [IPC_CHANNELS.reportDirtyCount]: async (event, ...args): Promise<void> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateDirtyCountArgs(args)) throw makeError('invalid-request');
+      deps.onDirtyCount?.(args[0]);
+    },
+
+    [IPC_CHANNELS.closeFile]: async (event, ...args): Promise<void> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateFileIdArgs(args)) throw makeError('invalid-request');
+      registry.release(args[0]);
     },
   };
 }

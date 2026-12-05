@@ -80,7 +80,8 @@ describe('IPC handlers', () => {
   const trusted = { senderFrame: { url: APP_ENTRY_URL } };
   const handlerFor = (filePaths: string[], canceled = false) =>
     createIpcHandlers({
-      dialog: { showOpenDialog: async () => ({ canceled, filePaths }) },
+      dialog: { showOpenDialog: async () => ({ canceled, filePaths }), showSaveDialog: async () => ({ canceled: true }) },
+      commit: async () => ({ notes: [] }),
     })[IPC_CHANNELS.openPdfFiles];
 
   it('returns file bytes for a trusted sender and the result passes contract validation', async () => {
@@ -106,7 +107,9 @@ describe('IPC handlers', () => {
           dialogShown = true;
           return { canceled: true, filePaths: [] };
         },
+        showSaveDialog: async () => ({ canceled: true }),
       },
+      commit: async () => ({ notes: [] }),
     })[IPC_CHANNELS.openPdfFiles];
     for (const event of [
       { senderFrame: { url: 'https://evil.example/' } },

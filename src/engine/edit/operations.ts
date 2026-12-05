@@ -1,0 +1,445 @@
+/**
+ * Page operations. Every operation takes the bytes of a valid, editable PDF and
+ * returns the bytes of a new, independently validated PDF. The input is never
+ * modified, and on any failure nothing is returned: callers keep the previous
+ * document. Operations are real PDF edits (page tree, page dictionaries and
+ * document structure), not overlays.
+ */
+
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFNumber, PDFRef, type PDFContext, type PDFObject } from 'pdf-lib';
+import { PaperwrightError, makeError } from '../../shared/errors';
+import { loadForEdit } from './analyze';
+import { copyPagesInto } from './copy-pages';
+import { createBlankLeaf, rebuildPageTree } from './page-tree';
+import { N, arrayOf, dictOf, items, refKey } from './pdf-objects';
+import {
+  capturePageLabels,
+  dropTagsIfPresent,
+  fixDestinations,
+  materializeInheritedAttributes,
+  pageRefKeys,
+  pruneFormFields,
+  pruneUnreachable,
+  remapPageLabels,
+  type RefSet,
+} from './structure';
+import type { EditOperation, EditOptions, EditResult, EditWarning } from './types';
+import { validateEditedDocument, type Expectation } from './validate';
+
+// ---------------------------------------------------------------------------
+// Selection helpers
+// ---------------------------------------------------------------------------
+
+function invalidSelection(detail: string): PaperwrightError {
+  return new PaperwrightError('edit-invalid-selection', `The selected pages cannot be used for this operation: ${detail}.`);
+}
+
+/** Validates 0-based indices: integers, in range, no duplicates. Returns them sorted ascending. */
+export function normalizeSelection(pages: readonly number[], pageCount: number, allowEmpty = false): number[] {
+  if (!allowEmpty && pages.length === 0) throw invalidSelection('no pages were selected');
+  const seen = new Set<number>();
+  for (const p of pages) {
+    if (!Number.isInteger(p) || p < 0 || p >= pageCount) throw invalidSelection(`page ${p + 1} does not exist`);
+    if (seen.has(p)) throw invalidSelection(`page ${p + 1} is selected more than once`);
+    seen.add(p);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
+/** The page order produced by moving `pages` so they sit before original index `before`. */
+export function moveOrder(pageCount: number, pages: readonly number[], before: number): number[] {
+  const moved = normalizeSelection(pages, pageCount);
+  if (!Number.isInteger(before) || before < 0 || before > pageCount) throw invalidSelection('the target position is not valid');
+  const movedSet = new Set(moved);
+  const rest: number[] = [];
+  let insertAt = 0;
+  for (let i = 0; i < pageCount; i++) {
+    if (i === before) insertAt = rest.length;
+    if (!movedSet.has(i)) rest.push(i);
+  }
+  if (before === pageCount) insertAt = rest.length;
+  return [...rest.slice(0, insertAt), ...moved, ...rest.slice(insertAt)];
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function describeOperation(op: EditOperation): string {
+  switch (op.kind) {
+    case 'rotate': {
+      const d = ((op.degrees % 360) + 360) % 360;
+      const way = d === 90 ? 'clockwise' : d === 270 ? 'counter-clockwise' : 'by 180°';
+      return `Rotate ${plural(op.pages.length, 'page')} ${way}`;
+    }
+    case 'delete':
+      return `Delete ${plural(op.pages.length, 'page')}`;
+    case 'reorder':
+      return 'Reorder pages';
+    case 'move':
+      return `Move ${plural(op.pages.length, 'page')}`;
+    case 'duplicate':
+      return `Duplicate ${plural(op.pages.length, 'page')}`;
+    case 'insert-blank':
+      return `Insert ${plural(op.count, 'blank page')}`;
+    case 'insert-pages':
+      return 'Insert pages from another document';
+    case 'extract':
+      return `Extract ${plural(op.pages.length, 'page')}`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Page cloning (duplicate)
+// ---------------------------------------------------------------------------
+
+/** A direct (non-reference) copy of a value; references are kept as references. */
+function cloneDirect(ctx: PDFContext, value: PDFObject): PDFObject {
+  if (value instanceof PDFArray) {
+    const copy = PDFArray.withContext(ctx);
+    for (const item of items(value)) copy.push(cloneDirect(ctx, item));
+    return copy;
+  }
+  if (value instanceof PDFDict && !(value instanceof PDFRef)) {
+    const copy = PDFDict.withContext(ctx);
+    for (const [key, v] of value.entries()) copy.set(key, cloneDirect(ctx, v));
+    return copy;
+  }
+  return value;
+}
+
+/**
+ * A new page that shares the original's content and resources (so file size
+ * barely grows) but owns its annotations. Form-field widgets are not
+ * duplicated: two widgets for one field is a different feature.
+ */
+function duplicateLeaf(doc: PDFDocument, source: PDFRef, warnings: EditWarning[]): PDFRef {
+  const ctx = doc.context;
+  const original = dictOf(ctx, source);
+  if (!original) throw makeError('edit-failed');
+  const copy = PDFDict.withContext(ctx);
+  for (const [key, value] of original.entries()) {
+    if (key === N('Parent') || key === N('Annots') || key === N('StructParents') || key === N('B') || key === N('Thumb')) continue;
+    copy.set(key, cloneDirect(ctx, value));
+  }
+  const ref = ctx.register(copy);
+  const annots = arrayOf(ctx, original.get(N('Annots')));
+  if (annots) {
+    const list = PDFArray.withContext(ctx);
+    let skippedWidgets = 0;
+    for (const entry of items(annots)) {
+      const annot = dictOf(ctx, entry);
+      if (!annot) continue;
+      const subtype = annot.get(N('Subtype'));
+      if (subtype === N('Widget')) {
+        skippedWidgets++;
+        continue;
+      }
+      if (subtype === N('Popup')) continue;
+      const clone = PDFDict.withContext(ctx);
+      for (const [key, value] of annot.entries()) {
+        if (key === N('Popup') || key === N('Parent') || key === N('StructParent') || key === N('IRT')) continue;
+        clone.set(key, cloneDirect(ctx, value));
+      }
+      clone.set(N('P'), ref);
+      list.push(ctx.register(clone));
+    }
+    if (list.size() > 0) copy.set(N('Annots'), list);
+    if (skippedWidgets > 0 && !warnings.some((w) => w.code === 'form-fields-not-duplicated')) {
+      warnings.push({
+        code: 'form-fields-not-duplicated',
+        message: 'Interactive form fields were not copied to the duplicated pages; their appearance is on the original pages only.',
+      });
+    }
+  }
+  return ref;
+}
+
+// ---------------------------------------------------------------------------
+// The pipeline
+// ---------------------------------------------------------------------------
+
+function randomHex(bytes: number): string {
+  const buffer = new Uint8Array(bytes);
+  globalThis.crypto.getRandomValues(buffer);
+  return Array.from(buffer, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** A modification changes the second half of the file identifier; the first half stays. */
+function refreshFileIdentifier(doc: PDFDocument): void {
+  const ctx = doc.context;
+  const id = arrayOf(ctx, ctx.trailerInfo.ID);
+  if (!id || id.size() < 2) return;
+  const fresh = PDFArray.withContext(ctx);
+  const first = id.get(0);
+  if (first) fresh.push(first);
+  fresh.push(PDFHexString.of(randomHex(16)));
+  ctx.trailerInfo.ID = fresh;
+}
+
+interface PageSnapshot {
+  rotation: number;
+  width: number;
+  height: number;
+}
+
+function snapshotPages(doc: PDFDocument): PageSnapshot[] {
+  return doc.getPages().map((page) => {
+    const angle = page.getRotation().angle;
+    const box = page.getMediaBox();
+    return { rotation: angle, width: box.width, height: box.height };
+  });
+}
+
+interface Plan {
+  /** The page objects of the result, in order. */
+  leaves: PDFRef[];
+  /** Old index per result page, -1 for new pages. */
+  pageMap: number[];
+  /** Expected rotation per result page (degrees, normalized) when it is known. */
+  rotations?: Array<number | undefined>;
+  warnings: EditWarning[];
+}
+
+function normalizeAngle(angle: number): number {
+  return ((Math.round(angle) % 360) + 360) % 360;
+}
+
+async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[]): Promise<Plan> {
+  const pages = doc.getPages();
+  const refs = pages.map((p) => p.ref);
+  const n = refs.length;
+  const warnings: EditWarning[] = [];
+  const identity = refs.map((_, i) => i);
+
+  switch (op.kind) {
+    case 'rotate': {
+      if (!Number.isInteger(op.degrees) || op.degrees % 90 !== 0) throw invalidSelection('rotation must be a multiple of 90 degrees');
+      const selection = normalizeSelection(op.pages, n);
+      const rotations: number[] = before.map((b) => normalizeAngle(b.rotation));
+      for (const i of selection) {
+        const current = before[i]?.rotation ?? 0;
+        if (current % 90 !== 0) throw makeError('edit-refused-unsupported');
+        const next = normalizeAngle(current + op.degrees);
+        const leaf = pages[i]?.node;
+        if (!leaf) throw makeError('edit-failed');
+        if (next === 0) leaf.delete(N('Rotate'));
+        else leaf.set(N('Rotate'), PDFNumber.of(next));
+        rotations[i] = next;
+      }
+      return { leaves: refs, pageMap: identity, rotations, warnings };
+    }
+    case 'delete': {
+      const selection = new Set(normalizeSelection(op.pages, n));
+      if (selection.size === n) throw invalidSelection('a document must keep at least one page');
+      const keep = identity.filter((i) => !selection.has(i));
+      return { leaves: keep.map((i) => refs[i] as PDFRef), pageMap: keep, warnings };
+    }
+    case 'extract': {
+      const keep = normalizeSelection(op.pages, n);
+      return { leaves: keep.map((i) => refs[i] as PDFRef), pageMap: keep, warnings };
+    }
+    case 'reorder':
+    case 'move': {
+      const order = op.kind === 'reorder' ? [...op.order] : moveOrder(n, op.pages, op.before);
+      if (order.length !== n || new Set(order).size !== n || order.some((i) => !Number.isInteger(i) || i < 0 || i >= n)) {
+        throw invalidSelection('the new page order is not a permutation of the pages');
+      }
+      return { leaves: order.map((i) => refs[i] as PDFRef), pageMap: order, warnings };
+    }
+    case 'duplicate': {
+      const selection = new Set(normalizeSelection(op.pages, n));
+      const leaves: PDFRef[] = [];
+      const pageMap: number[] = [];
+      identity.forEach((i) => {
+        leaves.push(refs[i] as PDFRef);
+        pageMap.push(i);
+        if (selection.has(i)) {
+          leaves.push(duplicateLeaf(doc, refs[i] as PDFRef, warnings));
+          pageMap.push(-1);
+        }
+      });
+      return { leaves, pageMap, warnings };
+    }
+    case 'insert-blank': {
+      if (!Number.isInteger(op.count) || op.count < 1 || op.count > 1000) throw invalidSelection('between 1 and 1000 blank pages can be inserted at once');
+      if (!Number.isInteger(op.at) || op.at < 0 || op.at > n) throw invalidSelection('the insertion position is not valid');
+      let width: number;
+      let height: number;
+      let rotate = 0;
+      if (op.size) {
+        ({ width, height } = op.size);
+        if (!(width >= 3 && height >= 3 && width <= 14400 && height <= 14400)) throw invalidSelection('the page size is not valid');
+      } else {
+        const ref = before[Math.max(0, Math.min(n - 1, op.at === 0 ? 0 : op.at - 1))] as PageSnapshot;
+        ({ width, height } = ref);
+        rotate = ref.rotation;
+      }
+      const blanks = Array.from({ length: op.count }, () => createBlankLeaf(doc, width, height, rotate));
+      const leaves = [...refs.slice(0, op.at), ...blanks, ...refs.slice(op.at)];
+      const pageMap = [...identity.slice(0, op.at), ...blanks.map(() => -1), ...identity.slice(op.at)];
+      return { leaves, pageMap, warnings };
+    }
+    case 'insert-pages': {
+      if (!Number.isInteger(op.at) || op.at < 0 || op.at > n) throw invalidSelection('the insertion position is not valid');
+      const { doc: source } = await loadForEdit(op.source);
+      const sourceCount = source.getPageCount();
+      const selection = op.sourcePages ? normalizeSelection(op.sourcePages, sourceCount) : Array.from({ length: sourceCount }, (_, i) => i);
+      const copied = copyPagesInto(doc, source, selection);
+      warnings.push(...copied.warnings);
+      const leaves = [...refs.slice(0, op.at), ...copied.refs, ...refs.slice(op.at)];
+      const pageMap = [...identity.slice(0, op.at), ...copied.refs.map(() => -1), ...identity.slice(op.at)];
+      return { leaves, pageMap, warnings };
+    }
+  }
+}
+
+/**
+ * Applies one operation. Throws a classified PaperwrightError (document
+ * unchanged) when the document may not be edited, the selection is invalid,
+ * or the result fails validation.
+ */
+export async function applyOperation(bytes: Uint8Array, op: EditOperation, options: EditOptions = {}): Promise<EditResult> {
+  const { doc } = await loadForEdit(bytes);
+  try {
+    materializeInheritedAttributes(doc);
+    const labelsBefore = capturePageLabels(doc);
+    const oldKeys = pageRefKeys(doc);
+    const before = snapshotPages(doc);
+
+    const planned = await plan(doc, op, before);
+    if (op.kind !== 'rotate') rebuildPageTree(doc, planned.leaves);
+
+    const newKeys = new Set(planned.leaves.map(refKey));
+    const removed: RefSet = new Set(oldKeys.filter((k) => !newKeys.has(k)));
+    const warnings = planned.warnings;
+    if (removed.size > 0) {
+      fixDestinations(doc, removed);
+      pruneFormFields(doc);
+      if (dropTagsIfPresent(doc)) {
+        warnings.push({
+          code: 'tags-removed',
+          message: 'The document’s accessibility tags (logical structure) were removed because pages were deleted.',
+        });
+      }
+    }
+    if (op.kind !== 'rotate') remapPageLabels(doc, labelsBefore, planned.pageMap);
+    pruneUnreachable(doc);
+
+    const now = options.now ?? new Date();
+    doc.setModificationDate(now);
+    refreshFileIdentifier(doc);
+    const out = await doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
+
+    const expectation: Expectation = {
+      pageCount: planned.leaves.length,
+      rotations: planned.rotations ?? planned.pageMap.map((old) => (old >= 0 ? normalizeAngle(before[old]?.rotation ?? 0) : undefined)),
+      sizes: planned.pageMap.map((old) => (old >= 0 ? { width: before[old]?.width ?? 0, height: before[old]?.height ?? 0 } : undefined)),
+    };
+    await validateEditedDocument(out, expectation);
+    return { bytes: out, pageCount: planned.leaves.length, pageMap: planned.pageMap, description: describeOperation(op), warnings };
+  } catch (error) {
+    if (error instanceof PaperwrightError) throw error;
+    throw makeError('edit-failed', error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Whole-document operations built on the above
+// ---------------------------------------------------------------------------
+
+export interface MergeInput {
+  name: string;
+  bytes: Uint8Array;
+  /** Pages of this document to include (0-based); all if omitted. */
+  pages?: number[];
+}
+
+/**
+ * Merges documents in order. The first document is the base and keeps its own
+ * bookmarks, labels and form; later documents contribute pages (and their form
+ * fields).
+ */
+export async function mergeDocuments(inputs: readonly MergeInput[], options: EditOptions = {}): Promise<EditResult> {
+  const [first, ...rest] = inputs;
+  if (!first) throw invalidSelection('no documents were selected');
+  const warnings: EditWarning[] = [];
+  const addWarnings = (list: readonly EditWarning[]): void => {
+    for (const w of list) if (!warnings.some((x) => x.code === w.code)) warnings.push(w);
+  };
+  let bytes = first.bytes;
+  let pageMap: number[];
+  if (first.pages) {
+    const step = await applyOperation(first.bytes, { kind: 'extract', pages: first.pages }, options);
+    bytes = step.bytes;
+    pageMap = step.pageMap;
+    addWarnings(step.warnings);
+  } else {
+    const count = (await loadForEdit(first.bytes)).doc.getPageCount();
+    pageMap = Array.from({ length: count }, (_, i) => i);
+  }
+  for (const input of rest) {
+    const step = await applyOperation(
+      bytes,
+      { kind: 'insert-pages', at: pageMap.length, source: input.bytes, ...(input.pages ? { sourcePages: input.pages } : {}) },
+      options,
+    );
+    bytes = step.bytes;
+    pageMap = [...pageMap, ...step.pageMap.slice(pageMap.length).map(() => -1)];
+    addWarnings(step.warnings);
+  }
+  const finalCount = (await loadForEdit(bytes)).doc.getPageCount();
+  await validateEditedDocument(bytes, { pageCount: finalCount });
+  return { bytes, pageCount: finalCount, pageMap, description: `Merge ${plural(inputs.length, 'document')}`, warnings };
+}
+
+export interface SplitPart {
+  /** 0-based pages of the source in this part. */
+  pages: number[];
+  bytes: Uint8Array;
+  warnings: EditWarning[];
+}
+
+/** Splits into one document per page group. Groups must not be empty; they may overlap. */
+export async function splitDocument(bytes: Uint8Array, groups: readonly number[][], options: EditOptions = {}): Promise<SplitPart[]> {
+  if (groups.length === 0) throw invalidSelection('no page ranges were given');
+  const pageCount = (await loadForEdit(bytes)).doc.getPageCount();
+  const parts: SplitPart[] = [];
+  for (const group of groups) {
+    const pages = normalizeSelection(group, pageCount);
+    const result = await applyOperation(bytes, { kind: 'extract', pages }, options);
+    parts.push({ pages, bytes: result.bytes, warnings: result.warnings });
+  }
+  return parts;
+}
+
+/** Page groups of at most `size` consecutive pages. */
+export function everyNPages(pageCount: number, size: number): number[][] {
+  if (!Number.isInteger(size) || size < 1) throw invalidSelection('the group size must be at least 1');
+  const groups: number[][] = [];
+  for (let start = 0; start < pageCount; start += size) {
+    groups.push(Array.from({ length: Math.min(size, pageCount - start) }, (_, i) => start + i));
+  }
+  return groups;
+}
+
+/**
+ * Parses a page-range string such as "1-3, 5, 8-" (1-based, inclusive; an open
+ * end means the last page) into 0-based indices in the order written.
+ */
+export function parsePageRanges(text: string, pageCount: number): number[] {
+  const out: number[] = [];
+  const parts = text.split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+  if (parts.length === 0) throw invalidSelection('no pages were entered');
+  for (const part of parts) {
+    const m = /^(\d+)?\s*(-)?\s*(\d+)?$/.exec(part);
+    if (!m || (m[1] === undefined && m[3] === undefined)) throw invalidSelection(`"${part}" is not a page or a range`);
+    const from = m[1] !== undefined ? Number(m[1]) : 1;
+    const to = m[2] === undefined ? from : m[3] !== undefined ? Number(m[3]) : pageCount;
+    if (from < 1 || to < 1 || from > pageCount || to > pageCount) throw invalidSelection(`"${part}" is outside the document (1-${pageCount})`);
+    if (from > to) throw invalidSelection(`"${part}" is a backwards range`);
+    for (let p = from; p <= to; p++) out.push(p - 1);
+  }
+  return out;
+}
+

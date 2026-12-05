@@ -18,8 +18,13 @@ export interface ThumbnailStripOptions {
   thumbWidth?: number;
   devicePixelRatio?: () => number;
   onSelect?: (pageNumber: number) => void;
+  /** Called when the set of picked pages (1-based, ascending) changes. */
+  onSelectionChange?: (pages: number[]) => void;
+  /** Called when picked pages are dropped before page index `before` (0..numPages, 0-based, in the current order). */
+  onMove?: (pages: number[], before: number) => void;
 }
 
+export const PAGE_DRAG_TYPE = 'application/x-paperwright-pages';
 const THUMB_GAP = 14;
 const THUMB_PADDING = 10;
 const LABEL_HEIGHT = 20;
@@ -44,6 +49,10 @@ export class ThumbnailStrip {
   private layout: PageLayout = { offsets: [], heights: [], widths: [], totalHeight: 0, maxWidth: 0 };
   private rotation: Rotation = 0;
   private selectedPage = 1;
+  private picked = new Set<number>();
+  private anchor = 1;
+  private readonly indicator: HTMLDivElement;
+  private dropIndex: number | null = null;
   private destroyed = false;
   private readonly onScroll = (): void => this.refresh();
   private resizeObserver: ResizeObserver | null = null;
@@ -63,8 +72,92 @@ export class ThumbnailStrip {
     this.scroller.setAttribute('aria-label', 'Page thumbnails');
     this.content = doc.createElement('div');
     this.content.className = 'pw-thumbs-content';
+    this.indicator = doc.createElement('div');
+    this.indicator.className = 'pw-thumb-drop';
+    this.indicator.hidden = true;
+    this.content.append(this.indicator);
     this.scroller.append(this.content);
     options.container.append(this.scroller);
+    this.scroller.addEventListener('dragover', (e) => this.onDragOver(e));
+    this.scroller.addEventListener('dragleave', (e) => {
+      if (e.target === this.scroller) this.hideIndicator();
+    });
+    this.scroller.addEventListener('drop', (e) => this.onDrop(e));
+  }
+
+  /** Picked pages, 1-based ascending. */
+  get selection(): number[] {
+    return [...this.picked].sort((a, b) => a - b);
+  }
+
+  setSelection(pages: readonly number[]): void {
+    this.picked = new Set(pages.filter((p) => p >= 1 && p <= this.items.length));
+    this.paintPicked();
+    this.options.onSelectionChange?.(this.selection);
+  }
+
+  private paintPicked(): void {
+    this.items.forEach((item, i) => {
+      const on = this.picked.has(i + 1);
+      item.button.classList.toggle('is-picked', on);
+      item.button.dataset.picked = on ? 'true' : 'false';
+    });
+  }
+
+  private handleClick(pageNumber: number, event: MouseEvent): void {
+    if (event.shiftKey) {
+      const [a, b] = [Math.min(this.anchor, pageNumber), Math.max(this.anchor, pageNumber)];
+      this.setSelection(Array.from({ length: b - a + 1 }, (_, i) => a + i));
+    } else if (event.ctrlKey || event.metaKey) {
+      const next = new Set(this.picked);
+      if (next.has(pageNumber)) next.delete(pageNumber);
+      else next.add(pageNumber);
+      this.anchor = pageNumber;
+      this.setSelection([...next]);
+    } else {
+      this.anchor = pageNumber;
+      this.setSelection([pageNumber]);
+      this.options.onSelect?.(pageNumber);
+    }
+  }
+
+  private insertionIndexAt(clientY: number): number {
+    const rect = this.scroller.getBoundingClientRect();
+    const y = clientY - rect.top + this.scroller.scrollTop;
+    for (let i = 0; i < this.items.length; i++) {
+      const top = this.layout.offsets[i] ?? 0;
+      const height = (this.layout.heights[i] ?? 0);
+      if (y < top + height / 2) return i;
+    }
+    return this.items.length;
+  }
+
+  private showIndicator(index: number): void {
+    this.dropIndex = index;
+    const top = index < this.items.length ? (this.layout.offsets[index] ?? 0) - 7 : (this.layout.totalHeight - 7);
+    this.indicator.style.top = `${Math.max(0, top)}px`;
+    this.indicator.hidden = false;
+  }
+
+  private hideIndicator(): void {
+    this.dropIndex = null;
+    this.indicator.hidden = true;
+  }
+
+  private onDragOver(event: DragEvent): void {
+    if (!event.dataTransfer?.types.includes(PAGE_DRAG_TYPE)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    this.showIndicator(this.insertionIndexAt(event.clientY));
+  }
+
+  private onDrop(event: DragEvent): void {
+    if (!event.dataTransfer?.types.includes(PAGE_DRAG_TYPE)) return;
+    event.preventDefault();
+    const before = this.dropIndex ?? this.insertionIndexAt(event.clientY);
+    this.hideIndicator();
+    const pages = this.selection;
+    if (pages.length > 0) this.options.onMove?.(pages, before);
   }
 
   async init(): Promise<void> {
@@ -85,10 +178,17 @@ export class ThumbnailStrip {
       label.className = 'pw-thumb-label';
       label.textContent = String(g.pageNumber);
       button.append(canvas, label);
-      button.addEventListener('click', () => this.options.onSelect?.(g.pageNumber));
+      button.addEventListener('click', (event) => this.handleClick(g.pageNumber, event));
+      button.draggable = true;
+      button.addEventListener('dragstart', (event) => {
+        if (!this.picked.has(g.pageNumber)) this.setSelection([g.pageNumber]);
+        event.dataTransfer?.setData(PAGE_DRAG_TYPE, this.selection.join(','));
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      });
+      button.addEventListener('dragend', () => this.hideIndicator());
       return { button, canvas, renderedKey: null };
     });
-    this.content.replaceChildren(...this.items.map((i) => i.button));
+    this.content.replaceChildren(...this.items.map((i) => i.button), this.indicator);
     this.scroller.addEventListener('scroll', this.onScroll, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.refresh());

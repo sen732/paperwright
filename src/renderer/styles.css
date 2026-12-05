@@ -94,3 +94,26 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 @media (prefers-contrast: more) {
   :root { --border: #8a9099; --text-dim: #c4c9d0; }
 }
+
+/* --- page editing --- */
+.pw-pagebar { border-top: 1px solid var(--border); }
+.pw-selection-label { color: var(--text-dim); min-width: 8em; }
+.pw-dirty { color: #ffb454; }
+.pw-readonly { background: #3b3320; }
+.pw-thumb.is-picked { background: rgba(76, 141, 255, 0.22); border-color: var(--accent-dim); }
+.pw-thumb.is-selected.is-picked { border-color: var(--accent); }
+.pw-thumbs-content { position: relative; }
+.pw-thumb-drop { position: absolute; left: 4px; right: 4px; height: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; z-index: 2; }
+.pw-modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.pw-modal { background: var(--bg-raised); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; min-width: 380px; max-width: 560px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.pw-modal h2 { margin: 0 0 10px; font-size: 16px; }
+.pw-modal-body { display: flex; flex-direction: column; gap: 8px; }
+.pw-modal-body input[type='text'], .pw-modal-body input:not([type]) { width: 100%; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; margin-top: 4px; }
+.pw-small-input { width: 3.5em; margin: 0 4px; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; }
+.pw-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.pw-hint { color: var(--text-dim); margin: 0; }
+.pw-error { color: #ff8a8a; margin: 0; }
+.pw-merge-list { list-style: decimal; padding-left: 22px; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.pw-merge-list li { display: flex; align-items: center; gap: 4px; }
+.pw-merge-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pw-check { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); }

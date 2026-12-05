@@ -11,7 +11,7 @@ Repo: https://github.com/sen732/paperwright (branch `main`).
 
 ## State
 - **Current phase: Phase 2 — PDF Editing and Page Management.** Currently architecture research only (all former "2.x" labels are part of Phase 2).
-  **Production PDF editing implementation is not yet authorized.** Phase 1 (viewer) is finalized by the owner.
+  **Production implementation is authorized (owner, 2026-12-05).** Batch 1 (page editing, Save/Save As, helper packaging, hardened commit) is written and Linux-tested (308/308) but uncommitted; see `docs/PHASE-2-EDITING.md` and `docs/WINDOWS-BUILD.md`. Outstanding: run `npm ci`, `npm run build`, `npm run build:helper`, `npm start` and `npm run test:electron` on Windows; run `typecheck:react`/`typecheck:electron`; regenerate and review the lockfile. Phase 1 (viewer) is finalized by the owner.
 - Phase 1 implemented: viewer (open, tabs, render, zoom, text layer, thumbnails, errors), security hardening, bounded test runner.
 - Phase 2 research done: `spikes/phase-2.0/` (isolated; outside every tsconfig, test glob and the runner), `docs/PHASE-2-PLAN.md`, `docs/PHASE-2-1-ADR-DRAFT.md`
   (draft decision record; name kept for continuity, not a separate phase). Engine experiments are Linux/assistant-run on a synthetic corpus; Windows atomic-save and metadata
@@ -48,6 +48,7 @@ not fixed, not shown harmless.** Always save full test output. Linux uses older 
 - Licensing audit is mandatory before release and not done.
 
 ## Next
+0. **Batch 1 is local and unpushed:** run `git status`; commit only with the owner's explicit approval. Then: the owner tests the Windows desktop app (page editing and Save/Save As) once the helper is packaged; real Electron run; further batches (crop/resize, page labels, bookmarks, headers/footers, worker for large files, autosave, existing-text editing).
 1. Native-helper experiment, first Windows run done (owner-reported, commit `cd170af`: 65 PASS, 0 FAIL, 2 SKIPPED, 1 INFO; build 26,624 bytes, identical rebuilds, no network DLLs). Review found a harness defect (S10b junction passed for the wrong reason) and several unexercised branches (see STATUS.md gap 11). Next, in order, one step at a time with the owner:
    a. Review and (with approval) commit the revised harness (exact-reason assertions, extra rejection cases, provenance, recovery executed on a fixture, SKIPPED = not tested).
    b. Owner runs the revised harness twice (non-elevated), saving `results.json`; compare against the earlier run; triage helper defects vs harness defects.

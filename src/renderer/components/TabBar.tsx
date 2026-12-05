@@ -17,10 +17,15 @@ export function TabBar({ documents, activeId, onSelect, onClose }: TabBarProps) 
             type="button"
             role="tab"
             aria-selected={doc.id === activeId}
-            title={doc.name}
+            title={doc.editState?.dirty ? `${doc.name} (unsaved changes)` : doc.name}
             onClick={() => onSelect(doc.id)}
           >
             {doc.name}
+            {doc.editState?.dirty ? (
+              <span className="pw-dirty" role="img" aria-label="unsaved changes" data-testid="dirty-indicator">
+                {' '}●
+              </span>
+            ) : null}
           </button>
           <button
             type="button"

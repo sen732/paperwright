@@ -10,10 +10,14 @@
 
 import { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session } from 'electron';
 import fs from 'node:fs/promises';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_IPC_CHANNELS } from '../shared/ipc';
 import { createIpcHandlers } from './ipc-handlers';
+import { commitFile } from './save/file-committer';
+import { createProcessLauncher } from './save/helper-client';
+import { locateReplaceHelper } from './save/helper-locator';
 import { buildWebPreferences } from './window-config';
 import {
   APP_ENTRY_URL,
@@ -52,9 +56,43 @@ function registerAppProtocol(): void {
   });
 }
 
+let dirtyCount = 0;
+
 function registerIpc(): void {
+  const helper = locateReplaceHelper({
+    platform: process.platform,
+    env: process.env,
+    searchDirs: [path.join(process.resourcesPath ?? '', 'native'), path.join(here, '..', 'native')],
+    fs: {
+      isFile: (candidate) => {
+        try {
+          return statSync(candidate).isFile();
+        } catch {
+          return false;
+        }
+      },
+      readFile: (candidate) => {
+        try {
+          return readFileSync(candidate);
+        } catch {
+          return undefined;
+        }
+      },
+    },
+  });
+  const launcher = helper.state === 'ready' ? createProcessLauncher(helper.path) : undefined;
+  const helperProblem = helper.state === 'missing' || helper.state === 'invalid' ? helper.message : undefined;
   const handlers = createIpcHandlers({
+    onDirtyCount: (count) => {
+      dirtyCount = count;
+    },
+    commit: (target, bytes, options) =>
+      commitFile(target, bytes, { platform: process.platform, launcher, helperProblem }, options),
     dialog: {
+      showSaveDialog: (options) => {
+        const parent = BrowserWindow.getFocusedWindow();
+        return parent ? dialog.showSaveDialog(parent, options) : dialog.showSaveDialog(options);
+      },
       showOpenDialog: (options) => {
         const parent = BrowserWindow.getFocusedWindow();
         return parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options);
@@ -94,6 +132,24 @@ function createWindow(): void {
     webPreferences: buildWebPreferences(preloadPath),
   });
   window.once('ready-to-show', () => window.show());
+  let confirmedClose = false;
+  window.on('close', (event) => {
+    if (confirmedClose || dirtyCount === 0) return;
+    event.preventDefault();
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'warning',
+      buttons: ['Cancel', 'Discard changes and close'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Unsaved changes',
+      message: dirtyCount === 1 ? 'A document has unsaved changes.' : `${dirtyCount} documents have unsaved changes.`,
+      detail: 'If you close now, those changes will be lost.',
+    });
+    if (choice === 1) {
+      confirmedClose = true;
+      window.close();
+    }
+  });
   void window.loadURL(APP_ENTRY_URL);
 }
 

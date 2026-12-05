@@ -4,6 +4,7 @@
  * useSyncExternalStore). It owns document sessions and destroys them on close.
  */
 
+import type { EditSession, SessionSnapshot } from '../../engine/edit';
 import type { PdfDocumentSession, PdfDocumentInfo } from '../../engine/pdf/engine';
 
 export interface OpenDocument {
@@ -12,6 +13,20 @@ export interface OpenDocument {
   sizeBytes: number;
   session: PdfDocumentSession;
   info: PdfDocumentInfo | null;
+  /** Main-process handle for the file on disk; null for a document that has never been bound to a path. */
+  fileId?: string | null;
+  /** Editing state (undo history, dirty flag). Absent in viewer-only contexts. */
+  edit?: EditSession | null;
+  /** Last published edit snapshot, so React sees changes. */
+  editState?: SessionSnapshot | null;
+  /** Bumped every time `session` is replaced, so views know to rebuild. */
+  viewVersion?: number;
+  /** Page to show when the view is rebuilt after an edit (1-based). */
+  restorePage?: number;
+  /** True after a save was refused because another program changed the file on disk. */
+  conflict?: boolean;
+  /** True while a save or export is in progress. */
+  saving?: boolean;
 }
 
 export interface StoreSnapshot {
@@ -26,6 +41,7 @@ type Listener = () => void;
 export class DocumentStore {
   private snapshot: StoreSnapshot = { documents: [], activeId: null, notice: null };
   private readonly listeners = new Set<Listener>();
+  private readonly editUnsubscribers = new Map<string, () => void>();
 
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener);
@@ -39,7 +55,14 @@ export class DocumentStore {
   }
 
   add(doc: OpenDocument): void {
-    this.set({ documents: [...this.snapshot.documents, doc], activeId: doc.id, notice: null });
+    const edit = doc.edit ?? null;
+    const full: OpenDocument = edit ? { ...doc, editState: edit.getSnapshot(), viewVersion: doc.viewVersion ?? 0 } : doc;
+    if (edit) this.editUnsubscribers.set(doc.id, edit.subscribe(() => this.patch(doc.id, { editState: edit.getSnapshot() })));
+    this.set({ documents: [...this.snapshot.documents, full], activeId: doc.id, notice: null });
+  }
+
+  get(id: string): OpenDocument | null {
+    return this.snapshot.documents.find((d) => d.id === id) ?? null;
   }
 
   activate(id: string): void {
@@ -53,6 +76,25 @@ export class DocumentStore {
       ...this.snapshot,
       documents: this.snapshot.documents.map((d) => (d.id === id ? { ...d, info } : d)),
     });
+  }
+
+  patch(id: string, changes: Partial<OpenDocument>): void {
+    this.set({
+      ...this.snapshot,
+      documents: this.snapshot.documents.map((d) => (d.id === id ? { ...d, ...changes } : d)),
+    });
+  }
+
+  /** Swaps the viewer session after the bytes changed. Returns the old session for the caller to destroy. */
+  replaceSession(id: string, session: PdfDocumentSession, info: PdfDocumentInfo | null, sizeBytes: number): PdfDocumentSession | null {
+    const old = this.snapshot.documents.find((d) => d.id === id);
+    if (!old) return null;
+    this.patch(id, { session, info, sizeBytes, viewVersion: (old.viewVersion ?? 0) + 1 });
+    return old.session;
+  }
+
+  get dirtyDocuments(): OpenDocument[] {
+    return this.snapshot.documents.filter((d) => d.editState?.dirty === true);
   }
 
   setNotice(notice: string | null): void {
@@ -70,6 +112,8 @@ export class DocumentStore {
       activeId = (documents[index] ?? documents[index - 1])?.id ?? null;
     }
     this.set({ ...this.snapshot, documents, activeId });
+    this.editUnsubscribers.get(id)?.();
+    this.editUnsubscribers.delete(id);
     await closing?.session.destroy();
   }
 
@@ -77,6 +121,8 @@ export class DocumentStore {
   async closeAll(): Promise<void> {
     const all = this.snapshot.documents;
     this.set({ documents: [], activeId: null, notice: null });
+    for (const unsubscribe of this.editUnsubscribers.values()) unsubscribe();
+    this.editUnsubscribers.clear();
     await Promise.all(all.map((d) => d.session.destroy()));
   }
 

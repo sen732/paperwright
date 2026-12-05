@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, isOpenPdfFilesResult, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, isExportPartsResult, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -18,6 +18,37 @@ const api: PaperwrightApi = {
       throw new Error('The main process returned an invalid response.');
     }
     return result;
+  },
+  async pickPdfFile() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.pickPdfFile);
+    if (!isPickedPdf(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async saveFile(fileId, bytes, options) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.saveFile, fileId, bytes, ...(options ? [options] : []));
+    if (!isSaveResult(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async saveFileAs(fileId, bytes, options) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.saveFileAs, fileId, bytes, ...(options ? [options] : []));
+    if (!isSaveResult(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async exportPdf(bytes, suggestedName) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportPdf, bytes, suggestedName);
+    if (!isExportResult(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async exportPdfParts(parts, baseName) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportPdfParts, parts, baseName);
+    if (!isExportPartsResult(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async reportDirtyCount(count) {
+    await ipcRenderer.invoke(IPC_CHANNELS.reportDirtyCount, count);
+  },
+  async closeFile(fileId) {
+    await ipcRenderer.invoke(IPC_CHANNELS.closeFile, fileId);
   },
 };
 

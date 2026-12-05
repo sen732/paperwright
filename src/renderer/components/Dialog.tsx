@@ -1,0 +1,55 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+
+export interface DialogProps {
+  title: string;
+  children: ReactNode;
+  /** Buttons, right-aligned. The first `autoFocus` button gets focus. */
+  actions: ReactNode;
+  onCancel(): void;
+  testId?: string;
+}
+
+/** A modal dialog: Escape cancels, focus stays inside, and the page behind is inert. */
+export function Dialog({ title, children, actions, onCancel, testId }: DialogProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const el = ref.current;
+    const target = el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>('input, button, select');
+    target?.focus();
+    return () => previous?.focus?.();
+  }, []);
+  return (
+    <div className="pw-modal-backdrop" role="presentation">
+      <div
+        ref={ref}
+        className="pw-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-testid={testId}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            onCancel();
+          } else if (event.key === 'Tab') {
+            const focusable = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? []);
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last?.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first?.focus();
+            }
+          }
+        }}
+      >
+        <h2>{title}</h2>
+        <div className="pw-modal-body">{children}</div>
+        <div className="pw-modal-actions">{actions}</div>
+      </div>
+    </div>
+  );
+}

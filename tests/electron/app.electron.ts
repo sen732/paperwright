@@ -170,9 +170,9 @@ describe('real Electron: startup and security', suite, () => {
     },
   );
 
-  it('exposes only the openPdfFiles function to the page, and no Node or ipcRenderer', async () => {
+  it('exposes only the documented file functions to the page, and no Node or ipcRenderer', async () => {
     const surface = await run.window.evaluate(() => ({
-      keys: Object.keys((window as unknown as { paperwright?: object }).paperwright ?? {}),
+      keys: Object.keys((window as unknown as { paperwright?: object }).paperwright ?? {}).sort(),
       type: typeof (window as unknown as { paperwright?: { openPdfFiles?: unknown } }).paperwright?.openPdfFiles,
       hasRequire: typeof (window as unknown as { require?: unknown }).require,
       hasProcess: typeof (window as unknown as { process?: unknown }).process,
@@ -180,7 +180,7 @@ describe('real Electron: startup and security', suite, () => {
       hasElectron: typeof (window as unknown as { electron?: unknown }).electron,
     }));
     assert.deepEqual(surface, {
-      keys: ['openPdfFiles'],
+      keys: ['closeFile', 'exportPdf', 'exportPdfParts', 'openPdfFiles', 'pickPdfFile', 'reportDirtyCount', 'saveFile', 'saveFileAs'],
       type: 'function',
       hasRequire: 'undefined',
       hasProcess: 'undefined',

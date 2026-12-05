@@ -146,7 +146,16 @@ describe('mimeTypeFor', () => {
 
 describe('IPC contract', () => {
   it('exposes exactly the documented channels, all namespaced', () => {
-    assert.deepEqual(ALL_IPC_CHANNELS, [IPC_CHANNELS.openPdfFiles]);
+    assert.deepEqual([...ALL_IPC_CHANNELS].sort(), [
+      'paperwright:close-file',
+      'paperwright:export-pdf',
+      'paperwright:export-pdf-parts',
+      'paperwright:open-pdf-files',
+      'paperwright:pick-pdf-file',
+      'paperwright:report-dirty-count',
+      'paperwright:save-file',
+      'paperwright:save-file-as',
+    ]);
     for (const channel of ALL_IPC_CHANNELS) assert.match(channel, /^paperwright:/);
   });
 
@@ -154,7 +163,7 @@ describe('IPC contract', () => {
     const data = new Uint8Array([1]);
     assert.equal(isOpenPdfFilesResult({ canceled: true, files: [] }), true);
     assert.equal(
-      isOpenPdfFilesResult({ canceled: false, files: [{ ok: true, name: 'a.pdf', size: 1, data }] }),
+      isOpenPdfFilesResult({ canceled: false, files: [{ ok: true, fileId: 'a'.repeat(32), name: 'a.pdf', size: 1, data }] }),
       true,
     );
     assert.equal(
@@ -167,8 +176,9 @@ describe('IPC contract', () => {
     assert.equal(isOpenPdfFilesResult(null), false);
     assert.equal(isOpenPdfFilesResult({ canceled: 'no', files: [] }), false);
     assert.equal(isOpenPdfFilesResult({ canceled: false, files: [{ ok: true, name: 'a' }] }), false);
-    assert.equal(isOpenPdfFilesResult({ canceled: false, files: [{ ok: true, name: 'a', size: 1, data: 'str' }] }), false);
+    assert.equal(isOpenPdfFilesResult({ canceled: false, files: [{ ok: true, fileId: 'x', name: 'a', size: 1, data: 'str' }] }), false);
     assert.equal(isOpenPdfFilesResult({ canceled: false, files: [42] }), false);
+    assert.equal(isOpenPdfFilesResult({ canceled: false, files: [{ ok: true, name: 'a', size: 1, data }] }), false, 'a file without a handle');
   });
 });
 

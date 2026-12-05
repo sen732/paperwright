@@ -152,6 +152,16 @@ export class DocumentViewer {
     this.relayout();
   }
 
+  /** Re-applies a previous view (after the document was reloaded from edited bytes). */
+  restore(previous: { zoomMode: ZoomMode; scale: number; rotation: Rotation; page: number }): void {
+    this.rotation = previous.rotation;
+    this.zoomMode = previous.zoomMode;
+    if (previous.zoomMode === 'custom') this.customZoom = clampZoom(previous.scale);
+    this.currentPage = Math.min(Math.max(1, previous.page), Math.max(1, this.pages.length));
+    this.relayout();
+    this.goToPage(this.currentPage);
+  }
+
   zoomIn(): void {
     this.setZoom(zoomIn(this.scale));
   }

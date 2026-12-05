@@ -1,0 +1,54 @@
+/**
+ * Maps opaque file ids (all the renderer ever sees) to paths. A path is bound
+ * when the user opens or "saves as" a file in this process; the renderer can
+ * therefore only save to a place the user picked in a native dialog.
+ */
+
+import crypto from 'node:crypto';
+import type { FileSignature } from './save/file-committer';
+
+export const MAX_REGISTERED_FILES = 500;
+
+export class DocumentRegistry {
+  private readonly paths = new Map<string, string>();
+  private readonly signatures = new Map<string, FileSignature>();
+
+  register(filePath: string, signature?: FileSignature): string | undefined {
+    if (this.paths.size >= MAX_REGISTERED_FILES) return undefined;
+    const id = crypto.randomBytes(16).toString('hex');
+    this.paths.set(id, filePath);
+    if (signature) this.signatures.set(id, signature);
+    return id;
+  }
+
+  pathOf(id: string): string | undefined {
+    return this.paths.get(id);
+  }
+
+  /** What the file looked like when it was last read or written by this app. */
+  signatureOf(id: string): FileSignature | undefined {
+    return this.signatures.get(id);
+  }
+
+  setSignature(id: string, signature: FileSignature | undefined): void {
+    if (!this.paths.has(id)) return;
+    if (signature) this.signatures.set(id, signature);
+    else this.signatures.delete(id);
+  }
+
+  rebind(id: string, filePath: string): void {
+    if (this.paths.has(id)) this.paths.set(id, filePath);
+  }
+
+  /** The id of another registered file with this path, if any. Windows compares case-insensitively. */
+  idOfPath(filePath: string, caseInsensitive: boolean): string | undefined {
+    const norm = (p: string): string => (caseInsensitive ? p.toLowerCase() : p);
+    for (const [id, p] of this.paths) if (norm(p) === norm(filePath)) return id;
+    return undefined;
+  }
+
+  release(id: string): void {
+    this.paths.delete(id);
+    this.signatures.delete(id);
+  }
+}

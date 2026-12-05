@@ -10,6 +10,7 @@ import { DocumentView } from '../viewer/document-view';
 import type { OpenDocument, StoreSnapshot } from './document-store';
 
 export interface ViewSlot {
+  version: number;
   view: DocumentView;
   pageHost: HTMLElement;
   thumbHost: HTMLElement;
@@ -21,6 +22,9 @@ export class ViewRegistry {
   readonly scheduler = new RenderScheduler(2);
   private readonly views = new Map<string, ViewSlot>();
   private readonly states = new Map<string, ViewerState>();
+  private readonly selections = new Map<string, number[]>();
+  /** Set by the owner: called when pages are dropped on the thumbnail strip. */
+  onMovePages: ((id: string, pages: number[], before: number) => void) | null = null;
   private readonly listeners = new Set<Listener>();
   private pageParent: HTMLElement;
   private thumbParent: HTMLElement;
@@ -39,6 +43,10 @@ export class ViewRegistry {
     return id ? (this.states.get(id) ?? null) : null;
   }
 
+  selectionFor(id: string | null): number[] {
+    return id ? (this.selections.get(id) ?? []) : [];
+  }
+
   viewFor(id: string | null): DocumentView | null {
     return id ? (this.views.get(id)?.view ?? null) : null;
   }
@@ -46,17 +54,25 @@ export class ViewRegistry {
   /** Creates views for new documents, destroys closed ones, shows only the active one. */
   sync(snapshot: StoreSnapshot): void {
     const liveIds = new Set(snapshot.documents.map((d) => d.id));
+    const versions = new Map(snapshot.documents.map((d) => [d.id, d.viewVersion ?? 0]));
+    const carried = new Map<string, ViewerState>();
     for (const [id, slot] of [...this.views]) {
-      if (!liveIds.has(id)) {
+      const stale = liveIds.has(id) && slot.version !== versions.get(id);
+      if (stale) {
+        const previous = this.states.get(id);
+        if (previous) carried.set(id, previous);
+      }
+      if (!liveIds.has(id) || stale) {
         slot.view.destroy();
         slot.pageHost.remove();
         slot.thumbHost.remove();
         this.views.delete(id);
         this.states.delete(id);
+        this.selections.delete(id);
       }
     }
     for (const doc of snapshot.documents) {
-      if (!this.views.has(doc.id)) this.create(doc);
+      if (!this.views.has(doc.id)) this.create(doc, carried.get(doc.id));
     }
     for (const [id, slot] of this.views) {
       const active = id === snapshot.activeId;
@@ -66,7 +82,7 @@ export class ViewRegistry {
     this.notify();
   }
 
-  private create(doc: OpenDocument): void {
+  private create(doc: OpenDocument, previous?: ViewerState): void {
     const ownerDoc = this.pageParent.ownerDocument;
     const pageHost = ownerDoc.createElement('div');
     pageHost.className = 'pw-page-host';
@@ -86,11 +102,23 @@ export class ViewRegistry {
         this.states.set(doc.id, state);
         this.notify();
       },
+      onSelectionChange: (pages) => {
+        this.selections.set(doc.id, pages);
+        this.notify();
+      },
+      onMove: (pages, before) => this.onMovePages?.(doc.id, pages, before),
     });
-    this.views.set(doc.id, { view, pageHost, thumbHost });
-    void view.init().catch(() => {
-      // init() records the failure in the viewer state; nothing more to do here.
-    });
+    this.views.set(doc.id, { version: doc.viewVersion ?? 0, view, pageHost, thumbHost });
+    void view
+      .init()
+      .then(() => {
+        if (previous) {
+          view.viewer.restore({ zoomMode: previous.zoomMode, scale: previous.scale, rotation: previous.rotation, page: doc.restorePage ?? previous.currentPage });
+        }
+      })
+      .catch(() => {
+        // init() records the failure in the viewer state; nothing more to do here.
+      });
   }
 
   destroyAll(): void {
@@ -101,6 +129,7 @@ export class ViewRegistry {
     }
     this.views.clear();
     this.states.clear();
+    this.selections.clear();
     this.scheduler.cancelAll();
     this.notify();
   }

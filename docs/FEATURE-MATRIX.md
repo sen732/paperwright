@@ -37,10 +37,20 @@ the 8 mandatory manual Windows gates passed (owner-reported); six manual checks 
 Text selection for *viewing* exists (above); editing, replacing, deleting text,
 fonts, images, shapes, links, saving changes: all **Not started**.
 
-## §3 Page management — Not started
-Insert/delete/duplicate/replace/extract/reorder/merge/split/rotate-and-save/crop/
-resize, headers/footers, numbering, labels, backgrounds, bookmarks, links: all
-**Not started**. (Viewing-only rotation exists; it does not modify files.)
+## §3 Page management — Partially implemented (local batch, not yet committed; Linux only)
+Details, limitations and evidence: [PHASE-2-EDITING.md](PHASE-2-EDITING.md).
+
+| Feature | Status | Engine | UI | Platform | Limitations |
+| --- | --- | --- | --- | --- | --- |
+| Rotate pages and save | Implemented, tested | Pass | Pass (Chromium) | Linux (assistant) | Unsigned, unencrypted files only; full rewrite |
+| Delete / reorder / move / duplicate | Implemented, tested | Pass | Pass (incl. drag-and-drop) | Linux | Tags removed on delete; form fields not duplicated |
+| Insert blank / insert from file | Implemented, tested | Pass | Pass | Linux | Bookmarks of the inserted file not carried over |
+| Extract, merge, split | Implemented, tested | Pass | Pass | Linux | Bookmarks of merged-in files not carried over |
+| Undo / redo, unsaved indicator, close prompt | Implemented, tested | Pass | Pass | Linux | Snapshot history; no autosave |
+| Save / Save As | Implemented, tested with a simulated helper on Linux | Pass | Pass (real handlers, real files) | Linux | Conflict detection and optional `.bak` backup included. **Windows overwrite needs `pw-replace.exe`: source, build and packaging scripts are written, but the helper was never compiled by the assistant and nothing has run on Windows or in real Electron.** Without the helper, overwrite is refused and Save As works |
+| Crop, resize, replace page, headers/footers, numbering, labels, backgrounds, bookmark editing | Not started | | | | |
+
+(Viewing-only rotation remains separate and does not modify files.)
 
 ## §4 Annotations and review — Not started
 Highlight, underline, strikethrough, squiggly, notes, text boxes, callouts,
@@ -81,7 +91,7 @@ made.
 Present: top toolbar, tabs, thumbnail sidebar, document info panel, central
 viewer, drag and drop, dark theme. Missing: light/system themes, custom accents,
 right contextual sidebar, resizable/collapsible panels (thumbnails can be hidden
-only), recent documents, search, bookmarks, undo/redo, autosave/recovery, UI
+only), recent documents, search, bookmarks panel, autosave/recovery, UI
 scaling, high-contrast mode.
 
 ## §16 Architecture — Partially implemented

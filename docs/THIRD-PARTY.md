@@ -18,6 +18,10 @@ have not been audited**.
 | pdfjs-dist | 6.5.438 | Apache-2.0 | PDF parsing and rendering | Yes |
 | react | 19.3.1 | MIT | UI | Yes |
 | react-dom | 19.3.1 | MIT | UI | Yes |
+| pdf-lib | 1.17.1 | MIT | Page editing engine (`src/engine/edit`), bundled into the renderer and main bundles; also generates test PDFs |
+| @pdf-lib/standard-fonts, @pdf-lib/upng | per lockfile | MIT | Dependencies of pdf-lib (bundled) |
+| pako | per lockfile | MIT AND Zlib | Dependency of pdf-lib (bundled) |
+| tslib | per lockfile | 0BSD | Dependency of pdf-lib (bundled) |
 | electron | 45.5.0 | MIT (Electron itself; bundled Chromium and Node carry many further licences) | Desktop shell | Yes |
 
 ## Development and test dependencies (locked versions)
@@ -28,7 +32,6 @@ have not been audited**.
 | esbuild | 0.28.2 | MIT | Bundling |
 | tsx | 4.23.15 | MIT | Running TypeScript in Node |
 | playwright | 1.65.1 | Apache-2.0 | Browser tests and real-Electron tests |
-| pdf-lib | 1.17.1 | MIT | Generating test PDFs |
 | @napi-rs/canvas | 1.2.1 (declared `^1.0.0`) | MIT | Canvas for Node rendering in tests and workers; prebuilt binaries (including `win32-x64-msvc`), no native compile step |
 | @types/node | 26.6.11 | MIT | Types |
 | @types/react, @types/react-dom | 19.3.3 / 19.3.0 | MIT | Types |
@@ -64,6 +67,14 @@ If a later phase adopts any external tool for the product (OCR, conversion,
 validation), it must be added here with licence review (several candidates are
 GPL or LGPL, which has distribution implications; MASTER-VISION §18 requires this
 to be examined, not assumed).
+
+## Native helper: pw-replace.exe (Paperwright's own code)
+
+- First-party C source in `native/pw-replace/src`, compiled with the portable **w64devkit** (GCC/MinGW-w64) toolchain, which is **not** redistributed.
+- The binary statically uses the MinGW-w64 runtime/headers; those are permissively licensed (ZPL/public-domain style header and CRT terms), but the exact terms for
+  the shipped binary have **not been audited**. See `native/pw-replace/LICENSING.md` for the checklist (include the notices, record the toolchain version from `build.json`).
+- Imports only Windows system DLLs (checked by `build.ps1`: no networking DLLs). Fully offline.
+- Paperwright's own licence is still undecided, which also governs how this source is licensed.
 
 ## Required before release (not done)
 

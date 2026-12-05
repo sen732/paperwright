@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { PaperwrightApi } from '../../shared/ipc';
 import { getBrowserPdfEngine } from '../pdf/pdfjs-browser';
+import { DocumentController } from '../state/document-controller';
 import { DocumentStore } from '../state/document-store';
 import { openFiles, readBrowserFiles, type OpenFileInput } from '../state/open-files';
 import { ViewRegistry } from '../state/view-registry';
 import { InfoPanel } from './InfoPanel';
+import { PageToolbar } from './PageToolbar';
+import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -27,6 +30,23 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const registryRef = useRef<ViewRegistry | null>(null);
   const [, bump] = useState(0);
+  const [keepBackup, setKeepBackup] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('pw.keepBackup') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const keepBackupRef = useRef(keepBackup);
+  keepBackupRef.current = keepBackup;
+  const controller = useMemo(
+    () => new DocumentController({ engine: getBrowserPdfEngine(), store, api: () => window.paperwright, keepBackup: () => keepBackupRef.current }),
+    [store],
+  );
+  type Modal = { kind: 'extract' | 'split' | 'merge' } | { kind: 'close'; id: string } | null;
+  const [modal, setModal] = useState<Modal>(null);
+  const modalOpenRef = useRef(false);
+  modalOpenRef.current = modal !== null;
   const [dragging, setDragging] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [showThumbs, setShowThumbs] = useState(true);
@@ -52,6 +72,15 @@ export function App() {
     registryRef.current?.sync(snapshot);
   }, [snapshot]);
 
+  const dirtyCount = snapshot.documents.filter((d) => d.editState?.dirty === true).length;
+  useEffect(() => {
+    try {
+      void window.paperwright?.reportDirtyCount(dirtyCount)?.catch(() => undefined);
+    } catch {
+      /* reporting is best effort and must never take the interface down */
+    }
+  }, [dirtyCount]);
+
   const openInput = useCallback(
     async (files: OpenFileInput[]) => {
       if (files.length > 0) await openFiles(getBrowserPdfEngine(), store, files);
@@ -67,7 +96,7 @@ export function App() {
       const good: OpenFileInput[] = [];
       const problems: string[] = [];
       for (const file of result.files) {
-        if (file.ok) good.push({ name: file.name, data: file.data });
+        if (file.ok) good.push({ name: file.name, data: file.data, fileId: file.fileId });
         else problems.push(`${file.name}: ${file.message}`);
       }
       await openInput(good);
@@ -87,21 +116,55 @@ export function App() {
     [openInput],
   );
 
-  // Keyboard shortcuts.
+  // Keyboard shortcuts. They call through a ref so the handler always sees the latest actions.
+  const actionsRef = useRef<{
+    open(): void;
+    close(id: string): void;
+    save(): void;
+    saveAs(): void;
+    undo(): void;
+    redo(): void;
+    deleteSelected(): void;
+  } | null>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (!(event.ctrlKey || event.metaKey)) return;
+      const actions = actionsRef.current;
+      if (!actions) return;
+      if (modalOpenRef.current) return;
+      const inThumbs = (event.target as HTMLElement | null)?.closest?.('.pw-thumbs') != null;
+      if (!(event.ctrlKey || event.metaKey)) {
+        if (event.key === 'Delete' && inThumbs) {
+          event.preventDefault();
+          actions.deleteSelected();
+        }
+        return;
+      }
       const view = registryRef.current?.viewFor(store.getSnapshot().activeId) ?? null;
-      switch (event.key) {
+      const key = event.key.toLowerCase();
+      switch (key) {
         case 'o':
           event.preventDefault();
-          void handleOpen();
+          actions.open();
+          break;
+        case 's':
+          event.preventDefault();
+          if (event.shiftKey) actions.saveAs();
+          else actions.save();
+          break;
+        case 'z':
+          event.preventDefault();
+          if (event.shiftKey) actions.redo();
+          else actions.undo();
+          break;
+        case 'y':
+          event.preventDefault();
+          actions.redo();
           break;
         case 'w': {
           const id = store.getSnapshot().activeId;
           if (id) {
             event.preventDefault();
-            void store.close(id);
+            actions.close(id);
           }
           break;
         }
@@ -122,13 +185,95 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleOpen, store]);
+  }, [store]);
 
   const registry = registryRef.current;
   const activeId = snapshot.activeId;
   const view = registry?.viewFor(activeId) ?? null;
   const viewerState = registry?.stateFor(activeId) ?? null;
   const activeDoc = snapshot.documents.find((d) => d.id === activeId) ?? null;
+  const editState = activeDoc?.editState ?? null;
+  const editable = editState?.editable === true;
+  const selection = registry?.selectionFor(activeId) ?? [];
+  const pageCount = editState?.pageCount ?? viewerState?.numPages ?? 0;
+  const targetPages = (): number[] =>
+    selection.length > 0 ? selection : viewerState ? [viewerState.currentPage] : [];
+  const busy = (activeDoc?.saving ?? false) || (editState?.busy ?? false);
+
+  const keepPosition = (oldPage: number) => (result: { pageMap: number[]; pageCount: number }): number => {
+    const index = result.pageMap.indexOf(oldPage - 1);
+    return index >= 0 ? index + 1 : Math.min(Math.max(1, oldPage), result.pageCount);
+  };
+  const runEdit = (op: Parameters<DocumentController['edit']>[1], page?: (r: { pageMap: number[]; pageCount: number }) => number): void => {
+    if (!activeId) return;
+    const current = viewerState?.currentPage ?? 1;
+    void controller.edit(activeId, op, (r) => (page ?? keepPosition(current))(r));
+  };
+  const afterLast = (pages: number[]): number => (pages.length > 0 ? Math.max(...pages) : pageCount); // 0-based insertion index = last selected page number (1-based)
+  const doDelete = (): void => {
+    const pages = targetPages();
+    if (pages.length === 0) return;
+    if (pages.length >= pageCount) {
+      store.setNotice('A PDF must keep at least one page. Close the document instead.');
+      return;
+    }
+    registry?.viewFor(activeId)?.thumbnails.setSelection([]);
+    runEdit({ kind: 'delete', pages: pages.map((p) => p - 1) }, (r) => Math.min(Math.max(1, pages[0] as number), r.pageCount));
+  };
+  const doMove = (direction: 'up' | 'down'): void => {
+    const pages = targetPages().map((p) => p - 1);
+    if (pages.length === 0) return;
+    const first = Math.min(...pages);
+    const last = Math.max(...pages);
+    if (direction === 'up' && first === 0) return;
+    if (direction === 'down' && last >= pageCount - 1) return;
+    const before = direction === 'up' ? first - 1 : last + 2;
+    runEdit({ kind: 'move', pages, before }, (r) => {
+      const at = r.pageMap.indexOf(pages[0] as number);
+      return at >= 0 ? at + 1 : 1;
+    });
+    registry?.viewFor(activeId)?.thumbnails.setSelection([]);
+  };
+  const doSave = (): void => {
+    if (activeId) void controller.save(activeId);
+  };
+  const doSaveAs = (): void => {
+    if (activeId) void controller.saveAs(activeId);
+  };
+  const requestClose = (id: string): void => {
+    const doc = store.get(id);
+    if (doc?.editState?.dirty) setModal({ kind: 'close', id });
+    else void closeNow(id);
+  };
+  const closeNow = async (id: string): Promise<void> => {
+    await controller.release(id);
+    await store.close(id);
+  };
+  actionsRef.current = {
+    open: () => void handleOpen(),
+    close: requestClose,
+    save: doSave,
+    saveAs: doSaveAs,
+    undo: () => activeId && void controller.undo(activeId),
+    redo: () => activeId && void controller.redo(activeId),
+    deleteSelected: doDelete,
+  };
+  if (registry) {
+    registry.onMovePages = (id, pages, before) => {
+      const zero = pages.map((p) => p - 1);
+      void controller.edit(id, { kind: 'move', pages: zero, before }, (r) => {
+        const at = r.pageMap.indexOf(zero[0] as number);
+        return at >= 0 ? at + 1 : 1;
+      });
+      registry.viewFor(id)?.thumbnails.setSelection([]);
+    };
+  }
+  const readOnlyReason = activeDoc && !editable ? (editState?.refusals[0]?.reason ?? 'This document cannot be edited.') : null;
+  const selectionLabel = !activeDoc
+    ? ''
+    : selection.length > 1
+      ? `${selection.length} pages selected`
+      : `Page ${(selection[0] ?? viewerState?.currentPage ?? 1)}`;
 
   return (
     <div
@@ -161,11 +306,60 @@ export function App() {
         onToggleThumbs={() => setShowThumbs((v) => !v)}
         onToggleInfo={() => setShowInfo((v) => !v)}
       />
+      <PageToolbar
+        enabled={editable}
+        readOnlyReason={readOnlyReason}
+        hasSelection={selection.length > 0 || viewerState !== null}
+        selectionLabel={selectionLabel}
+        canUndo={editState?.canUndo ?? false}
+        canRedo={editState?.canRedo ?? false}
+        undoLabel={editState?.undoLabel ?? null}
+        redoLabel={editState?.redoLabel ?? null}
+        dirty={editState?.dirty ?? false}
+        busy={busy}
+        keepBackup={keepBackup}
+        onKeepBackup={(on) => {
+          setKeepBackup(on);
+          try {
+            window.localStorage.setItem('pw.keepBackup', on ? '1' : '0');
+          } catch {
+            /* a preference that cannot be stored is simply not remembered */
+          }
+        }}
+        onUndo={() => activeId && void controller.undo(activeId)}
+        onRedo={() => activeId && void controller.redo(activeId)}
+        onSave={doSave}
+        onSaveAs={doSaveAs}
+        onRotate={(degrees) => {
+          const pages = targetPages();
+          if (pages.length > 0) runEdit({ kind: 'rotate', pages: pages.map((p) => p - 1), degrees });
+        }}
+        onDelete={doDelete}
+        onDuplicate={() => {
+          const pages = targetPages();
+          if (pages.length > 0) runEdit({ kind: 'duplicate', pages: pages.map((p) => p - 1) });
+        }}
+        onInsertBlank={() => runEdit({ kind: 'insert-blank', at: afterLast(targetPages()), count: 1 }, (r) => Math.min(afterLast(targetPages()) + 1, r.pageCount))}
+        onInsertFromFile={() => {
+          if (!activeId) return;
+          const at = afterLast(targetPages());
+          void controller.insertFromFile(activeId, at, () => Math.min(at + 1, pageCount));
+        }}
+        onExtract={() => setModal({ kind: 'extract' })}
+        onMove={doMove}
+        onMerge={() => setModal({ kind: 'merge' })}
+        onSplit={() => setModal({ kind: 'split' })}
+      />
+      {readOnlyReason && (
+        <div className="pw-notice pw-readonly" role="status" data-testid="read-only-banner">
+          <span>Read-only: {readOnlyReason}</span>
+        </div>
+      )}
       <TabBar
         documents={snapshot.documents}
         activeId={activeId}
         onSelect={(id) => store.activate(id)}
-        onClose={(id) => void store.close(id)}
+        onClose={requestClose}
       />
       {snapshot.notice && (
         <div className="pw-notice" role="alert">
@@ -199,6 +393,70 @@ export function App() {
         {showInfo && activeDoc && <InfoPanel document={activeDoc} />}
       </div>
       {dragging && <div className="pw-drop-overlay">Drop PDF files to open</div>}
+      {modal?.kind === 'extract' && activeId && (
+        <ExtractDialog
+          pageCount={pageCount}
+          initial={targetPages()}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages) => {
+            setModal(null);
+            void controller.extract(activeId, pages);
+          }}
+        />
+      )}
+      {modal?.kind === 'split' && activeId && (
+        <SplitDialog
+          pageCount={pageCount}
+          onCancel={() => setModal(null)}
+          onConfirm={(groups) => {
+            setModal(null);
+            void controller.split(activeId, groups);
+          }}
+        />
+      )}
+      {modal?.kind === 'merge' && (
+        <MergeDialog
+          openDocuments={snapshot.documents}
+          onPick={() => controller.pickForMerge()}
+          onCancel={() => setModal(null)}
+          onConfirm={(inputs) => {
+            setModal(null);
+            void controller.merge(inputs);
+          }}
+        />
+      )}
+      {activeDoc?.conflict && modal === null && (
+        <ConflictDialog
+          name={activeDoc.name}
+          onCancel={() => store.patch(activeDoc.id, { conflict: false })}
+          onSaveAs={() => {
+            store.patch(activeDoc.id, { conflict: false });
+            void controller.saveAs(activeDoc.id);
+          }}
+          onOverwrite={() => {
+            store.patch(activeDoc.id, { conflict: false });
+            void controller.save(activeDoc.id, true);
+          }}
+        />
+      )}
+      {modal?.kind === 'close' && (
+        <ConfirmCloseDialog
+          name={store.get(modal.id)?.name ?? 'This document'}
+          onCancel={() => setModal(null)}
+          onDiscard={() => {
+            const id = modal.id;
+            setModal(null);
+            void closeNow(id);
+          }}
+          onSave={() => {
+            const id = modal.id;
+            setModal(null);
+            void controller.save(id).then((saved) => {
+              if (saved) return closeNow(id);
+            });
+          }}
+        />
+      )}
       <input
         ref={fileInputRef}
         className="pw-file-input"

@@ -1,0 +1,87 @@
+# Building, running and packaging Paperwright on Windows
+
+Status: **written on Linux, not yet run on Windows.** Every command below is unverified until the owner
+runs it. Report failures verbatim; nothing here has been confirmed by a Windows run.
+
+Paperwright is fully offline. The build needs the npm registry once (`npm ci`) and a local C toolchain
+for the native helper; the finished app makes no network requests.
+
+## Prerequisites
+
+| Need | Notes |
+|---|---|
+| Windows 10 or 11, x64 | Windows is the first supported platform. |
+| Node.js 22 | Same major as the development machine. |
+| Git | To clone the repository. |
+| w64devkit (portable GCC) | Only for building the native helper. Unzip anywhere; no install, no PATH change. Default location the script expects: `C:\pw-experiment\tools\w64devkit` (override with `-ToolDir`). |
+
+## Build and run from source
+
+```powershell
+git clone https://github.com/sen732/paperwright.git
+cd paperwright
+npm ci
+npm run build           # bundles main, preload and renderer into dist\
+npm run build:helper    # compiles dist\native\pw-replace.exe (+ .sha256, build.json)
+npm start               # launches the app with Electron
+```
+
+Custom toolchain location:
+`powershell -NoProfile -ExecutionPolicy Bypass -File native\pw-replace\build.ps1 -ToolDir D:\tools\w64devkit`
+
+`build.ps1` builds the helper twice and requires identical hashes, runs the host tests, and fails if the
+executable imports any networking DLL. It writes nothing outside `dist\native` and a temp folder.
+
+## Package a runnable folder
+
+```powershell
+npm run build
+npm run build:helper
+npm run package:win     # writes a new folder (default release\Paperwright-win-x64)
+```
+
+The packager copies the Electron runtime from `node_modules\electron\dist`, renames `electron.exe` to
+`Paperwright.exe`, places the app in `resources\app`, the helper in `resources\native`, and the licence
+files in `LICENSES`. It refuses to run if the helper is missing or fails verification, and it refuses to
+write into an existing folder. This is a plain folder, not an installer; code signing and an installer are
+later work.
+
+## Where the app looks for the helper
+
+1. `PAPERWRIGHT_REPLACE_HELPER` (absolute path to a file named `pw-replace.exe`), a developer override.
+2. `resources\native\` next to the app (packaged build).
+3. `dist\native\` (running from source).
+
+A candidate is accepted only if it is a regular file of plausible size starting with `MZ`, and its
+SHA-256 equals the value in the `pw-replace.exe.sha256` file beside it. The checksum detects corruption
+and accidental mismatch. It does **not** defend against someone who can already write to the app folder.
+
+## Save behaviour when the helper is unavailable
+
+On Windows, replacing an existing file is done **only** by the helper (an atomic replace with backup
+support). If the helper is missing or fails verification, Paperwright:
+
+* refuses to overwrite and shows a message naming the problem and the fix;
+* still allows **Save As** to a new file name, which does not need the helper;
+* never falls back to a direct write, delete-then-rename or other non-atomic replacement.
+
+If the helper dies, times out (30 s) or returns an unreadable reply, the app inspects the disk and
+reports one of: saved (new bytes verified), not saved (file unchanged), or "left in place", naming every
+file involved. A temp file that might hold the only copy of your work is never deleted automatically.
+
+## Test commands
+
+```powershell
+npm run typecheck         # node + web projects (works offline)
+npm test                  # unit, engine and browser tests (browser tests need Playwright's Chromium)
+npm run test:electron     # real Electron tests; needs Electron, a build and the helper. Never yet run.
+```
+
+## Known limitations
+
+* `typecheck:react` and `typecheck:electron` need `@types/react`, `electron` types and similar packages.
+  They could not be run on the Linux development machine (no network), so TSX files and `main.ts` have
+  been checked only by the bundler. Run both after `npm ci` and report errors.
+* `package-lock.json` was edited by hand (moving `pdf-lib` to production dependencies). Regenerate it
+  with `npm install` on a machine with network access, then review the diff before committing.
+* Helper licence and redistribution: see `native\pw-replace\LICENSING.md` and `docs\THIRD-PARTY.md`.

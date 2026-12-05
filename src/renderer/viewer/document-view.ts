@@ -16,6 +16,8 @@ export interface DocumentViewOptions {
   scheduler: RenderScheduler;
   devicePixelRatio?: () => number;
   onChange?: (state: ViewerState) => void;
+  onSelectionChange?: (pages: number[]) => void;
+  onMove?: (pages: number[], before: number) => void;
 }
 
 export class DocumentView {
@@ -39,6 +41,8 @@ export class DocumentView {
       scheduler: options.scheduler,
       devicePixelRatio: options.devicePixelRatio,
       onSelect: (page) => this.viewer.goToPage(page),
+      onSelectionChange: options.onSelectionChange,
+      onMove: options.onMove,
     });
   }
 

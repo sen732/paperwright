@@ -18,6 +18,14 @@ export type PaperwrightErrorCode =
   | 'timeout'
   | 'worker-crashed'
   | 'invalid-request'
+  | 'edit-refused-encrypted'
+  | 'edit-refused-signed'
+  | 'edit-refused-unsupported'
+  | 'edit-invalid-selection'
+  | 'edit-failed'
+  | 'save-failed'
+  | 'save-refused'
+  | 'save-conflict'
   | 'unknown';
 
 export class PaperwrightError extends Error {
@@ -49,6 +57,19 @@ export const USER_MESSAGES: Record<PaperwrightErrorCode, string> = {
   timeout: 'The operation took too long and was stopped.',
   'worker-crashed': 'A background process stopped unexpectedly.',
   'invalid-request': 'The request was not valid.',
+  'edit-refused-encrypted':
+    'This PDF is encrypted. Paperwright cannot edit encrypted documents yet, so it will not change this file.',
+  'edit-refused-signed':
+    'This PDF contains digital signatures. Editing it would invalidate them, so Paperwright will not change this file.',
+  'edit-refused-unsupported':
+    'This PDF uses a structure Paperwright cannot edit safely, so it will not change this file.',
+  'edit-invalid-selection': 'The selected pages cannot be used for this operation.',
+  'edit-failed': 'The edit could not be completed. The document was left unchanged.',
+  'save-failed': 'The file could not be saved. Your original file was not changed.',
+  'save-refused':
+    'Paperwright refused to save because it could not do so safely. Your original file was not changed.',
+  'save-conflict':
+    'The file was changed by another program after it was opened. Paperwright did not overwrite it.',
   unknown: 'An unexpected error occurred.',
 };
 

@@ -16,9 +16,12 @@
     "test:engine": "node --import tsx scripts/run-tests.ts tests/engine",
     "test:browser": "node --import tsx scripts/run-tests.ts tests/browser",
     "test:electron": "node --import tsx --test --test-concurrency=1 \"tests/electron/**/*.electron.ts\"",
+    "build:helper": "powershell -NoProfile -ExecutionPolicy Bypass -File native/pw-replace/build.ps1",
+    "package:win": "node --import tsx scripts/package-win.ts",
     "start": "electron ."
   },
   "dependencies": {
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.2.108",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
@@ -30,7 +33,6 @@
     "@types/react-dom": "^19.2.0",
     "electron": "^45.0.0",
     "esbuild": "^0.28.2",
-    "pdf-lib": "^1.17.1",
     "playwright": "^1.63.0",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3"

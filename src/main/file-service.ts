@@ -10,14 +10,14 @@ import type { PdfFileResult } from '../shared/ipc';
 import { MAX_PDF_BYTES, assertPdfBytes } from '../shared/pdf-bytes';
 
 export interface FileSystemPort {
-  stat(filePath: string): Promise<{ size: number; isFile: boolean }>;
+  stat(filePath: string): Promise<{ size: number; isFile: boolean; mtimeMs?: number }>;
   readFile(filePath: string): Promise<Uint8Array>;
 }
 
 export const nodeFileSystem: FileSystemPort = {
   async stat(filePath) {
     const s = await fs.stat(filePath);
-    return { size: s.size, isFile: s.isFile() };
+    return { size: s.size, isFile: s.isFile(), mtimeMs: s.mtimeMs };
   },
   async readFile(filePath) {
     const buffer = await fs.readFile(filePath);
@@ -33,6 +33,7 @@ export const nodeFileSystem: FileSystemPort = {
 export async function readPdfFile(
   filePath: string,
   port: FileSystemPort = nodeFileSystem,
+  fileId = '',
 ): Promise<PdfFileResult> {
   const name = path.basename(filePath);
   try {
@@ -46,7 +47,7 @@ export async function readPdfFile(
       throw makeError('read-failed', cause);
     }
     assertPdfBytes(data);
-    return { ok: true, name, size: data.length, data };
+    return { ok: true, fileId, name, size: data.length, data };
   } catch (error) {
     const e: PaperwrightError =
       error instanceof PaperwrightError ? error : (() => {

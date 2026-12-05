@@ -3,6 +3,7 @@
  * documents, reporting per-file failures without aborting the rest.
  */
 
+import { EditSession } from '../../engine/edit';
 import type { PdfEngine } from '../../engine/pdf/engine';
 import { PaperwrightError, classifyPdfError, USER_MESSAGES } from '../../shared/errors';
 import { assertPdfBytes } from '../../shared/pdf-bytes';
@@ -11,6 +12,8 @@ import type { DocumentStore } from './document-store';
 export interface OpenFileInput {
   name: string;
   data: Uint8Array;
+  /** Main-process handle, when the file came from disk through the desktop app. */
+  fileId?: string;
 }
 
 export interface OpenFailure {
@@ -33,7 +36,13 @@ export async function openFileBytes(
     const session = await engine.open(file.data);
     try {
       const info = await session.getInfo();
-      store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info });
+      let edit: EditSession | null = null;
+      try {
+        edit = await EditSession.open(file.data);
+      } catch {
+        edit = null; // viewing still works; editing is simply unavailable
+      }
+      store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info, fileId: file.fileId ?? null, edit });
     } catch (error) {
       await session.destroy();
       throw error;
