@@ -8,6 +8,7 @@ import { startHarness, waitForPageRendered, type Harness } from './harness';
 import { button, expectDirty, onDisk, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
 import { installProbe, resetProbe, stopProbe } from './stability-probe';
 import { assertValidPdf } from '../support/edit-assertions';
+import { applyOperation } from '../../src/engine/edit/operations';
 import { buildPdf, helvetica, type3 } from '../support/text-edit-fixtures';
 
 let h: Harness;
@@ -167,6 +168,31 @@ describe('edit text', () => {
       assert.equal(await page.getByLabel('Edit text').count(), 0);
       await button(page, 'Edit text').click();
       await until(page, async () => (await boxes(page).count()) === 0, 'boxes to go');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a watermark made by the Watermark tool cannot be edited inline: it is locked, explained, and the file is unchanged', async () => {
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      const base = await buildPdf([{ content: CONTENT, fonts: [helvetica()] }]);
+      const spec = { text: 'CONFIDENTIAL', font: 'Helvetica', bold: false, italic: false, size: 90, color: { r: 1, g: 0, b: 0 }, opacity: 0.3, rotation: 45, anchor: 'center', marginX: 36, marginY: 36, layer: 'over', pageNumberStart: 1, batesDigits: 6, batesStart: 1, batesPrefix: '', batesSuffix: '', date: '2026-12-06' };
+      const marked = (await applyOperation(base, { kind: 'stamp', pages: [0], specs: [spec] as never })).bytes;
+      const file = writeDoc('watermarked.pdf', marked);
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await enterMode(page);
+      const locked = page.locator('.pw-editbox.is-locked');
+      await until(page, async () => (await locked.count()) === 1, 'the watermark to be locked');
+      await locked.click();
+      await until(page, async () => (await page.locator('.pw-notice').allTextContents()).join(' ').includes('Watermark / Header & footer / Page numbers tools'), 'the explanation');
+      assert.equal(await page.getByLabel('Edit text').count(), 0, 'no editor opened');
+      await expectDirty(page, false);
+      // Body text still edits.
+      await boxes(page).filter({ hasNot: page.locator('.is-locked') }).first().click();
+      assert.equal(await page.getByLabel('Edit text').inputValue(), 'Hello World');
+      assert.deepEqual(app.problems, []);
     } finally {
       await app.close();
     }

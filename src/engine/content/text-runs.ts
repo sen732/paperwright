@@ -5,7 +5,7 @@
  */
 
 import { PDFArray, PDFDict, PDFName, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFObject } from 'pdf-lib';
-import { N, dictOf, items, refKey, resolve } from '../edit/pdf-objects';
+import { N, dictOf, items, numberOf, refKey, resolve } from '../edit/pdf-objects';
 import { loadFont, type TextFont } from './fonts';
 import { ContentSyntaxError, parseContent, type Op, type Token } from './tokenizer';
 
@@ -90,6 +90,21 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
   const resources = dictOf(ctx, page.get(N('Resources')));
   const fontDict = dictOf(ctx, resources?.get(N('Font')));
   const xobjects = dictOf(ctx, resources?.get(N('XObject')));
+  const gstates = dictOf(ctx, resources?.get(N('ExtGState')));
+  /** True when the graphics state in force makes the text translucent, masked or blended. */
+  const stateIsSpecial = (name: string): boolean => {
+    const g = dictOf(ctx, gstates?.get(N(name)));
+    if (!g) return false;
+    for (const key of ['ca', 'CA']) {
+      const v = numberOf(ctx, g.get(N(key)));
+      if (v !== undefined && v < 1) return true;
+    }
+    const mask = resolve(ctx, g.get(N('SMask')));
+    if (mask !== undefined && !(mask instanceof PDFName && mask.decodeText() === 'None')) return true;
+    const bm = resolve(ctx, g.get(N('BM')));
+    if (bm instanceof PDFName && bm.decodeText() !== 'Normal' && bm.decodeText() !== 'Compatible') return true;
+    return false;
+  };
   const fontFor = (name: string): TextFont | null => {
     const entry = fontDict?.get(N(name));
     if (entry === undefined) return null;
@@ -103,7 +118,8 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
   };
 
   let ctm: Matrix = IDENTITY;
-  const stack: Matrix[] = [];
+  const stack: Array<{ ctm: Matrix; special: boolean }> = [];
+  let special = false;
   let text: TextState = { tm: IDENTITY, tlm: IDENTITY };
   let fontName = '';
   let fontSize = 0;
@@ -121,10 +137,15 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
       const a = op.args;
       switch (op.op) {
         case 'q':
-          stack.push(ctm);
+          stack.push({ ctm, special });
           break;
-        case 'Q':
-          ctm = stack.pop() ?? ctm;
+        case 'Q': {
+          const top = stack.pop();
+          if (top) ({ ctm, special } = top);
+          break;
+        }
+        case 'gs':
+          if (a[0]?.t === 'name' && stateIsSpecial(a[0].v)) special = true;
           break;
         case 'cm':
           if (a.length === 6) ctm = multiply(a.map(num) as Matrix, ctm);
@@ -246,6 +267,9 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
           else if (mode !== 0 && mode !== 1 && mode !== 2) reason = mode === 3 ? 'it is invisible text (such as a scanned page’s text layer)' : 'it is used as a clipping path';
           else if (marked.some(Boolean)) reason = 'it is tagged with replacement text, which would no longer match';
           else if (!(fontSize > 0)) reason = 'its font size is not positive';
+          else if (/^PW[FG]\d/.test(fontName)) reason = 'it was added as a watermark or stamp and can’t be edited with inline text editing yet. Use the Watermark / Header & footer / Page numbers tools instead';
+          else if (!(Math.abs(start[1]) < 1e-6 && Math.abs(start[2]) < 1e-6 && start[0] > 0 && start[3] > 0)) reason = 'it is rotated, skewed or mirrored (as a watermark often is) and can’t be edited with inline text editing yet. If it was added as a watermark or stamp, use the Watermark / Header & footer / Page numbers tools instead';
+          else if (special) reason = 'it is translucent, masked or blended (as a watermark usually is) and can’t be edited with inline text editing yet. If it was added as a watermark or stamp, use the Watermark / Header & footer / Page numbers tools instead';
           if (font && font.ref) {
             const set = result.usedCodes.get(font.ref) ?? new Set<number>();
             for (const c of codes) set.add(c);
