@@ -6,7 +6,7 @@
 
 import type { TextBlockInfo, TextLineInfo, TextRunListing } from '../../engine/edit';
 
-export type TextTarget = { kind: 'block'; block: TextBlockInfo } | { kind: 'line'; line: TextLineInfo; reason: string };
+export type TextTarget = { kind: 'block'; block: TextBlockInfo } | { kind: 'line'; line: TextLineInfo; reason: string; block: TextBlockInfo };
 
 export interface TextEditLayerOptions {
   /** The element that holds the viewers (one per open document). */
@@ -162,7 +162,7 @@ export class TextEditLayer {
       // A lone bullet, dash or other symbol is not worth a box of its own: it would only get in the way of the text beside it.
       if (!/[\p{L}\p{N}]/u.test(block.text)) continue;
       if (block.reflowable) add(block.rect, block.lines.flatMap((l) => l.runs), 'Click to edit this paragraph', { kind: 'block', block });
-      else for (const line of block.lines) add(line.rect, line.runs, `Click to edit this line (${block.reason ?? 'the paragraph cannot be re-wrapped'})`, { kind: 'line', line, reason: block.reason ?? 'the paragraph cannot be re-wrapped' });
+      else for (const line of block.lines) add(line.rect, line.runs, `Click to edit this line (${block.reason ?? 'the paragraph cannot be re-wrapped'})`, { kind: 'line', line, reason: block.reason ?? 'the paragraph cannot be re-wrapped', block });
     }
     pageElement.append(layer);
     return { element: layer, key };
@@ -173,13 +173,18 @@ export class TextEditLayer {
     this.closeEditor();
     if (target.kind === 'line') this.options.note(`Editing this line only: ${target.reason}.`);
     const doc = layer.ownerDocument;
-    const scale = pageElement.clientWidth / listing.pageWidth;
+    const pageRect = pageElement.getBoundingClientRect();
+    // Points on the page -> CSS pixels. Taken from the page as it is drawn on screen, not from a rounded integer width.
+    const scale = pageRect.width / listing.pageWidth;
     const block = target.kind === 'block' ? target.block : null;
     const line = target.kind === 'line' ? target.line : null;
+    const style = target.kind === 'block' ? target.block : target.block;
     const text = block ? block.text : (line as TextLineInfo).text;
     const fontSize = (block ? block.fontSize : (line as TextLineInfo).fontSize) * scale;
-    const family = block?.fontFamily ?? 'Arial, Helvetica, sans-serif';
+    const family = style.fontFamily;
     const metrics = /Courier/.test(family) ? { asc: 0.833, desc: 0.3 } : /Times/.test(family) ? { asc: 0.891, desc: 0.216 } : { asc: 0.905, desc: 0.212 };
+    const align = block ? block.align : 'left';
+    const lined = align === 'center' || align === 'right';
     const area = doc.createElement('textarea');
     area.className = 'pw-edittext';
     area.value = text;
@@ -187,9 +192,8 @@ export class TextEditLayer {
     area.spellcheck = false;
     area.rows = 1;
     area.wrap = block ? 'soft' : 'off';
-    const first = block ? block.lines[0] : (line as TextLineInfo);
     const leading = block ? block.leading * scale : fontSize * 1.2;
-    const left = (block ? block.bodyLeft : (line as TextLineInfo).rect.x) * scale;
+    const left = (block ? (lined ? block.rect.x : block.bodyLeft) : (line as TextLineInfo).rect.x) * scale;
     const baseline = (block ? block.baseline : (line as TextLineInfo).rect.y + (line as TextLineInfo).rect.height * 0.78) * scale;
     const halfLeading = (leading - (metrics.asc + metrics.desc) * fontSize) / 2;
     const rectRight = ((block ? block.rect.x + block.rect.width : (line as TextLineInfo).rect.x + (line as TextLineInfo).rect.width) + 0.5) * scale;
@@ -200,15 +204,43 @@ export class TextEditLayer {
     s.fontFamily = family;
     s.fontSize = `${fontSize}px`;
     s.lineHeight = `${leading}px`;
-    s.fontWeight = block?.bold ? '700' : '400';
-    s.fontStyle = block?.italic ? 'italic' : 'normal';
-    s.color = block?.color ?? '#000';
-    if (block && block.firstLeft !== block.bodyLeft) s.textIndent = `${(block.firstLeft - block.bodyLeft) * scale}px`;
-    void first;
+    s.fontWeight = style.bold ? '700' : '400';
+    s.fontStyle = style.italic ? 'italic' : 'normal';
+    s.color = style.color ?? '#000';
+    s.textAlign = align === 'justify' ? 'justify' : align;
+    if (block && !lined && block.firstLeft !== block.bodyLeft) s.textIndent = `${(block.firstLeft - block.bodyLeft) * scale}px`;
     const measure = doc.createElement('canvas').getContext('2d');
+    const setFont = (): void => {
+      if (!measure) return;
+      measure.font = `${style.italic ? 'italic ' : ''}${style.bold ? '700 ' : ''}${fontSize}px ${family}`;
+      (measure as unknown as { fontKerning: string }).fontKerning = 'none';
+      (measure as unknown as { letterSpacing: string }).letterSpacing = '0px';
+    };
+    setFont();
+    // The PDF's own font is not available here, so the text is drawn in the nearest installed font. Its letters are a little
+    // wider or narrower than the PDF's; the difference is measured on the paragraph's own lines (each is a known width on the
+    // page) and spread over the letters, so the lines break where they break on the page and the text does not run on or wrap early.
+    const lineList = block ? block.lines : [line as TextLineInfo];
+    const measuredLines = lineList.map((l) => ({ chars: l.text.trim().length, pdf: l.rect.width * scale, css: measure ? measure.measureText(l.text.trim()).width : 0 }));
+    // Pieces that are known on their own: each word the page places separately, without the gaps between them.
+    const byId = new Map(listing.runs.map((r) => [r.id, r] as const));
+    const pieces = lineList.flatMap((l) => (l.runs.length >= 3 ? l.runs : [])).flatMap((id) => {
+      const r = byId.get(id);
+      const t = r?.text.trim() ?? '';
+      return r && t.length >= 3 && r.text === t && measure ? [{ chars: t.length, pdf: r.rect.width * scale, css: measure.measureText(t).width }] : [];
+    });
+    // The lines of a justified paragraph are stretched on the page, so there only its words and its last line show the natural width.
+    const lines = align === 'justify' ? measuredLines.slice(-1) : measuredLines;
+    const usable = pieces.reduce((n, m) => n + m.chars, 0) >= 20 ? pieces : lines.filter((m) => m.chars >= 8);
+    const totalChars = usable.reduce((n, m) => n + m.chars, 0);
+    const limit = 0.25 * fontSize;
+    let spacing = totalChars > 0 ? usable.reduce((n, m) => n + (m.pdf - m.css), 0) / totalChars : 0;
+    spacing = Math.max(-limit, Math.min(limit, spacing));
+    s.letterSpacing = `${spacing}px`;
     const fit = (): void => {
       if (!block && measure) {
-        measure.font = `${block ? '' : ''}${fontSize}px ${family}`;
+        setFont();
+        (measure as unknown as { letterSpacing: string }).letterSpacing = `${spacing}px`;
         s.width = `${Math.max(rectRight - left, Math.ceil(measure.measureText(area.value).width) + 6)}px`;
       }
       s.height = 'auto';
@@ -218,9 +250,8 @@ export class TextEditLayer {
     // The caret goes where the click was: find the line, then the character, from the page's own text.
     let caret = text.length;
     if (block && measure) {
-      const rect = pageElement.getBoundingClientRect();
-      const y = (click.clientY - rect.top) / scale;
-      const x = (click.clientX - rect.left) / scale;
+      const y = (click.clientY - pageRect.top) / scale;
+      const x = (click.clientX - pageRect.left) / scale;
       let index = block.lines.findIndex((l) => y >= l.rect.y && y <= l.rect.y + l.rect.height);
       if (index < 0) index = y < block.lines[0]!.rect.y ? 0 : block.lines.length - 1;
       let from = 0;
@@ -230,13 +261,12 @@ export class TextEditLayer {
         return at;
       });
       const l = block.lines[index] as TextLineInfo;
-      const lead = l.text.length - l.text.trimStart().length;
       const trimmed = l.text.trim();
-      measure.font = `${fontSize}px ${family}`;
+      setFont();
+      (measure as unknown as { letterSpacing: string }).letterSpacing = `${spacing}px`;
       let offset = 0;
       const want = (x - l.rect.x) * scale;
-      while (offset < trimmed.length && measure.measureText(trimmed.slice(0, offset + 1)).width - (measure.measureText(trimmed.slice(offset, offset + 1)).width / 2) < want) offset++;
-      void lead;
+      while (offset < trimmed.length && measure.measureText(trimmed.slice(0, offset + 1)).width - measure.measureText(trimmed.slice(offset, offset + 1)).width / 2 < want) offset++;
       caret = Math.min(text.length, (starts[index] as number) + offset);
     }
     let done = false;
@@ -266,9 +296,138 @@ export class TextEditLayer {
     layer.append(area);
     this.editor = area;
     fit();
+    // The paragraph must break into the lines it has on the page, at the same words. The text is laid out in a hidden copy of the
+    // editor at slightly different letter spacings, a measured step at a time within the same limit, and the spacing whose
+    // line breaks agree with the page's is kept (the one nearest the measured fit when several agree).
+    if (block && measure && block.lines.length > 1 && text.length < 6000) {
+      const mirror = doc.createElement('div');
+      const ms = mirror.style;
+      ms.cssText = area.style.cssText;
+      Object.assign(ms, { position: 'absolute', visibility: 'hidden', pointerEvents: 'none', height: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', padding: '0', border: '0', margin: '0', boxSizing: 'content-box', boxShadow: 'none', fontKerning: 'none', left: area.style.left, top: area.style.top });
+      const node = doc.createTextNode(area.value);
+      mirror.append(node);
+      layer.append(mirror);
+      const starts = block.lines.map((l) => l.text.trim().replace(/\s+/g, ' ').slice(0, 12));
+      const words: Array<{ at: number; end: number }> = [];
+      for (const m of area.value.matchAll(/\S+/g)) words.push({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length });
+      const range = doc.createRange();
+      const mismatches = (px: number): number => {
+        ms.letterSpacing = `${px}px`;
+        const tops: number[] = [];
+        const heads: string[] = [];
+        for (const w of words) {
+          range.setStart(node, w.at);
+          range.setEnd(node, w.end);
+          const top = Math.round(range.getBoundingClientRect().top);
+          if (tops.length === 0 || Math.abs(tops[tops.length - 1] as number - top) > 2) {
+            tops.push(top);
+            heads.push(area.value.slice(w.at, w.at + 12).replace(/\s+/g, ' '));
+          }
+        }
+        let bad = Math.abs(heads.length - starts.length) * 2;
+        starts.forEach((st, i) => {
+          if (heads[i] === undefined || !(heads[i] as string).startsWith(st.slice(0, Math.min(8, (heads[i] as string).length)))) bad++;
+        });
+        return bad;
+      };
+      const step = 0.004 * fontSize;
+      let best = spacing;
+      let bestBad = mismatches(spacing);
+      for (let k = 1; bestBad > 0 && k <= 125; k++) {
+        for (const candidate of [spacing - k * step, spacing + k * step]) {
+          if (Math.abs(candidate) > limit) continue;
+          const bad = mismatches(candidate);
+          if (bad < bestBad) {
+            best = candidate;
+            bestBad = bad;
+          }
+        }
+      }
+      mirror.remove();
+      spacing = best;
+      s.letterSpacing = `${spacing}px`;
+      fit();
+    }
+    const diagnose = (): void => {
+      const report = this.geometry(pageElement, layer, listing, target, area, { scale, fontSize, spacing, measuredLines, caret });
+      (doc.defaultView as unknown as { __pwTextGeometry?: unknown }).__pwTextGeometry = report;
+      const json = JSON.stringify(report, null, 2);
+      void doc.defaultView?.navigator.clipboard?.writeText(json).then(
+        () => this.options.note('Text editor geometry was copied to the clipboard.'),
+        () => this.options.note('Text editor geometry was recorded but could not be copied to the clipboard.'),
+      );
+    };
+    area.addEventListener('keydown', (event) => {
+      if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'd') {
+        event.preventDefault();
+        diagnose();
+      }
+    });
     area.focus({ preventScroll: true });
     area.setSelectionRange(caret, caret);
     void box;
+  }
+
+  /** Everything needed to compare what the page says with what is drawn: PDF-space geometry, CSS pixels, scaling and computed styles. */
+  private geometry(
+    pageElement: HTMLElement,
+    layer: HTMLElement,
+    listing: TextRunListing,
+    target: TextTarget,
+    area: HTMLTextAreaElement,
+    fitted: { scale: number; fontSize: number; spacing: number; measuredLines: unknown; caret: number },
+  ): unknown {
+    const win = layer.ownerDocument.defaultView as Window;
+    const rel = (r: DOMRect): { x: number; y: number; width: number; height: number } => {
+      const p = pageElement.getBoundingClientRect();
+      return { x: +(r.left - p.left).toFixed(2), y: +(r.top - p.top).toFixed(2), width: +r.width.toFixed(2), height: +r.height.toFixed(2) };
+    };
+    const cs = win.getComputedStyle(area);
+    const block = target.block;
+    const lines = target.kind === 'block' ? block.lines : [target.line];
+    const box = { x: block.rect.x * fitted.scale, y: block.rect.y * fitted.scale, width: block.rect.width * fitted.scale, height: block.rect.height * fitted.scale };
+    const spans = Array.from(pageElement.querySelectorAll<HTMLElement>('.textLayer span'))
+      .map((el) => ({ text: (el.textContent ?? '').slice(0, 24), ...rel(el.getBoundingClientRect()) }))
+      .filter((r) => r.x < box.x + box.width && r.x + r.width > box.x && r.y < box.y + box.height && r.y + r.height > box.y);
+    const pageRect = pageElement.getBoundingClientRect();
+    return {
+      note: 'Text is cut to 24 characters per line. Nothing else from the document is included.',
+      environment: {
+        devicePixelRatio: win.devicePixelRatio,
+        innerSize: [win.innerWidth, win.innerHeight],
+        outerSize: [win.outerWidth, win.outerHeight],
+        screen: [win.screen.width, win.screen.height],
+        visualViewportScale: win.visualViewport?.scale ?? null,
+        userAgent: win.navigator.userAgent,
+      },
+      page: { widthPt: listing.pageWidth, heightPt: listing.pageHeight, cssWidth: pageRect.width, cssHeight: pageRect.height, clientWidth: pageElement.clientWidth, cssPixelsPerPoint: fitted.scale, deviceCssTransform: win.getComputedStyle(pageElement).transform },
+      block: {
+        kind: target.kind,
+        align: block.align,
+        reflowable: block.reflowable,
+        reason: block.reason,
+        fontFamilyUsed: block.fontFamily,
+        fontSizePt: block.fontSize,
+        leadingPt: block.leading,
+        baselinePt: block.baseline,
+        firstLeftPt: block.firstLeft,
+        bodyLeftPt: block.bodyLeft,
+        rectPt: block.rect,
+        rectCss: box,
+        lines: lines.map((l) => ({ text: l.text.slice(0, 24), runs: l.runs.length, rectPt: l.rect })),
+        runs: listing.runs.filter((r) => lines.some((l) => l.runs.includes(r.id))).map((r) => ({ text: r.text.slice(0, 24), rectPt: r.rect })),
+      },
+      editor: {
+        rectCss: rel(area.getBoundingClientRect()),
+        valueLength: area.value.length,
+        renderedLines: Math.round(area.scrollHeight / (parseFloat(cs.lineHeight) || 1)),
+        scrollHeight: area.scrollHeight,
+        computed: { fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing, wordSpacing: cs.wordSpacing, textAlign: cs.textAlign, textIndent: cs.textIndent, transform: cs.transform, zoom: (cs as unknown as { zoom?: string }).zoom ?? null, width: cs.width, height: cs.height },
+        caret: fitted.caret,
+      },
+      fit: { letterSpacingPx: fitted.spacing, fontSizePx: fitted.fontSize, perLine: fitted.measuredLines },
+      pdfjsTextLayerSpansCss: spans.slice(0, 60),
+    };
   }
 
   private closeEditor(): void {

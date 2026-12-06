@@ -483,3 +483,189 @@ describe('edit text', () => {
     });
   }
 });
+
+/**
+ * Windows report at 4f4bb05: the editor showed the start of a sentence with exaggerated spacing, covered only part of the
+ * visible sentence and overlapped the next line. These tests compare where the editor really draws each word and line with
+ * where the PDF puts them (taken from the PDF, not from the editor's own outer box).
+ */
+describe('the editor draws the paragraph where the PDF does', () => {
+  const SENTENCE = 'The quick brown fox jumps over the lazy dog while the committee reviews every clause of the agreement, and nobody notices that the deadline for the final response was moved forward by two full weeks.';
+  const FLOW = `${SENTENCE} ${SENTENCE}`;
+  /** A PDF as a browser prints it: embedded subset fonts, every word placed separately, text aligned by position alone. */
+  async function printed(align: 'left' | 'center' | 'right' | 'justify', extra = ''): Promise<Uint8Array> {
+    const context = await h.browser.newContext();
+    const p = await context.newPage();
+    await p.setContent(`<html><body style="margin:72px;font:12pt serif"><p style="text-align:${align};${extra}">${FLOW}</p><p style="text-align:${align};${extra}">${SENTENCE}</p>
+      <div style="position:fixed;top:320px;left:70px;font:bold 90pt sans-serif;color:rgba(200,0,0,.15);transform:rotate(-35deg)">DRAFT</div></body></html>`);
+    const pdf = await p.pdf({ format: 'Letter' });
+    await context.close();
+    return new Uint8Array(pdf);
+  }
+
+  interface Report {
+    scale: number;
+    fontSize: number;
+    align: string;
+    pdfLines: Array<{ text: string; x: number; y: number; width: number; height: number }>;
+    editorLines: Array<{ text: string; left: number; right: number; top: number; bottom: number }>;
+    editorWords: Array<{ text: string; left: number }>;
+    spans: Array<{ text: string; x: number }>;
+    editorRect: { x: number; y: number; width: number; height: number };
+    boxRect: { x: number; y: number; width: number; height: number };
+  }
+  /** Where the editor draws every line and word (measured by laying the same text out in a mirror of the editor), and where the PDF puts them. */
+  async function measure(page: Page): Promise<Report> {
+    await page.getByLabel('Edit text').press('Control+Alt+d');
+    return page.evaluate(() => {
+      const g = (window as unknown as { __pwTextGeometry: any }).__pwTextGeometry;
+      const area = document.querySelector('.pw-edittext') as HTMLTextAreaElement;
+      const pageEl = area.closest('.pw-page') as HTMLElement;
+      const origin = pageEl.getBoundingClientRect();
+      const mirror = document.createElement('div');
+      const cs = getComputedStyle(area);
+      for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textAlign', 'textIndent', 'whiteSpace', 'overflowWrap', 'fontKerning', 'width'] as const) (mirror.style as any)[k] = cs[k];
+      Object.assign(mirror.style, { position: 'absolute', left: cs.left, top: cs.top, margin: '0', padding: '0', border: '0', visibility: 'hidden', boxSizing: 'content-box' });
+      mirror.append(document.createTextNode(area.value));
+      area.parentElement!.append(mirror);
+      const text = mirror.firstChild as Text;
+      const words: Array<{ text: string; left: number; right: number; top: number; bottom: number }> = [];
+      const re = /\S+/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(area.value))) {
+        const r = document.createRange();
+        r.setStart(text, m.index);
+        r.setEnd(text, m.index + m[0].length);
+        const b = r.getBoundingClientRect();
+        words.push({ text: m[0], left: b.left - origin.left, right: b.right - origin.left, top: b.top - origin.top, bottom: b.bottom - origin.top });
+      }
+      mirror.remove();
+      const lines: Array<{ text: string; left: number; right: number; top: number; bottom: number }> = [];
+      for (const w of words) {
+        const last = lines[lines.length - 1];
+        if (last && Math.abs(last.top - w.top) < 2) {
+          last.text += ` ${w.text}`;
+          last.right = w.right;
+        } else lines.push({ ...w });
+      }
+      const ar = area.getBoundingClientRect();
+      return {
+        scale: g.page.cssPixelsPerPoint,
+        fontSize: g.fit.fontSizePx,
+        align: g.block.align,
+        pdfLines: g.block.lines.map((l: any) => ({ text: l.text, x: l.rectPt.x, y: l.rectPt.y, width: l.rectPt.width, height: l.rectPt.height })),
+        editorLines: lines,
+        editorWords: words.map((w) => ({ text: w.text, left: w.left })),
+        spans: g.block.runs.map((s: any) => ({ text: s.text, x: s.rectPt.x * g.page.cssPixelsPerPoint })),
+        editorRect: { x: ar.left - origin.left, y: ar.top - origin.top, width: ar.width, height: ar.height },
+        boxRect: { x: g.block.rectCss.x, y: g.block.rectCss.y, width: g.block.rectCss.width, height: g.block.rectCss.height },
+      };
+    });
+  }
+
+  // "wide" and "tight" stand for any PDF whose font is not the one the editor can show: its letters are spaced differently.
+  const variants = [['plain', ''], ['wide', 'letter-spacing:0.06em;word-spacing:4pt'], ['tight', 'letter-spacing:-0.025em;font-size:13pt']] as const;
+  for (const align of ['center', 'right', 'justify'] as const) {
+    it(`a ${align} printed paragraph: click, type, commit keeps it ${align}, undo/redo, save, reopen`, async () => {
+      let file = '';
+      const { app, page, bridge } = await openEditorApp({ deviceScaleFactor: 1.75 });
+      try {
+        file = writeDoc(`printed-e2e-${align}.pdf`, await printed(align));
+        await openOnDisk(page, bridge, [file], 1);
+        await waitForPageRendered(page, 1);
+        await enterMode(page);
+        const first = boxes(page).first();
+        await first.scrollIntoViewIfNeeded();
+        const b = (await first.boundingBox())!;
+        await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+        const area = page.getByLabel('Edit text');
+        await area.waitFor();
+        await area.press('Control+Home');
+        await page.keyboard.type('Typed first. ');
+        await page.keyboard.press('Enter');
+        await expectDirty(page, true);
+        await until(page, async () => (await page.locator('.pw-page[data-page="1"] .textLayer').first().textContent())?.includes('Typed first.') === true, 'the typed text on the page');
+        // Still one paragraph of the same alignment: reopening it shows the whole new text in an editor of that alignment.
+        await boxes(page).first().click();
+        const again = await measure(page);
+        assert.equal(again.align, align, 'the edited paragraph is still recognised with its alignment');
+        assert.match(await page.getByLabel('Edit text').inputValue(), /^Typed first\. The quick brown fox/);
+        await page.keyboard.press('Escape');
+        await button(page, 'Undo').click();
+        await until(page, async () => !((await page.locator('.pw-page[data-page="1"] .textLayer').first().textContent()) ?? '').includes('Typed first.'), 'undo to remove the typed text');
+        await button(page, 'Redo').click();
+        await until(page, async () => ((await page.locator('.pw-page[data-page="1"] .textLayer').first().textContent()) ?? '').includes('Typed first.'), 'redo to bring the typed text back');
+        await button(page, 'Save').click();
+        await expectDirty(page, false);
+        const saved = await onDisk(file);
+        await assertValidPdf(saved, 1, `${align} paragraph edited`);
+        assert.match((await textOf(saved)).replace(/\s+/g, ' '), /Typed first\. The quick brown fox/);
+        assert.match(await textOf(saved), /DRAFT/, 'the watermark is still there');
+        assert.deepEqual(app.problems, []);
+      } finally {
+        await app.close();
+      }
+    });
+  }
+
+  for (const [look, extra] of variants) for (const align of ['left', 'center', 'right', 'justify'] as const) {
+    if (look !== 'plain' && align === 'right') continue;
+    for (const [dpr, zoomIns] of [[1, 0], [1.75, 2]] as const) {
+      if (look !== 'plain' && dpr === 1) continue;
+      it(`${look} ${align}-aligned printed paragraph, display scale ${dpr}${zoomIns ? ', zoomed in' : ''}: editor lines, words and size match the PDF`, async () => {
+        const { app, page, bridge } = await openEditorApp({ deviceScaleFactor: dpr });
+        try {
+          const file = writeDoc(`printed-${look}-${align}-${dpr}.pdf`, await printed(align, extra));
+          await openOnDisk(page, bridge, [file], 1);
+          await waitForPageRendered(page, 1);
+          for (let i = 0; i < zoomIns; i++) await page.getByTitle('Zoom in (Ctrl++)').click();
+          await waitForPageRendered(page, 1);
+          await enterMode(page);
+          assert.equal(await boxes(page).count(), 2, 'two paragraphs, each one editable box (not one per line or word)');
+          const first = boxes(page).first();
+          await first.scrollIntoViewIfNeeded();
+          const b = (await first.boundingBox())!;
+          await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+          await page.getByLabel('Edit text').waitFor();
+          const r = await measure(page);
+          const em = r.fontSize;
+          assert.equal(r.align, align, 'the paragraph is recognised as aligned this way');
+          assert.ok(r.pdfLines.length >= 5 && r.pdfLines.length <= 6, `the PDF paragraph has the lines it has on the page (${r.pdfLines.length})`);
+          // Same number of lines, breaking at the same words.
+          assert.equal(r.editorLines.length, r.pdfLines.length, `the editor breaks the paragraph into the page's lines (editor: ${r.editorLines.map((l) => l.text.slice(0, 20)).join(' | ')})`);
+          r.pdfLines.forEach((p, i) => {
+            const e = r.editorLines[i]!;
+            assert.equal(e.text.replace(/\s+/g, ' ').slice(0, 20), p.text.replace(/\s+/g, ' ').slice(0, 20), `line ${i} starts with the same words`);
+            // Both ends of every line are where the PDF has them (within half a letter-height), whatever the alignment.
+            assert.ok(Math.abs(e.left - p.x * r.scale) <= 0.5 * em, `line ${i} starts at ${e.left.toFixed(1)}px, the PDF has ${(p.x * r.scale).toFixed(1)}px`);
+            assert.ok(Math.abs(e.right - (p.x + p.width) * r.scale) <= 0.6 * em || (align === 'justify' && i === r.pdfLines.length - 1 && Math.abs(e.right - (p.x + p.width) * r.scale) <= 1.5 * em), `line ${i} ends at ${e.right.toFixed(1)}px, the PDF has ${((p.x + p.width) * r.scale).toFixed(1)}px`);
+            // The line sits on the PDF's line, not on the next one.
+            const centre = (e.top + e.bottom) / 2;
+            assert.ok(Math.abs(centre - (p.y + p.height / 2) * r.scale) <= 0.5 * em, `line ${i} is ${centre.toFixed(1)}px down, the PDF has ${((p.y + p.height / 2) * r.scale).toFixed(1)}px`);
+          });
+          // Word by word: each text operation the PDF places on its own (taken from the page's content, not the editor) is within one letter-height of where the editor draws it.
+          const single = r.spans.map((s) => ({ text: s.text.trim(), x: s.x }))
+            .filter((s) => s.text.length >= 3 && !/\s/.test(s.text));
+          if (align === 'justify' && look === 'plain') assert.ok(single.length >= 10, `the page has individually placed words to compare (${single.length})`);
+          let next = 0;
+          for (const s of single) {
+            const hit = r.editorWords.findIndex((w, i) => i >= next && w.text.startsWith(s.text.slice(0, 24)));
+            if (hit < 0) continue;
+            next = hit + 1;
+            assert.ok(Math.abs(r.editorWords[hit]!.left - s.x) <= 1.0 * em, `“${s.text}” is at ${r.editorWords[hit]!.left.toFixed(1)}px in the editor and ${s.x.toFixed(1)}px on the page`);
+          }
+          // The editor covers exactly the paragraph's area: it is not narrower, wider or taller than what it replaces.
+          assert.ok(Math.abs(r.editorRect.width - r.boxRect.width) <= 0.6 * em + 2, `editor width ${r.editorRect.width.toFixed(1)}px, paragraph ${r.boxRect.width.toFixed(1)}px`);
+          assert.ok(r.editorRect.height <= r.boxRect.height + 0.6 * em, `editor height ${r.editorRect.height.toFixed(1)}px, paragraph ${r.boxRect.height.toFixed(1)}px (no overlap of the next line)`);
+          assert.ok(Math.abs(r.editorRect.x - r.boxRect.x) <= 0.6 * em + 2 || align === 'left' || align === 'justify', 'the editor starts where the paragraph starts');
+          // The font size is the PDF's, not enlarged: em height from the PDF line against the editor's font size.
+          const pdfEm = (r.pdfLines[0]!.height / 1.15) * r.scale;
+          assert.ok(Math.abs(em - pdfEm) / pdfEm <= 0.2, `font size ${em.toFixed(1)}px against the PDF's ${pdfEm.toFixed(1)}px`);
+          assert.deepEqual(app.problems, []);
+        } finally {
+          await app.close();
+        }
+      });
+    }
+  }
+});

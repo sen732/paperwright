@@ -13,7 +13,7 @@ import { multiply, type Matrix, type TextRun } from '../content/text-runs';
 import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
 import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
-import { blockIssue, lineRight, lineText, paragraphText, wrapParagraph } from './text-layout';
+import { blockAlignment, blockIssue, lineRight, lineText, paragraphText, wrapParagraph } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -107,37 +107,92 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   const obstacles = [...others.map((r) => r.box), ...objects];
   const overlaps = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
+  // How the paragraph lines up decides where each line starts: on the left edge, or so that it stays centred / against the right edge.
+  const align = blockAlignment(block, crop);
+  const leftMost = Math.min(...block.map((l) => (l[0] as TextRun).matrix[4]));
+  const centre = (leftMost + blockRight) / 2;
   // Width available. A paragraph of several lines keeps its width; a single line may grow to the next obstacle or the margin.
   let right = blockRight;
-  if (block.length === 1) {
+  let edge = bodyLeft;
+  if (align === 'center') {
+    const half = block.length === 1 ? Math.max((blockRight - leftMost) / 2, Math.min(centre - crop.x0 - 36, crop.x1 - 36 - centre)) : (blockRight - leftMost) / 2;
+    right = centre + half;
+    edge = centre - half;
+  } else if (align === 'right') {
+    edge = leftMost;
+  } else if (block.length === 1) {
     const band = { x0: blockRight, x1: crop.x1, y0: lastBaseline + descent, y1: lastBaseline + ascent };
     const hits = obstacles.filter((o) => overlaps(o, band)).map((o) => o.x0 - 0.5 * unit);
     right = Math.max(blockRight, Math.min(crop.x1 - 36, ...(hits.length > 0 ? hits : [Infinity])));
   }
-  const newLines = wrapParagraph(newText, right - firstLeft, right - bodyLeft, measure);
+  const centred = align === 'center' || align === 'right';
+  const newLines = wrapParagraph(newText, centred ? right - edge : right - firstLeft, right - (centred ? edge : bodyLeft), measure);
   if (newLines.length > MAX_NEW_LINES) throw refuse('the new text needs too many lines');
+  const widthOf = (s: string): number => Array.from(s).reduce((sum, ch) => sum + measure.char(ch), 0);
 
   // Extra lines go straight below the last line, in the same left edge; they must not touch anything else.
   const extra = Math.max(0, newLines.length - block.length);
   const clear = (k: number): boolean => {
     const base = lastBaseline - k * leading;
-    const box = { x0: bodyLeft, x1: right, y0: base + descent, y1: base + ascent };
+    const box = { x0: centred ? edge : bodyLeft, x1: right, y0: base + descent, y1: base + ascent };
     return !obstacles.some((o) => overlaps(o, box)) && box.y0 >= crop.y0;
   };
   for (let k = 1; k <= extra; k++) {
     if (!clear(k)) throw refuse(`the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved`);
   }
   const lastRun = runs[runs.length - 1] as TextRun;
+  const inverse = invert(lastRun.ctm);
+  const refMatrix = (first[0] as TextRun).matrix;
+  const baselineOf = (i: number): number => (i < block.length ? ((block[i] as TextRun[])[0] as TextRun).matrix[5] : lastBaseline - (i - block.length + 1) * leading);
 
-  // 1. Existing lines: the new text goes into each line's first run, the other runs of the line are emptied.
+  // Lines written as new text operations: every line that changes in a centred, right-aligned or justified paragraph (its start
+  // depends on its length), and the lines beyond the last one in any paragraph.
+  const placedLine = (text: string, i: number): string => {
+    if (!inverse) throw refuse('the position of the text on the page cannot be worked out');
+    const w = widthOf(text);
+    const x = align === 'center' ? centre - w / 2 : align === 'right' ? right - w : i === 0 ? firstLeft : bodyLeft;
+    const tm = multiply([refMatrix[0], refMatrix[1], refMatrix[2], refMatrix[3], x, baselineOf(i)], inverse);
+    const encode = (t: string): string => {
+      const encoded = font.encode(t, used);
+      if ('missing' in encoded) throw refuse(`the font does not have the character “${encoded.missing[0]}”`);
+      return hexString(bytesOf(encoded.codes, font.bytesPerCode));
+    };
+    // A justified line (every one but the last) is spread over the full width by widening its spaces.
+    const gaps = text.split(' ');
+    if (align === 'justify' && i < newLines.length - 1 && gaps.length > 1) {
+      const target = right - (i === 0 ? firstLeft : bodyLeft);
+      const more = target - w;
+      if (more > 0.01) {
+        const adjust = -((more / (gaps.length - 1)) / (scale * reference.fontSize * (tz / 100))) * 1000;
+        const parts = gaps.map((g, k) => (k < gaps.length - 1 ? `${encode(`${g} `)} ${fmt(adjust)}` : encode(g)));
+        return `\n${tm.map(fmt).join(' ')} Tm [${parts.join(' ')}] TJ`;
+      }
+    }
+    return `\n${tm.map(fmt).join(' ')} Tm ${encode(text)} Tj`;
+  };
+
+  // 1. Existing lines. In a left-aligned paragraph the new text goes into each line's first run and the other runs of the
+  // line are emptied; otherwise the line's runs are emptied and the new line is written below. A line that comes out exactly
+  // as it was is not touched at all (its kerning and spacing stay as written).
   const planned: Array<{ run: TextRun; text: string }> = [];
   const edits: ByteEdit[] = [];
+  let insert = '';
+  let added = 0;
+  // Written lines go after the old ones, so from the first changed line on, every line of such a paragraph is rewritten: the
+  // order of the page's text stays top to bottom.
+  const same = (i: number): boolean => i < newLines.length && (newLines[i] as string) === (oldLines[i] as string).replace(/\s+$/, '');
+  let firstChanged = 0;
+  while (firstChanged < block.length && same(firstChanged)) firstChanged++;
   block.forEach((line, i) => {
     const target = i < newLines.length ? (newLines[i] as string) : '';
-    // A line that comes out exactly as it was is not touched at all (its kerning and spacing stay as written).
-    if (i < newLines.length && target === (oldLines[i] as string).replace(/\s+$/, '')) return;
+    if (same(i) && (align === 'left' || i < firstChanged)) return;
+    const place = align !== 'left' && target !== '';
+    if (place) {
+      insert += placedLine(target, i);
+      added++;
+    }
     line.forEach((run, j) => {
-      const text = j === 0 ? target : '';
+      const text = j === 0 && !place ? target : '';
       if (run.text === text) return;
       const p = session.plan(run, text);
       planned.push(p.planned);
@@ -145,32 +200,25 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
     });
   });
 
-  // 2. Lines beyond the last one: new text operations just below it, then the text state is put back as it was.
-  if (extra > 0) {
+  // 2. Lines beyond the last one: new text operations just below it.
+  for (let k = block.length; k < newLines.length; k++) {
+    insert += placedLine(newLines[k] as string, k);
+    added++;
+  }
+  if (insert !== '') {
     const op = session.ops(lastRun.streamIndex)[lastRun.opIndex];
     if (!op) throw refuse('the page changed while it was being edited');
-    const inverse = invert(lastRun.ctm);
-    if (!inverse) throw refuse('the position of the text on the page cannot be worked out');
-    const m = (last[0] as TextRun).matrix;
-    let insert = '';
-    for (let k = 1; k <= extra; k++) {
-      const text = newLines[block.length - 1 + k] as string;
-      const encoded = font.encode(text, used);
-      if ('missing' in encoded) throw refuse(`the font does not have the character “${encoded.missing[0]}”`);
-      const placed: Matrix = [m[0], m[1], m[2], m[3], lastLeft, m[5] - k * leading];
-      const tm = multiply(placed, inverse);
-      insert += `\n${tm.map(fmt).join(' ')} Tm ${hexString(bytesOf(encoded.codes, font.bytesPerCode))} Tj`;
-    }
+    // Then the text state is put back as it was.
     insert += `\n${lastRun.tlmAfter.map(fmt).join(' ')} Tm`;
     edits.push({ streamIndex: lastRun.streamIndex, s: op.e, e: op.e, text: insert });
   }
 
   // 3. Make all the changes together, read the page back: the paragraph's text, in order, must now be exactly the new lines.
-  const after = session.commit(planned, edits, extra);
+  const after = session.commit(planned, edits, added);
   const firstIndex = after.runs.findIndex((r) => r.streamIndex === reference.streamIndex && r.opIndex === reference.opIndex);
   const lastIndex = after.runs.findIndex((r) => r.streamIndex === lastRun.streamIndex && r.opIndex === lastRun.opIndex);
   if (firstIndex < 0 || lastIndex < firstIndex) throw refuse('the result did not read back as expected, so it was not applied');
-  const readBack = after.runs.slice(firstIndex, lastIndex + 1 + extra).filter((r) => r.text.length > 0);
+  const readBack = after.runs.slice(firstIndex, lastIndex + 1 + added).filter((r) => r.text.length > 0);
   const wanted = newLines.map((l) => l.replace(/\s+$/, ''));
   const got = groupLines(readBack).map((l) => lineText(l).replace(/\s+$/, ''));
   if (got.join('\n') !== wanted.join('\n') && readBack.map((r) => r.text).join('').replace(/\s+/g, '') !== wanted.join('').replace(/\s+/g, '')) {

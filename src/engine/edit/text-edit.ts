@@ -11,7 +11,7 @@ import { pageContentStreams, readPageText, type ContentStream, type PageText, ty
 import type { TextFont } from '../content/fonts';
 import { writeContentStreams } from './content-write';
 import { visibleBox } from './page-boxes';
-import { blockIssue, continues, lineText, paragraphText, planBlocks, virtualSpaces } from './text-layout';
+import { blockAlignment, blockIssue, continues, lineText, paragraphText, planBlocks, virtualSpaces, type Align } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -57,6 +57,8 @@ export interface TextBlockInfo {
   /** Left edge of the first line and of the others, points from the left of the page as shown (along the line's direction). */
   firstLeft: number;
   bodyLeft: number;
+  /** How the lines line up: on a left edge, a right edge, a centre, or both edges (justified). */
+  align: Align;
   fontFamily: string;
   bold: boolean;
   italic: boolean;
@@ -179,6 +181,7 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
         baseline,
         firstLeft: origin(ref)[0],
         bodyLeft: origin(secondLine ? (secondLine[0] as TextRun) : ref)[0],
+        align: blockAlignment(block, visibleBox(doc.context, leaf).crop),
         fontFamily: familyFor(name, ref.font?.flags ?? 0),
         bold: /bold|black|heavy|semibold/i.test(name) || ((ref.font?.flags ?? 0) & 262144) !== 0,
         italic: /italic|oblique/i.test(name) || ((ref.font?.flags ?? 0) & 64) !== 0,

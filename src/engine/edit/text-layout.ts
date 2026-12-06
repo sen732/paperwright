@@ -18,9 +18,54 @@ const lineLeft = (line: readonly TextRun[]): number => (line[0] as TextRun).matr
 const lineBaseline = (line: readonly TextRun[]): number => (line[0] as TextRun).matrix[5];
 export const lineRight = (line: readonly TextRun[]): number => Math.max(...line.map((r) => r.matrix[4] + r.advance));
 
+export type Align = 'left' | 'center' | 'right' | 'justify';
+
+const lineCenter = (line: readonly TextRun[]): number => (lineLeft(line) + lineRight(line)) / 2;
+const words = (line: readonly TextRun[]): number => lineText(line).trim().split(/\s+/).length;
+
 /**
- * Groups consecutive lines into paragraphs: same style, regular spacing below one another, the same left edge (the first
- * line may be indented). A line that mixes styles is a paragraph of its own.
+ * The ways a set of lines can line up: all on one left edge (the first line may be indented), all against one right edge, or
+ * all around one centre. Lines of equal width fit several ways. Centred and right-aligned lines are only taken after a line of
+ * several words: a column of numbers or labels is not a paragraph.
+ */
+export function fitting(lines: readonly (readonly TextRun[])[], unit: number): Set<'left' | 'right' | 'center'> {
+  const out = new Set<'left' | 'right' | 'center'>();
+  const first = lines[0] as readonly TextRun[];
+  if (lines.length === 1) return new Set(['left']);
+  const second = lines[1] as readonly TextRun[];
+  const body = lines.slice(1);
+  const firstOk = Math.abs(lineLeft(first) - lineLeft(second)) <= 0.4 * unit || (lineLeft(second) < lineLeft(first) && lineLeft(first) - lineLeft(second) <= 4 * unit);
+  if (firstOk && body.every((l) => Math.abs(lineLeft(l) - lineLeft(second)) <= 0.4 * unit)) out.add('left');
+  if (words(first) >= 2) {
+    if (lines.every((l) => Math.abs(lineRight(l) - lineRight(first)) <= 0.4 * unit)) out.add('right');
+    if (lines.every((l) => Math.abs(lineCenter(l) - lineCenter(first)) <= 0.5 * unit)) out.add('center');
+  }
+  return out;
+}
+
+/** The alignment of a whole paragraph, from its lines. */
+export function blockAlignment(block: readonly TextRun[][], crop?: { x0: number; x1: number }): Align {
+  const unit = em((block[0] as TextRun[])[0] as TextRun);
+  if (block.length < 2) {
+    // A single line cannot show how it lines up with others: it counts as centred when it sits in the middle of the page with room on both sides.
+    const only = block[0] as TextRun[] | undefined;
+    if (!only || !crop || words(only) < 2) return 'left';
+    const width = crop.x1 - crop.x0;
+    const centred = Math.abs(lineCenter(only) - (crop.x0 + crop.x1) / 2) <= 0.5 * unit;
+    return centred && lineLeft(only) - crop.x0 > 0.15 * width ? 'center' : 'left';
+  }
+  const ways = fitting(block, unit);
+  if (ways.has('left')) {
+    const body = block.slice(0, -1);
+    if (block.length >= 3 && words(block[0] as TextRun[]) >= 3 && body.every((l) => Math.abs(lineRight(l) - lineRight(body[0] as TextRun[])) <= 0.5 * unit)) return 'justify';
+    return 'left';
+  }
+  return ways.has('right') ? 'right' : ways.has('center') ? 'center' : 'left';
+}
+
+/**
+ * Groups consecutive lines into paragraphs: same style, regular spacing below one another, and lines that line up with one
+ * another (all on one left edge, one right edge or one centre). A line that mixes styles is a paragraph of its own.
  */
 export function planBlocks(lines: readonly TextRun[][]): TextRun[][][] {
   const blocks: TextRun[][][] = [];
@@ -45,11 +90,7 @@ export function planBlocks(lines: readonly TextRun[][]): TextRun[][][] {
       const second = current[1] as TextRun[];
       ok = Math.abs(step - (lineBaseline(first) - lineBaseline(second))) <= 0.12 * unit;
     }
-    if (ok) {
-      const left = lineLeft(line);
-      if (current.length === 1) ok = Math.abs(left - lineLeft(previous)) <= 0.4 * unit || (left < lineLeft(previous) && lineLeft(previous) - left <= 4 * unit);
-      else ok = Math.abs(left - lineLeft(current[1] as TextRun[])) <= 0.4 * unit;
-    }
+    if (ok) ok = fitting([...current, line], unit).size > 0;
     if (ok) current.push(line);
     else {
       flush();
