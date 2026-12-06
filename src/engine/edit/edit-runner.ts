@@ -8,6 +8,8 @@ import { makeError } from '../../shared/errors';
 import { analyzeDocument, type DocumentAnalysis } from './analyze';
 import { readBookmarks, type BookmarkTree } from './bookmarks';
 import { loadForEdit } from './analyze';
+import { listPageText, type TextRunListing } from './text-edit';
+import { listPageObjects, type ObjectListing } from './object-edit';
 import { applyOperation, mergeDocuments, splitDocument, type MergeInput, type SplitPart } from './operations';
 import type { EditOperation, EditOptions, EditProgress, EditResult } from './types';
 
@@ -15,6 +17,8 @@ import type { EditOperation, EditOptions, EditProgress, EditResult } from './typ
 export type EditTask =
   | { type: 'analyze'; bytes: Uint8Array }
   | { type: 'bookmarks'; bytes: Uint8Array }
+  | { type: 'text-runs'; bytes: Uint8Array; pages: number[]; key: string }
+  | { type: 'object-list'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'apply'; bytes: Uint8Array; operation: EditOperation; now?: Date }
   | { type: 'merge'; inputs: MergeInput[]; now?: Date }
   | { type: 'split'; bytes: Uint8Array; groups: number[][]; now?: Date };
@@ -37,6 +41,9 @@ export interface RunOptions {
 
 export interface EditRunner {
   analyze(bytes: Uint8Array, options?: RunOptions): Promise<DocumentAnalysis>;
+  /** The text of some pages (0-based), for the text editor. `key` names the document state so the parsed file can be reused. */
+  listText(bytes: Uint8Array, pages: number[], key: string, options?: RunOptions): Promise<Array<{ page: number; listing: TextRunListing }>>;
+  listObjects(bytes: Uint8Array, pages: number[], key: string, options?: RunOptions): Promise<Array<{ page: number; listing: ObjectListing }>>;
   /** The bookmark tree, for display and editing. */
   readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
   apply(bytes: Uint8Array, operation: EditOperation, options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
@@ -46,12 +53,31 @@ export interface EditRunner {
   dispose(): void;
 }
 
+let textCache: { key: string; doc: Awaited<ReturnType<typeof loadForEdit>>['doc'] } | null = null;
+
+/** Reading the whole file is the expensive part: keep the last one for the same document state. */
+async function cachedDoc(bytes: Uint8Array, key: string): Promise<NonNullable<typeof textCache>['doc']> {
+  if (!textCache || textCache.key !== key) {
+    const loaded = await loadForEdit(bytes);
+    textCache = { key, doc: loaded.doc };
+  }
+  return textCache.doc;
+}
+
 /** Runs one task in the current thread. */
 export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress) => void): Promise<unknown> {
   const options: EditOptions = { ...(onProgress ? { onProgress } : {}), ...('now' in task && task.now ? { now: task.now } : {}) };
   switch (task.type) {
     case 'analyze':
       return (await analyzeDocument(task.bytes)).analysis;
+    case 'text-runs': {
+      const doc = await cachedDoc(task.bytes, task.key);
+      return task.pages.map((page) => ({ page, listing: listPageText(doc, page, doc.getPages()[page]?.getRotation().angle ?? 0) }));
+    }
+    case 'object-list': {
+      const doc = await cachedDoc(task.bytes, task.key);
+      return task.pages.map((page) => ({ page, listing: listPageObjects(doc, page, doc.getPages()[page]?.getRotation().angle ?? 0) }));
+    }
     case 'bookmarks': {
       const loaded = await loadForEdit(task.bytes);
       return readBookmarks(loaded.doc);
@@ -74,6 +100,14 @@ export function createInlineRunner(): EditRunner {
     analyze: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'analyze', bytes })) as DocumentAnalysis;
+    },
+    listText: async (bytes, pages, key, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'text-runs', bytes, pages, key })) as Array<{ page: number; listing: TextRunListing }>;
+    },
+    listObjects: async (bytes, pages, key, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'object-list', bytes, pages, key })) as Array<{ page: number; listing: ObjectListing }>;
     },
     readBookmarks: async (bytes, options) => {
       checkAborted(options?.signal);

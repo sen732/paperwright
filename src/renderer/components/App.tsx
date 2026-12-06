@@ -11,6 +11,9 @@ import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDi
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { HeaderFooterDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
+import { TextEditLayer } from '../viewer/text-edit-layer';
+import { ObjectEditLayer } from '../viewer/object-edit-layer';
+import { defaultEditRunner } from '../../engine/edit';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -53,6 +56,8 @@ export function App() {
   const [dragging, setDragging] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [showThumbs, setShowThumbs] = useState(true);
+  const [editText, setEditText] = useState(false);
+  const [editObjects, setEditObjects] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks'>('pages');
 
   // Create the registry once the host elements exist.
@@ -206,6 +211,77 @@ export function App() {
   const targetPages = (): number[] =>
     selection.length > 0 ? selection : viewerState ? [viewerState.currentPage] : [];
   const busy = (activeDoc?.saving ?? false) || (editState?.busy ?? false);
+
+  // "Edit text" mode: a layer over the rendered pages that lists the page's text and applies changes to it.
+  const textLayerRef = useRef<TextEditLayer | null>(null);
+  const textCtx = useRef({ activeId, activeDoc, currentPage: 1 });
+  textCtx.current = { activeId, activeDoc, currentPage: viewerState?.currentPage ?? 1 };
+  useEffect(() => {
+    const host = pageParentRef.current;
+    if (!host) return undefined;
+    const layer = new TextEditLayer({
+      host,
+      list: async (pages, key) => {
+        const bytes = textCtx.current.activeDoc?.edit?.bytes;
+        if (!bytes) return [];
+        return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
+      },
+      commit: (page, run, text) => {
+        const { activeId: id, currentPage } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'edit-text', page: page - 1, run: run.id, expected: run.text, text }, () => currentPage);
+      },
+      note: (message) => store.setNotice(message),
+    });
+    textLayerRef.current = layer;
+    return () => {
+      layer.destroy();
+      textLayerRef.current = null;
+    };
+  }, [controller, store]);
+  const objectLayerRef = useRef<ObjectEditLayer | null>(null);
+  useEffect(() => {
+    const host = pageParentRef.current;
+    if (!host) return undefined;
+    const layer = new ObjectEditLayer({
+      host,
+      list: async (pages, key) => {
+        const bytes = textCtx.current.activeDoc?.edit?.bytes;
+        if (!bytes) return [];
+        return defaultEditRunner().listObjects(bytes, pages.map((p) => p - 1), key);
+      },
+      commit: (page, object, command) => {
+        const { activeId: id, currentPage } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'object', page: page - 1, object: object.id, objectKind: object.kind, action: command }, () => currentPage);
+      },
+      note: (message) => store.setNotice(message),
+    });
+    objectLayerRef.current = layer;
+    return () => {
+      layer.destroy();
+      objectLayerRef.current = null;
+    };
+  }, [controller, store]);
+  const renderedKey = (viewerState?.renderedPages ?? []).join(',');
+  useEffect(() => {
+    objectLayerRef.current?.sync({
+      enabled: editObjects && editable && activeId !== null,
+      key: `${activeId}:${editState?.revision ?? 0}`,
+      pages: viewerState?.renderedPages ?? [],
+      rotated: (viewerState?.rotation ?? 0) !== 0,
+      busy,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editObjects, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
+  useEffect(() => {
+    textLayerRef.current?.sync({
+      enabled: editText && editable && activeId !== null,
+      key: `${activeId}:${editState?.revision ?? 0}`,
+      pages: viewerState?.renderedPages ?? [],
+      rotated: (viewerState?.rotation ?? 0) !== 0,
+      busy,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editText, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
 
   const keepPosition = (oldPage: number) => (result: { pageMap: number[]; pageCount: number }): number => {
     const index = result.pageMap.indexOf(oldPage - 1);
@@ -362,6 +438,16 @@ export function App() {
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
         onWatermark={() => setModal({ kind: 'watermark' })}
+        editingText={editText}
+        onToggleEditText={() => {
+          setEditText((v) => !v);
+          setEditObjects(false);
+        }}
+        editingObjects={editObjects}
+        onToggleEditObjects={() => {
+          setEditObjects((v) => !v);
+          setEditText(false);
+        }}
       />
       {readOnlyReason && (
         <div className="pw-notice pw-readonly" role="status" data-testid="read-only-banner">

@@ -17,6 +17,8 @@ import { createInlineRunner, type EditRunner, type EditTask, type RunOptions } f
 import type { MergeInput, SplitPart } from '../../engine/edit/operations';
 import type { DocumentAnalysis } from '../../engine/edit/analyze';
 import type { BookmarkTree } from '../../engine/edit/bookmarks';
+import type { TextRunListing } from '../../engine/edit/text-edit';
+import type { ObjectListing } from '../../engine/edit/object-edit';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
 import { PaperwrightError, USER_MESSAGES, makeError, type PaperwrightErrorCode } from '../../shared/errors';
@@ -69,6 +71,14 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'analyze', bytes }, options) as Promise<DocumentAnalysis>;
   }
 
+  listObjects(bytes: Uint8Array, pages: number[], key: string, options: RunOptions = {}): Promise<Array<{ page: number; listing: ObjectListing }>> {
+    return this.submit({ type: 'object-list', bytes, pages, key }, options) as Promise<Array<{ page: number; listing: ObjectListing }>>;
+  }
+
+  listText(bytes: Uint8Array, pages: number[], key: string, options: RunOptions = {}): Promise<Array<{ page: number; listing: TextRunListing }>> {
+    return this.submit({ type: 'text-runs', bytes, pages, key }, options) as Promise<Array<{ page: number; listing: TextRunListing }>>;
+  }
+
   readBookmarks(bytes: Uint8Array, options: RunOptions = {}): Promise<BookmarkTree> {
     return this.submit({ type: 'bookmarks', bytes }, options) as Promise<BookmarkTree>;
   }
@@ -117,6 +127,10 @@ export class WorkerEditRunner implements EditRunner {
         return inline.analyze(task.bytes, options);
       case 'bookmarks':
         return inline.readBookmarks(task.bytes, options);
+      case 'text-runs':
+        return inline.listText(task.bytes, task.pages, task.key, options);
+      case 'object-list':
+        return inline.listObjects(task.bytes, task.pages, task.key, options);
       case 'apply':
         return inline.apply(task.bytes, task.operation, { ...options, ...(task.now ? { now: task.now } : {}) });
       case 'merge':

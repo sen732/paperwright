@@ -146,3 +146,25 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-fieldset { border: 1px solid var(--border, #3a3d42); border-radius: 6px; margin: 8px 0; padding: 6px 10px; display: grid; gap: 4px; }
 .pw-fieldset legend { padding: 0 4px; color: var(--text-dim); font-size: 12px; }
 .pw-modal-body select, .pw-modal-body input[type="text"], .pw-modal-body input:not([type]) { max-width: 100%; }
+
+/* Edit text mode */
+.pw-editlayer { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.pw-editbox { position: absolute; box-sizing: border-box; pointer-events: auto; cursor: text; border: 1px solid transparent; border-radius: 2px; }
+.pw-editbox:hover { background: rgba(80, 140, 230, 0.16); border-color: rgba(80, 140, 230, 0.8); }
+.pw-editbox.is-locked { cursor: not-allowed; }
+.pw-editbox.is-locked:hover { background: rgba(200, 100, 100, 0.14); border: 1px dashed rgba(200, 100, 100, 0.8); }
+.pw-editinput { position: absolute; box-sizing: border-box; pointer-events: auto; z-index: 5; background: #fffbe0; color: #000; border: 1px solid #3b82f6; border-radius: 2px; padding: 0 2px; font-family: Helvetica, Arial, sans-serif; line-height: 1; }
+.pw-editlayer-problem { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; background: rgba(200, 100, 100, 0.85); color: #fff; font-size: 12px; padding: 3px 6px; }
+
+/* Edit objects mode */
+.pw-objlayer { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.pw-objbox { position: absolute; box-sizing: border-box; pointer-events: auto; cursor: move; border: 1px solid transparent; outline: none; touch-action: none; }
+.pw-objbox:hover { background: rgba(80, 140, 230, 0.12); border-color: rgba(80, 140, 230, 0.7); }
+.pw-objbox.is-selected { border: 2px solid #3b82f6; background: rgba(80, 140, 230, 0.08); }
+.pw-objhandle { position: absolute; width: 10px; height: 10px; background: #fff; border: 2px solid #3b82f6; box-sizing: border-box; }
+.pw-objhandle.is-nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.pw-objhandle.is-ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.pw-objhandle.is-sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.pw-objhandle.is-se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.pw-objbar { position: absolute; margin-top: 8px; display: flex; gap: 4px; pointer-events: auto; z-index: 6; background: #fff; border: 1px solid #c8ccd4; border-radius: 4px; padding: 3px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+.pw-objbar button { font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; }

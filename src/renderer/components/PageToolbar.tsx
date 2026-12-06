@@ -30,6 +30,10 @@ export interface PageToolbarProps {
   onHeaderFooter(): void;
   onPageNumbers(): void;
   onWatermark(): void;
+  editingText: boolean;
+  onToggleEditText(): void;
+  editingObjects: boolean;
+  onToggleEditObjects(): void;
 }
 
 export function PageToolbar(p: PageToolbarProps) {
@@ -92,6 +96,14 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onWatermark} title="Add a text watermark">
           Watermark…
+        </button>
+      </div>
+      <div className="pw-group" role="group" aria-label="Edit content">
+        <button type="button" disabled={off} aria-pressed={p.editingText} onClick={p.onToggleEditText} title="Click text on the page to change it">
+          Edit text
+        </button>
+        <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
+          Edit objects
         </button>
       </div>
       <div className="pw-group" role="group" aria-label="Insert and export">

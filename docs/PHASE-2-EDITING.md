@@ -117,10 +117,27 @@ One full-suite run (498 tests) failed `tests/browser/bookmarks-ui.test.ts` "adds
 - Limits: the panel cannot show bookmarks of a document that cannot be edited (signed, encrypted) because it reads them through the editing engine; a new bookmark opens its page with the zoom unchanged (it does not record the current view); a bookmark's destination is not editable beyond "this page"; adding then naming is two undo steps.
 - Tests: `tests/engine/edit-bookmark-editing.test.ts` (15, read back with pdf.js; the earlier `edit-bookmarks.test.ts` for copying bookmarks on insert/merge is unchanged), `tests/unit/bookmark-tree.test.ts` (8), `tests/browser/bookmarks-ui.test.ts` (4).
 
+## Editing existing text (Linux-verified only; not run on Windows or in real Electron)
+
+- **Mode:** toolbar "Edit text". Over each rendered page a box is drawn for every piece of text (one per Tj/TJ/'/" operation). Click a box, change the text inline, Enter applies, Escape cancels. Locked text shows the reason when clicked. The mode is switched off while the view is rotated (the boxes are placed for the page as stored).
+- **How the edit is made:** a lossless tokenizer (`src/engine/content/tokenizer.ts`) records the byte range of every operation; an interpreter (`text-runs.ts`) follows the matrices, text state, font and marked content to locate each run. Only the string operand (or the TJ array) is replaced; every other byte of the stream is kept. The result is written as a NEW stream object and the page's /Contents is pointed at it, so a stream shared with another page (Duplicate shares them) is never altered. The edit is read back and checked before it is accepted. Warnings (not refusals): `text-width-changed`, `text-overlap`. Neighbouring text does not move or reflow.
+- **Fonts allowed:** simple fonts (WinAnsi, Standard, Differences with known glyph names; widths from /Widths or the standard 14 metrics) and Type 0 Identity-H/V fonts that have a ToUnicode map. In subset fonts only characters already used in the document can be typed, because the others have no glyph.
+- **Refused, with a reason shown:** Type 3 fonts, MacRoman/MacExpert, symbolic fonts without ToUnicode, invisible (Tr 3) or clipping text, text with ActualText/Alt/E marked content, missing fonts, an encoding that disagrees with its ToUnicode map, characters the font does not have, a page whose content cannot be parsed unambiguously.
+- **Limits:** no line- or paragraph-level reflow; text inside Form XObjects is not listed (flagged); only Identity Type 0 encodings; per-operation granularity means a sentence split across several operations is edited piece by piece.
+- Tests: `tests/unit/content-tokenizer.test.ts` (8), `tests/engine/edit-text.test.ts` (22, includes pixel comparison and qpdf/pdf.js/poppler checks), `tests/browser/text-edit-ui.test.ts` (4).
+
+## Editing existing pictures and shapes (Linux-verified only; not run on Windows or in real Electron)
+
+- **Mode:** toolbar "Edit objects" (exclusive with Edit text). Boxes appear over each picture, group of drawing (form XObject) and filled/stroked shape. Click selects (the smallest under the pointer wins), drag moves, the four corner handles resize, Delete/Backspace or the Delete button removes, and "Replace image…" swaps a picture for a PNG or JPEG. The selection survives a move or resize.
+- **How:** the content interpreter (`src/engine/content/objects.ts`) finds each `Do` (image, form), inline image (`BI`) and path-painting operation with the matrix in force. Moving/resizing wraps the original operation(s) in `q <matrix> cm … Q`, the matrix being computed so the result is exact on the page as shown (including rotated pages and a non-origin crop box); the original bytes are untouched. Deleting removes the operation(s), and the XObject resource and its data too when nothing else on the page uses them. Replacing embeds the new image and fits it inside the old frame without stretching (warning `image-fitted` when the shape differs). New content streams are always new objects, so pages sharing a stream are not affected.
+- **Refused:** stale or wrong-kind object ids, non-finite or sub-point sizes, files that are not PNG/JPEG or are damaged or over 200 MB, replacing anything but an XObject image, pages whose content cannot be parsed safely.
+- **Limits:** shapes are found by their painting operator, so a drawing made of many separate paths is many objects (no grouping/multi-select yet); clipped paths (`W n`) are not listed; objects inside Form XObjects are not listed individually (the form moves as a whole); inline images can be moved or deleted but not replaced; image masks/soft masks stay attached to the old image on replace (the new image has none); no rotate or crop of an object; disabled while the view is rotated; no object-level snapping.
+- Tests: `tests/engine/edit-objects.test.ts` (10, rendered-pixel checks, shared-stream safety, refusals), `tests/browser/object-edit-ui.test.ts` (3).
+
 ## Not done in this batch
 
 Page labels UI, replace-page, backgrounds (a full-page image or colour behind the content), native-helper packaging and a signed
-build, an installer, real Electron and Windows verification of this batch, autosave/recovery, existing-text editing (the long-term goal),
+build, an installer, real Electron and Windows verification of this batch, autosave/recovery, line-level text reflow, text and objects inside form XObjects,
 and the mandatory copyright / open-source redistribution audit before release.
 
 ## Native helper integration (written on Linux; unverified on Windows)

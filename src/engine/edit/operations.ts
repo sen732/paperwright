@@ -11,6 +11,8 @@ import { PaperwrightError, makeError } from '../../shared/errors';
 import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
 import { writeBookmarks } from './bookmarks';
+import { editRunText } from './text-edit';
+import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
 import { createBlankLeaf, rebuildPageTree } from './page-tree';
@@ -93,6 +95,10 @@ export function describeOperation(op: EditOperation): string {
       return op.margins === null ? `Remove the crop from ${plural(op.pages.length, 'page')}` : `Crop ${plural(op.pages.length, 'page')}`;
     case 'bookmarks':
       return 'Edit bookmarks';
+    case 'edit-text':
+      return 'Edit text';
+    case 'object':
+      return op.action.type === 'delete' ? 'Delete object' : op.action.type === 'replace-image' ? 'Replace image' : 'Move or resize object';
     case 'stamp':
       return `Add text to ${plural(op.pages.length, 'page')}`;
     case 'resize':
@@ -281,6 +287,25 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
         crops[i] = box;
       }
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, sizes, crops, warnings };
+    }
+    case 'object': {
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      if (!leaf) throw makeError('edit-failed');
+      const outcome = await editObject(doc, leaf, normalizeAngle(before[i]?.rotation ?? 0), { object: op.object, kind: op.objectKind, action: op.action });
+      warnings.push(...outcome.warnings);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'edit-text': {
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      if (!leaf) throw makeError('edit-failed');
+      const rotation = normalizeAngle(before[i]?.rotation ?? 0);
+      const outcome = editRunText(doc, leaf, rotation, { page: i, run: op.run, expected: op.expected, text: op.text });
+      warnings.push(...outcome.warnings);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
     case 'bookmarks': {
       writeBookmarks(doc, op.tree);
