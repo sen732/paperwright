@@ -251,7 +251,7 @@ export function fixDestinations(doc: PDFDocument, removed: RefSet): void {
 // Bookmarks (outlines)
 // ---------------------------------------------------------------------------
 
-function childrenOf(ctx: PDFContext, parent: PDFDict): Array<{ ref: PDFObject; dict: PDFDict }> {
+export function childrenOf(ctx: PDFContext, parent: PDFDict): Array<{ ref: PDFObject; dict: PDFDict }> {
   const out: Array<{ ref: PDFObject; dict: PDFDict }> = [];
   const seen = new Set<PDFDict>();
   let current: PDFObject | undefined = parent.get(N('First'));
@@ -265,13 +265,41 @@ function childrenOf(ctx: PDFContext, parent: PDFDict): Array<{ ref: PDFObject; d
   return out;
 }
 
+/**
+ * Recomputes /Count of the outline root and every item from the tree as it stands: the number of visible
+ * descendants, positive for an open item and negative for a closed one (items without children have none).
+ */
+export function recomputeOutlineCounts(ctx: PDFContext, root: PDFDict): void {
+  const visibleCount = (item: PDFDict): number => {
+    let total = 0;
+    for (const child of childrenOf(ctx, item)) {
+      total += 1;
+      if ((numberOf(ctx, child.dict.get(N('Count'))) ?? 0) > 0) total += visibleCount(child.dict);
+    }
+    return total;
+  };
+  // Children before parents.
+  const fixCounts = (item: PDFDict, isRoot: boolean): void => {
+    const children = childrenOf(ctx, item);
+    for (const child of children) fixCounts(child.dict, false);
+    if (children.length === 0) {
+      item.delete(N('Count'));
+      return;
+    }
+    const original = numberOf(ctx, item.get(N('Count'))) ?? 0;
+    const count = visibleCount(item);
+    item.set(N('Count'), PDFNumber.of(isRoot || original > 0 ? count : -count));
+  };
+  fixCounts(root, true);
+}
+
 function fixOutlines(doc: PDFDocument, checker: DestinationChecker, rules: ActionRules): void {
   const ctx = doc.context;
   const root = dictOf(ctx, doc.catalog.get(N('Outlines')));
   if (!root) return;
   const visiting = new Set<PDFDict>();
 
-  /** Returns the number of visible descendants of `item` (after pruning). */
+  /** Prunes the children of `item` whose destinations are gone and relinks the rest (counts are recomputed afterwards). */
   const process = (item: PDFDict): number => {
     if (visiting.has(item)) return 0;
     visiting.add(item);
@@ -302,35 +330,7 @@ function fixOutlines(doc: PDFDocument, checker: DestinationChecker, rules: Actio
       item.delete(N('First'));
       item.delete(N('Last'));
     }
-    let visible = 0;
-    for (const child of kept) {
-      visible += 1;
-      const childCount = numberOf(ctx, child.dict.get(N('Count'))) ?? 0;
-      if (childCount > 0) visible += visibleCount(child.dict);
-    }
-    return visible;
-  };
-
-  const visibleCount = (item: PDFDict): number => {
-    let total = 0;
-    for (const child of childrenOf(ctx, item)) {
-      total += 1;
-      if ((numberOf(ctx, child.dict.get(N('Count'))) ?? 0) > 0) total += visibleCount(child.dict);
-    }
-    return total;
-  };
-
-  // Item counts first (children before parents), then the root.
-  const fixCounts = (item: PDFDict, isRoot: boolean): void => {
-    const children = childrenOf(ctx, item);
-    for (const child of children) fixCounts(child.dict, false);
-    if (children.length === 0) {
-      item.delete(N('Count'));
-      return;
-    }
-    const original = numberOf(ctx, item.get(N('Count'))) ?? 0;
-    const count = visibleCount(item);
-    item.set(N('Count'), PDFNumber.of(isRoot || original > 0 ? count : -count));
+    return 0;
   };
 
   process(root);
@@ -338,7 +338,7 @@ function fixOutlines(doc: PDFDocument, checker: DestinationChecker, rules: Actio
     doc.catalog.delete(N('Outlines'));
     return;
   }
-  fixCounts(root, true);
+  recomputeOutlineCounts(ctx, root);
 }
 
 // ---------------------------------------------------------------------------

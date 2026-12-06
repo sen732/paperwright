@@ -215,3 +215,87 @@ export function readThreads(doc: PDFDocument): ThreadReport[] {
   }
   return out;
 }
+
+export interface RawOutlineItem {
+  title: string;
+  /** Page index of an explicit destination (own /Dest or a GoTo action), null if it has none. */
+  page: number | null;
+  /** Destination type and parameters, e.g. "XYZ 100 200 null". */
+  destination: string | null;
+  /** Subtype of the action, when the item has one that is not a GoTo. */
+  action: string | null;
+  /** /Count as stored: > 0 open, < 0 closed, 0 when absent. */
+  count: number;
+  color: number[] | null;
+  flags: number;
+  hasStructureElement: boolean;
+  children: RawOutlineItem[];
+  /** Parent / Prev / Next pointers all agree with the position in the tree. */
+  linksConsistent: boolean;
+}
+
+/** Reads the outline straight from the file's objects (no pdf.js), including every link between items. */
+export function readOutlineRaw(doc: PDFDocument): { items: RawOutlineItem[]; rootCount: number; rootConsistent: boolean } {
+  const pages = pageIndexByRef(doc);
+  const rootRef = doc.catalog.get(N('Outlines'));
+  const root = dict(doc, rootRef);
+  if (!root) return { items: [], rootCount: 0, rootConsistent: true };
+  const seen = new Set<PDFDict>();
+  const readLevel = (parent: PDFDict, parentRef: PDFObject | undefined): { items: RawOutlineItem[]; consistent: boolean; first?: PDFObject; last?: PDFObject } => {
+    const out: RawOutlineItem[] = [];
+    let consistent = true;
+    let current = parent.get(N('First'));
+    const first = current;
+    let previous: PDFObject | undefined;
+    let last: PDFObject | undefined;
+    while (current && out.length < 200_000) {
+      const d = dict(doc, current);
+      if (!d || seen.has(d)) {
+        consistent = false;
+        break;
+      }
+      seen.add(d);
+      const parentPointer = d.get(N('Parent'));
+      const prevPointer = d.get(N('Prev'));
+      let ok = parentPointer instanceof PDFRef && parentRef instanceof PDFRef && key(parentPointer) === key(parentRef);
+      ok &&= previous === undefined ? prevPointer === undefined : prevPointer instanceof PDFRef && previous instanceof PDFRef && key(prevPointer) === key(previous);
+      let destArray: PDFArray | undefined = arr(doc, d.get(N('Dest')));
+      let action: string | null = null;
+      const a = dict(doc, d.get(N('A')));
+      if (a) {
+        const s = nameText(a.get(N('S')));
+        if (s === 'GoTo') destArray ??= arr(doc, a.get(N('D')));
+        else action = s ?? null;
+      }
+      const target = destArray?.get(0);
+      const sub = readLevel(d, current);
+      const title = d.get(N('Title'));
+      const colour = arr(doc, d.get(N('C')));
+      out.push({
+        title: title instanceof PDFString || (title as { decodeText?: () => string })?.decodeText ? (title as PDFString).decodeText() : '',
+        page: target instanceof PDFRef && pages.has(key(target)) ? (pages.get(key(target)) as number) : null,
+        destination: destArray ? list(destArray).slice(1).map((v) => (v instanceof PDFName ? v.decodeText() : v instanceof PDFNumber ? String(v.asNumber()) : 'null')).join(' ') : null,
+        action,
+        count: (d.get(N('Count')) as PDFNumber | undefined)?.asNumber() ?? 0,
+        color: colour ? list(colour).map((v) => (v as PDFNumber).asNumber()) : null,
+        flags: (d.get(N('F')) as PDFNumber | undefined)?.asNumber() ?? 0,
+        hasStructureElement: d.get(N('SE')) !== undefined,
+        children: sub.items,
+        linksConsistent: ok && sub.consistent,
+      });
+      previous = current;
+      last = current;
+      current = d.get(N('Next'));
+    }
+    return { items: out, consistent: consistent && out.every((i) => i.linksConsistent), first, last };
+  };
+  const level = readLevel(root, rootRef);
+  const lastPointer = root.get(N('Last'));
+  const lastOk = level.last === undefined ? lastPointer === undefined : lastPointer instanceof PDFRef && level.last instanceof PDFRef && key(lastPointer) === key(level.last);
+  return { items: level.items, rootCount: (root.get(N('Count')) as PDFNumber | undefined)?.asNumber() ?? 0, rootConsistent: level.consistent && lastOk };
+}
+
+/** Visible items below `items` as a reader would count them (open items show their children). */
+export function visibleOutlineCount(items: RawOutlineItem[]): number {
+  return items.reduce((sum, i) => sum + 1 + (i.count > 0 ? visibleOutlineCount(i.children) : 0), 0);
+}

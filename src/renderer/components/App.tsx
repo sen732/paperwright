@@ -59,9 +59,12 @@ export function App() {
     const registry = new ViewRegistry(pageParent, thumbParent);
     registryRef.current = registry;
     const unsubscribe = registry.subscribe(() => bump((n) => n + 1));
+    // Edited documents are updated in place instead of being rebuilt.
+    const unsubscribeViews = store.onViewChange(registry.handleViewChange);
     registry.sync(store.getSnapshot());
     return () => {
       unsubscribe();
+      unsubscribeViews();
       registry.destroyAll();
       registryRef.current = null;
       void store.closeAll();
@@ -242,7 +245,8 @@ export function App() {
   };
   const requestClose = (id: string): void => {
     const doc = store.get(id);
-    if (doc?.editState?.dirty) setModal({ kind: 'close', id });
+    // A change that is still being made counts as unsaved: closing now would silently throw it away.
+    if (doc?.editState?.dirty || doc?.editState?.busy) setModal({ kind: 'close', id });
     else void closeNow(id);
   };
   const closeNow = async (id: string): Promise<void> => {

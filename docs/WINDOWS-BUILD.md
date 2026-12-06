@@ -21,7 +21,7 @@ for the native helper; the finished app makes no network requests.
 git clone https://github.com/sen732/paperwright.git
 cd paperwright
 npm ci
-npm run build           # bundles main, preload and renderer into dist\
+npm run build           # bundles main, preload, renderer and the editing worker into dist\ (also builds the helper when its toolchain is found)
 npm run build:helper    # compiles dist\native\pw-replace.exe (+ .sha256, build.json)
 npm start               # launches the app with Electron
 ```
@@ -31,6 +31,17 @@ Custom toolchain location:
 
 `build.ps1` builds the helper twice and requires identical hashes, runs the host tests, and fails if the
 executable imports any networking DLL. It writes nothing outside `dist\native` and a temp folder.
+
+### Helper during `npm run build`
+
+`npm run build` no longer deletes `dist\native`. After bundling it makes sure a verified helper is there: if `pw-replace.exe`
+is missing, fails the SHA-256 check, or was built from an older `native\pw-replace` source (the build stamps the source hash
+in `pw-replace.source.sha256`), it rebuilds it with `build.ps1` when the toolchain exists (`PW_TOOLDIR`, or
+`C:\pw-experiment\tools\w64devkit`). Otherwise it prints a warning and the app will refuse to overwrite files until the
+helper exists. `npm run build -- --require-helper` (or `PAPERWRIGHT_REQUIRE_HELPER=1`) turns that warning into a failure;
+`PAPERWRIGHT_SKIP_HELPER_BUILD=1` skips the step (used by the browser tests). `npm run package:win` runs the same check.
+A running app looks for the helper again on each save and re-verifies it when the file changes, so building it no longer
+requires a restart.
 
 ## Package a runnable folder
 

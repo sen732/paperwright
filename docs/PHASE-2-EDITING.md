@@ -40,16 +40,39 @@ poppler `pdfinfo` and pdf.js (independent of the pdf-lib code that wrote them).
 
 ## Known limitations (documented, tested where stated)
 
-- Bookmarks of inserted or merged documents are **not** carried over (warning `bookmarks-not-copied`; the first document's bookmarks are kept).
+- Bookmarks of inserted or merged documents **are copied** (see "Bookmarks on insert and merge"). They are appended after the destination's own top-level bookmarks, not placed next to the insertion point. A source outline that is cyclic, too deep or too large is refused for copying with a `bookmarks-not-copied` warning (the pages are still inserted); `/SE` structure links are dropped; items whose destination cannot be resolved are dropped with a `bookmarks-destinations-dropped` warning, keeping headings that still have children.
 - Form fields are not duplicated by "Duplicate" (warning); fields travel with copied pages and are renamed on a name clash.
 - Deleting pages **prunes** the tag tree (accessibility structure) to the remaining pages: elements, marked-content and object references, ParentTree entries, IDTree names and `/Ref` links of removed pages go; everything else stays. The tree is removed (with a `tags-removed` warning saying why) only when none of the remaining pages has tagged content or the tree is too exotic to reason about. Rotation, move and duplicate keep it unchanged.
 - Page removal repairs a **fixed set of reference kinds** (see "Page-deletion root cause"). Any other structure that still references a removed page is refused by output validation, with the route named, never saved damaged. Not specially handled: structure destinations (`/SD`), Rendition/Movie actions that name annotations, OBJR entries for exotic objects, and a dead GoTo step followed by several `/Next` steps is only approximated.
 - Article-thread repair assumes beads are reachable through the thread's `/F` → `/N` chain.
 - A duplicated page continues the previous page's numbering run for page labels.
-- Edits run on the renderer's main thread (pdf-lib), so very large files will block the interface during an edit; moving the engine to a worker is planned.
+- Edits, analysis, extract, merge and split run in a Web Worker (see "Editing worker"). If the worker cannot start, work falls back to the interface thread (`WorkerEditRunner.startFailure` says why). Cancelling a running edit terminates the worker (the engine cannot be interrupted), so a fresh worker starts for the next job. Opening a file and rendering are not yet in this worker (pdf.js has its own).
 - Whole-document snapshot undo (default 100 steps / 768 MiB, reported when trimmed); a full-rewrite save, not an incremental one.
 - No crash-recovery of unsaved work (autosave) yet.
 - Real existing-text editing is **not implemented** and is not approximated with overlays or annotations.
+
+## Editing worker
+
+`src/engine/edit/edit-runner.ts` defines `EditRunner` (analyze, apply, merge, split) and `runEditTask`, the single place a task description maps to an engine call. `createInlineRunner()` runs it on the calling thread (tests, fallback). `src/renderer/workers/edit.worker.ts` is the worker entry (bundled to `dist/renderer/edit.worker.js`; the CSP's `worker-src 'self'` allows it), and `worker-edit-runner.ts` is the client:
+
+- jobs run **one at a time in submission order**; the worker keeps no document state;
+- input bytes are copied to the worker (the session keeps its own), result bytes are **transferred** back;
+- **progress** (`{label, fraction}`) is reported from `applyOperation`; a throwing listener never fails a job;
+- **cancel** (AbortSignal, `EditSession.cancelRunning()`, `EditSession.dispose()`) rejects the job as `cancelled` and terminates the worker; queued jobs survive and start a new worker. A result that arrives after cancel or dispose is ignored, and `EditSession` re-checks before it records history, so a result can never enter a closed document;
+- a worker **crash, error event or unreadable message** fails only the running job with `worker-crashed`; the next job starts a fresh worker. A worker that never answers once (cannot load) switches to inline execution and records `startFailure`;
+- `dispose()` rejects everything pending and terminates the worker. Closing a tab disposes its edit session;
+- closing a tab **while an edit is still running** asks to save/discard like unsaved changes do (the pending edit would otherwise be silently lost);
+- undo/redo are unavailable while an edit runs, and edits of one document are applied in order.
+
+Web Worker was chosen over an Electron utility process because the engine is pure `bytes -> bytes` (no Node APIs needed), transfer is cheap, and it needs no new IPC or main-process surface. A utility process remains an option for OCR or conversion work that needs native code. Tests: `tests/unit/worker-edit-runner.test.ts` (17, fake controllable worker running the real engine) and a browser test that the real bundled worker starts.
+
+## Bookmarks on insert and merge
+
+The source outline is prepared (named destinations resolved to explicit ones, `/SE` dropped, cycle/depth/size guards), copied through the same object copier that copies the pages (so destinations point at the copied pages), appended after the destination's top-level items with hierarchy, titles, colours, flags and open state preserved, dead destinations removed by the shared destination repair, and counts recomputed. `tests/engine/edit-bookmarks.test.ts` (8 tests) verifies with independent readers: subset inserts, a merge of three documents, a 977-page book, a cyclic outline, and later edits of a merged document.
+
+## In-place view update (flicker fix)
+
+Root cause and measurements: `docs/perf/flicker-baseline-cd60f38.md` and `docs/perf/after-inplace-update.md`. Edits no longer rebuild the viewer: the engine reports `pageMap` and `changedPages`, changed visible pages are drawn off-screen and swapped in one synchronous commit, unchanged pages keep their canvases, text layers, selection and focus. Regression tests: `tests/browser/visual-stability.test.ts` (12).
 
 ## Not done in this batch
 

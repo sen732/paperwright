@@ -3,7 +3,7 @@
 Authoritative requirements: [MASTER-VISION.md](MASTER-VISION.md). This file records
 what is true **now**. Nothing here is carried over from the lost original project.
 
-**Last updated:** 2026-12-05 (Phase 2 implementation section only; other rows as of their dates). Code baseline: `e483242` on `sen732/paperwright` `main`.
+**Last updated:** 2026-12-06 (Phase 2 implementation section only; other rows as of their dates). Work since `cd60f38` (development checkpoint, **Linux only; not verified on Windows or in real Electron**): in-place view updates (flicker fix), bookmark copy on insert/merge, helper build/discovery fixes, editing worker, viewer layout fix. Linux full suite on this work: 397 run, 397 passed, 0 failed, 0 skipped (one earlier run had a single `viewer.test.ts` failure; it is a CPU-load sensitivity of "keeps each tab's page position and zoom when switching away and back", reproduced on the previous commit `cd60f38` under the same load, so it predates this work and is not yet fixed).
 
 ## Evidence conventions
 

@@ -31,11 +31,26 @@ export interface EditResult {
   pageCount: number;
   /** For each page of the result, its index in the input document, or -1 if the page is new. */
   pageMap: number[];
+  /**
+   * Pages (of the result) that keep their position in `pageMap` but LOOK different, so a viewer must redraw them
+   * (rotation). Pages that are new (-1) are not listed: they are always drawn.
+   */
+  changedPages: number[];
   description: string;
   warnings: EditWarning[];
+}
+
+/** Where a long operation is, for a progress indicator. */
+export interface EditProgress {
+  /** Short plain-language description of the current step. */
+  label: string;
+  /** 0..1, monotonically increasing within one operation (or one step of a longer job). */
+  fraction: number;
 }
 
 export interface EditOptions {
   /** Used for the modification date; injectable for deterministic tests. */
   now?: Date;
+  /** Called as an operation moves through its steps. Never required; failures in it are ignored. */
+  onProgress?: (progress: EditProgress) => void;
 }

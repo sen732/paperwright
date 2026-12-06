@@ -1,0 +1,272 @@
+/**
+ * WorkerEditRunner: runs editing jobs in a Web Worker so that a large document never freezes the interface.
+ *
+ *  - Jobs run one at a time, in the order they were submitted (the worker holds no document state).
+ *  - Cancelling the running job (AbortSignal) terminates the worker, because the engine cannot be interrupted from inside;
+ *    queued jobs are not lost, and a fresh worker starts for the next job.
+ *  - A worker that crashes, fails to load, or sends something unreadable fails only the job it was running, with a
+ *    'worker-crashed' error. If the worker cannot even start, jobs fall back to running on this thread (slower for large
+ *    files, but the application keeps working) and `startFailure` says why.
+ *  - dispose() terminates the worker and rejects everything pending.
+ *
+ * The worker is created through an injected factory, so the same code is tested with a controllable fake and, in a real
+ * browser, with the real worker bundle.
+ */
+
+import { createInlineRunner, type EditRunner, type EditTask, type RunOptions } from '../../engine/edit/edit-runner';
+import type { MergeInput, SplitPart } from '../../engine/edit/operations';
+import type { DocumentAnalysis } from '../../engine/edit/analyze';
+import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
+import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
+import { PaperwrightError, USER_MESSAGES, makeError, type PaperwrightErrorCode } from '../../shared/errors';
+
+/** The part of the Web Worker interface that is used. */
+export interface WorkerLike {
+  postMessage(message: WorkerRequest, transfer?: Transferable[]): void;
+  terminate(): void;
+  onmessage: ((event: { data: WorkerResponse }) => void) | null;
+  onerror: ((event: { message?: string }) => void) | null;
+  onmessageerror: ((event: unknown) => void) | null;
+}
+
+interface Job {
+  id: number;
+  task: EditTask;
+  options: RunOptions;
+  resolve(value: unknown): void;
+  reject(error: unknown): void;
+  abortListener: (() => void) | null;
+  settled: boolean;
+}
+
+export interface WorkerEditRunnerStats {
+  /** Workers started so far (a restart after cancel or crash counts). */
+  started: number;
+  running: boolean;
+  queued: number;
+}
+
+export class WorkerEditRunner implements EditRunner {
+  private worker: WorkerLike | null = null;
+  private current: Job | null = null;
+  private readonly queue: Job[] = [];
+  private nextId = 1;
+  private disposed = false;
+  private started = 0;
+  private everRan = false;
+  private fallback: EditRunner | null = null;
+  /** Why the worker could not be started, once it is known. */
+  startFailure: string | null = null;
+
+  constructor(private readonly createWorker: () => WorkerLike) {}
+
+  get stats(): WorkerEditRunnerStats {
+    return { started: this.started, running: this.current !== null, queued: this.queue.length };
+  }
+
+  analyze(bytes: Uint8Array, options: RunOptions = {}): Promise<DocumentAnalysis> {
+    return this.submit({ type: 'analyze', bytes }, options) as Promise<DocumentAnalysis>;
+  }
+
+  apply(bytes: Uint8Array, operation: EditOperation, options: RunOptions & Pick<EditOptions, 'now'> = {}): Promise<EditResult> {
+    return this.submit({ type: 'apply', bytes, operation, ...(options.now ? { now: options.now } : {}) }, options) as Promise<EditResult>;
+  }
+
+  merge(inputs: MergeInput[], options: RunOptions & Pick<EditOptions, 'now'> = {}): Promise<EditResult> {
+    return this.submit({ type: 'merge', inputs, ...(options.now ? { now: options.now } : {}) }, options) as Promise<EditResult>;
+  }
+
+  split(bytes: Uint8Array, groups: number[][], options: RunOptions & Pick<EditOptions, 'now'> = {}): Promise<SplitPart[]> {
+    return this.submit({ type: 'split', bytes, groups, ...(options.now ? { now: options.now } : {}) }, options) as Promise<SplitPart[]>;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const job of [...this.queue]) this.settle(job, 'reject', makeError('cancelled'));
+    this.queue.length = 0;
+    if (this.current) this.settle(this.current, 'reject', makeError('cancelled'));
+    this.current = null;
+    this.stopWorker();
+  }
+
+  // -- internals --------------------------------------------------------------
+
+  private submit(task: EditTask, options: RunOptions): Promise<unknown> {
+    if (this.disposed || options.signal?.aborted) return Promise.reject(makeError('cancelled'));
+    if (this.fallback) return this.runInline(task, options);
+    return new Promise((resolve, reject) => {
+      const job: Job = { id: this.nextId++, task, options, resolve, reject, abortListener: null, settled: false };
+      if (options.signal) {
+        job.abortListener = () => this.abort(job);
+        options.signal.addEventListener('abort', job.abortListener, { once: true });
+      }
+      this.queue.push(job);
+      this.pump();
+    });
+  }
+
+  private runInline(task: EditTask, options: RunOptions): Promise<unknown> {
+    const inline = this.fallback ?? createInlineRunner();
+    switch (task.type) {
+      case 'analyze':
+        return inline.analyze(task.bytes, options);
+      case 'apply':
+        return inline.apply(task.bytes, task.operation, { ...options, ...(task.now ? { now: task.now } : {}) });
+      case 'merge':
+        return inline.merge(task.inputs, { ...options, ...(task.now ? { now: task.now } : {}) });
+      case 'split':
+        return inline.split(task.bytes, task.groups, { ...options, ...(task.now ? { now: task.now } : {}) });
+    }
+  }
+
+  private pump(): void {
+    if (this.current || this.disposed) return;
+    const job = this.queue.shift();
+    if (!job) return;
+    if (job.settled) {
+      this.pump();
+      return;
+    }
+    let worker: WorkerLike;
+    try {
+      worker = this.ensureWorker();
+    } catch (error) {
+      this.failToStart(error, job);
+      return;
+    }
+    this.current = job;
+    const request: WorkerRequest = { id: job.id, task: job.task };
+    try {
+      worker.postMessage(request);
+    } catch (error) {
+      // The job could not even be sent (for example it holds something that cannot be copied).
+      this.current = null;
+      this.settle(job, 'reject', makeError('worker-crashed', error));
+      this.stopWorker();
+      this.pump();
+    }
+  }
+
+  private ensureWorker(): WorkerLike {
+    if (this.worker) return this.worker;
+    const worker = this.createWorker();
+    this.started++;
+    worker.onmessage = (event) => this.onMessage(worker, event.data);
+    worker.onerror = (event) => this.onWorkerFailure(worker, event.message ?? 'the worker reported an error');
+    worker.onmessageerror = () => this.onWorkerFailure(worker, 'the worker sent a message that could not be read');
+    this.worker = worker;
+    return worker;
+  }
+
+  private onMessage(worker: WorkerLike, response: WorkerResponse): void {
+    if (worker !== this.worker) return; // a worker that was already replaced
+    const job = this.current;
+    if (!job || response.id !== job.id) return;
+    this.everRan = true;
+    if (response.kind === 'progress') {
+      try {
+        job.options.onProgress?.(response.progress);
+      } catch {
+        /* a broken listener must not disturb the job */
+      }
+      return;
+    }
+    this.current = null;
+    if (response.kind === 'result') {
+      this.settle(job, 'resolve', response.value);
+    } else {
+      const code = isErrorCode(response.code) ? response.code : 'unknown';
+      this.settle(job, 'reject', new PaperwrightError(code, response.userMessage || USER_MESSAGES[code], { cause: response.message }));
+    }
+    this.pump();
+  }
+
+  private onWorkerFailure(worker: WorkerLike, why: string): void {
+    if (worker !== this.worker) return;
+    const job = this.current;
+    this.current = null;
+    this.stopWorker();
+    if (job && !job.settled) {
+      if (!this.everRan && this.started === 1) {
+        // Never answered anything: the worker most likely could not be loaded at all.
+        this.failToStart(new Error(why), job);
+        return;
+      }
+      this.settle(job, 'reject', makeError('worker-crashed', new Error(why)));
+    }
+    this.pump();
+  }
+
+  /** The worker cannot run on this machine: say so once, and run jobs on this thread from now on. */
+  private failToStart(error: unknown, job: Job): void {
+    this.startFailure = error instanceof Error ? error.message : String(error);
+    this.fallback = createInlineRunner();
+    this.stopWorker();
+    this.current = null;
+    // Re-run the job that was waiting, and everything queued, on this thread.
+    const waiting = [job, ...this.queue.splice(0, this.queue.length)];
+    for (const w of waiting) {
+      if (w.settled) continue;
+      this.runInline(w.task, w.options).then(
+        (value) => this.settle(w, 'resolve', value),
+        (reason: unknown) => this.settle(w, 'reject', reason),
+      );
+    }
+  }
+
+  private abort(job: Job): void {
+    if (job.settled) return;
+    this.settle(job, 'reject', makeError('cancelled'));
+    const queued = this.queue.indexOf(job);
+    if (queued !== -1) {
+      this.queue.splice(queued, 1);
+      return;
+    }
+    if (this.current === job) {
+      // The engine cannot be interrupted from inside: stop the worker. The next job starts a fresh one.
+      this.current = null;
+      this.stopWorker();
+      this.pump();
+    }
+  }
+
+  private stopWorker(): void {
+    const worker = this.worker;
+    this.worker = null;
+    if (!worker) return;
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.onmessageerror = null;
+    try {
+      worker.terminate();
+    } catch {
+      /* already gone */
+    }
+  }
+
+  private settle(job: Job, how: 'resolve' | 'reject', value: unknown): void {
+    if (job.settled) return;
+    job.settled = true;
+    if (job.abortListener && job.options.signal) job.options.signal.removeEventListener('abort', job.abortListener);
+    if (how === 'resolve') job.resolve(value);
+    else job.reject(value);
+  }
+}
+
+const CODES = new Set<string>(Object.keys(USER_MESSAGES));
+function isErrorCode(code: string): code is PaperwrightErrorCode {
+  return CODES.has(code);
+}
+
+/** The runner for the desktop application: the bundled worker next to the page. */
+export function createBrowserEditRunner(baseUrl: string = document.baseURI): EditRunner {
+  if (typeof Worker === 'undefined') return createInlineRunner();
+  return new WorkerEditRunner(() => new Worker(new URL('edit.worker.js', baseUrl), { type: 'module' }) as unknown as WorkerLike);
+}
+
+let shared: EditRunner | null = null;
+/** One runner for the whole application. */
+export function getBrowserEditRunner(): EditRunner {
+  shared ??= createBrowserEditRunner();
+  return shared;
+}

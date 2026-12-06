@@ -6,9 +6,7 @@
  */
 
 import {
-  applyOperation,
-  mergeDocuments,
-  splitDocument,
+  defaultEditRunner,
   type EditOperation,
   type EditResult,
   type EditWarning,
@@ -27,6 +25,9 @@ export interface ControllerDeps {
   /** Whether to keep the previous version as a .bak file when saving over a file. */
   keepBackup?: () => boolean;
 }
+
+/** How the pages of an edited document relate to the ones before the edit. */
+type PageChange = { pageMap: number[]; changedPages: number[] };
 
 export interface MergeInput {
   name: string;
@@ -80,8 +81,11 @@ export class DocumentController {
     return doc;
   }
 
-  /** Replaces the viewer's session with one opened from the edit session's current bytes. */
-  private async reload(id: string, restorePage: number): Promise<void> {
+  /**
+   * Shows the edit session's current bytes. The viewer is updated in place from `change` (how the pages relate to
+   * the ones on screen); `page` is the page to scroll to, omitted to keep the reader's place.
+   */
+  private async reload(id: string, page: number | undefined, change: PageChange | null): Promise<void> {
     const doc = this.store.get(id);
     if (!doc?.edit) return;
     const bytes = doc.edit.bytes;
@@ -93,8 +97,12 @@ export class DocumentController {
       await session.destroy();
       throw error;
     }
-    this.store.patch(id, { restorePage });
-    const old = this.store.replaceSession(id, session, info, bytes.length);
+    const old = this.store.replaceSession(id, session, info, bytes.length, {
+      pageMap: change?.pageMap ?? null,
+      changedPages: change?.changedPages ?? [],
+      ...(page !== undefined ? { page } : {}),
+    });
+    // Null when a view took over: it destroys the old session once it no longer shows it.
     if (old) await old.destroy();
   }
 
@@ -107,16 +115,19 @@ export class DocumentController {
       try {
         result = await doc.edit.apply(operation);
       } catch (error) {
-        this.store.setNotice(messageOf(error));
+        // A cancelled edit (the tab was closed, the work was stopped on purpose) is not a failure to report.
+        if (!(error instanceof PaperwrightError && error.code === 'cancelled')) this.store.setNotice(messageOf(error));
         return false;
       }
       try {
-        await this.reload(id, currentPage(result));
+        await this.reload(id, currentPage(result), result);
       } catch (error) {
         // The edited file cannot be displayed: do not keep it.
         doc.edit.undo();
         try {
-          await this.reload(id, 1);
+          // The screen never showed the failed edit, so it already matches the restored bytes: nothing moved.
+          const count = doc.edit.getSnapshot().pageCount;
+          await this.reload(id, undefined, { pageMap: Array.from({ length: count }, (_, i) => i), changedPages: [] });
         } catch {
           /* the previous state was displayable a moment ago */
         }
@@ -136,7 +147,7 @@ export class DocumentController {
       const moved = direction === 'undo' ? doc.edit.undo() : doc.edit.redo();
       if (!moved) return false;
       try {
-        await this.reload(id, 1);
+        await this.reload(id, undefined, doc.edit.lastMove);
         return true;
       } catch (error) {
         this.store.setNotice(messageOf(error));
@@ -226,7 +237,7 @@ export class DocumentController {
     const doc = this.editable(id);
     if (!doc?.edit) return false;
     try {
-      const result = await applyOperation(doc.edit.bytes, { kind: 'extract', pages });
+      const result = await defaultEditRunner().apply(doc.edit.bytes, { kind: 'extract', pages });
       this.store.setNotice(warningsText(result.warnings));
       return await this.exportAndOpen(result.bytes, `${baseName(doc.name)} (extract)`);
     } catch (error) {
@@ -241,7 +252,7 @@ export class DocumentController {
       return false;
     }
     try {
-      const result = await mergeDocuments(inputs.map((i) => ({ name: i.name, bytes: i.bytes })));
+      const result = await defaultEditRunner().merge(inputs.map((i) => ({ name: i.name, bytes: i.bytes })));
       this.store.setNotice(warningsText(result.warnings));
       return await this.exportAndOpen(result.bytes, 'Merged');
     } catch (error) {
@@ -259,7 +270,7 @@ export class DocumentController {
       return false;
     }
     try {
-      const parts = await splitDocument(doc.edit.bytes, groups);
+      const parts = await defaultEditRunner().split(doc.edit.bytes, groups);
       const result = await api.exportPdfParts(
         parts.map((p) => p.bytes),
         baseName(doc.name),

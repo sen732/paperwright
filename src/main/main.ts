@@ -17,7 +17,7 @@ import { ALL_IPC_CHANNELS } from '../shared/ipc';
 import { createIpcHandlers } from './ipc-handlers';
 import { commitFile } from './save/file-committer';
 import { createProcessLauncher } from './save/helper-client';
-import { locateReplaceHelper } from './save/helper-locator';
+import { createHelperProvider } from './save/helper-provider';
 import { buildWebPreferences } from './window-config';
 import {
   APP_ENTRY_URL,
@@ -59,7 +59,9 @@ function registerAppProtocol(): void {
 let dirtyCount = 0;
 
 function registerIpc(): void {
-  const helper = locateReplaceHelper({
+  // The helper is looked up again whenever it was not usable (or its file changed), so building it while Paperwright is
+  // running takes effect on the next save without a restart.
+  const helperProvider = createHelperProvider({
     platform: process.platform,
     env: process.env,
     searchDirs: [path.join(process.resourcesPath ?? '', 'native'), path.join(here, '..', 'native')],
@@ -78,16 +80,26 @@ function registerIpc(): void {
           return undefined;
         }
       },
+      signature: (candidate) => {
+        try {
+          const s = statSync(candidate);
+          return { size: s.size, mtimeMs: s.mtimeMs };
+        } catch {
+          return undefined;
+        }
+      },
     },
   });
-  const launcher = helper.state === 'ready' ? createProcessLauncher(helper.path) : undefined;
-  const helperProblem = helper.state === 'missing' || helper.state === 'invalid' ? helper.message : undefined;
   const handlers = createIpcHandlers({
     onDirtyCount: (count) => {
       dirtyCount = count;
     },
-    commit: (target, bytes, options) =>
-      commitFile(target, bytes, { platform: process.platform, launcher, helperProblem }, options),
+    commit: (target, bytes, options) => {
+      const helper = helperProvider.current();
+      const launcher = helper.state === 'ready' ? createProcessLauncher(helper.path) : undefined;
+      const helperProblem = helper.state === 'missing' || helper.state === 'invalid' ? helper.message : undefined;
+      return commitFile(target, bytes, { platform: process.platform, launcher, helperProblem }, options);
+    },
     dialog: {
       showSaveDialog: (options) => {
         const parent = BrowserWindow.getFocusedWindow();

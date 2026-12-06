@@ -19,7 +19,7 @@ import {
   type PageLayout,
 } from '../../shared/layout';
 import { clampZoom, resolveScale, zoomIn, zoomOut, type ZoomMode } from '../../shared/zoom';
-import { PageView, type PageRenderParams } from './page-view';
+import { PageView, paramsKey, type PageRenderParams, type PreparedPage } from './page-view';
 
 export interface ViewerState {
   numPages: number;
@@ -31,6 +31,37 @@ export interface ViewerState {
   /** Pages currently holding a rendered canvas. */
   renderedPages: number[];
   error: string | null;
+}
+
+/** The edited document and how its pages relate to the ones on screen. */
+export interface ViewUpdate {
+  session: PdfDocumentSession;
+  /** For each page of the new document, its index in the document on screen, or -1 for a page that must be drawn. */
+  pageMap: number[];
+  /** New-document indices that keep their place in `pageMap` but changed appearance (rotation). */
+  changedPages: number[];
+  /** 1-based page to scroll to afterwards. Omitted: keep the reader's place. */
+  page?: number;
+}
+
+/** An update whose new drawings are finished off-screen: `commit()` puts everything on screen in one synchronous step. */
+export interface PreparedViewUpdate {
+  commit(): void;
+  cancel(): void;
+}
+
+/** Makes `parent`'s children equal `wanted` (in order) while moving as few nodes as possible. */
+export function syncChildren(parent: HTMLElement, wanted: readonly Node[]): void {
+  let cursor: ChildNode | null = parent.firstChild;
+  for (const node of wanted) {
+    if (node === cursor) cursor = cursor.nextSibling;
+    else parent.insertBefore(node, cursor);
+  }
+  while (cursor) {
+    const next: ChildNode | null = cursor.nextSibling;
+    parent.removeChild(cursor);
+    cursor = next;
+  }
 }
 
 export interface DocumentViewerOptions {
@@ -51,7 +82,7 @@ const RENDER_MARGIN = 600;
 
 export class DocumentViewer {
   private readonly container: HTMLElement;
-  private readonly session: PdfDocumentSession;
+  private session: PdfDocumentSession;
   private readonly scheduler: RenderScheduler;
   private readonly ownsScheduler: boolean;
   private readonly dpr: () => number;
@@ -162,6 +193,146 @@ export class DocumentViewer {
     this.goToPage(this.currentPage);
   }
 
+
+  /**
+   * Phase one of an in-place update after the document was edited: draws what must be (re)drawn off-screen and
+   * resolves when it is ready. Nothing on screen has changed yet. Unchanged pages keep their drawings.
+   */
+  async prepareUpdate(update: ViewUpdate, geometries: PageGeometry[]): Promise<PreparedViewUpdate> {
+    const noop: PreparedViewUpdate = { commit: () => undefined, cancel: () => undefined };
+    if (this.destroyed) return noop;
+
+    const count = geometries.length;
+    const changed = new Set(update.changedPages);
+    const claimed = new Set<number>();
+    const reuse: Array<PageView | null> = update.pageMap.map((old) => {
+      if (old < 0 || old >= this.pages.length || claimed.has(old)) return null;
+      claimed.add(old);
+      return this.pages[old] as PageView;
+    });
+    const doc = this.container.ownerDocument;
+    const fresh: Array<PageView | null> = reuse.map((existing, i) => (existing ? null : new PageView(i + 1, doc)));
+
+    // Where the reader will be: the same page (and place on it) if it still exists, else the page now at that position.
+    const oldIndex = this.currentPage - 1;
+    let anchor = update.pageMap.indexOf(oldIndex);
+    let fraction = 0;
+    if (update.page !== undefined) anchor = Math.min(Math.max(1, update.page), count) - 1;
+    else if (anchor >= 0) {
+      const top = this.layout.offsets[oldIndex] ?? 0;
+      const height = this.layout.heights[oldIndex] ?? 0;
+      fraction = height > 0 ? Math.min(1, Math.max(0, (this.scroller.scrollTop - top) / height)) : 0;
+    } else anchor = Math.min(oldIndex, count - 1);
+    anchor = Math.max(0, anchor);
+
+    const sizes = geometries.map((g) => rotatedSize(g.size, this.rotation));
+    const scale = this.computeScale(sizes, anchor + 1);
+    const layout = computeLayout(sizes, scale, { gap: this.gap, padding: this.padding });
+    const scrollTop =
+      update.page !== undefined
+        ? scrollOffsetForPage(layout, anchor, this.padding)
+        : (layout.offsets[anchor] ?? 0) + fraction * (layout.heights[anchor] ?? 0);
+    const range = visiblePageRange(layout, scrollTop, this.scroller.clientHeight, this.margin);
+    const params: PageRenderParams = { scale, rotation: this.rotation, outputScale: this.dpr() };
+    const key = paramsKey(params);
+
+    const controller = new AbortController();
+    const prepared = new Map<number, PreparedPage>();
+    const jobs: Array<Promise<void>> = [];
+    if (range) {
+      for (let i = range.first; i <= range.last; i++) {
+        const view = reuse[i] ?? fresh[i];
+        if (!view) continue;
+        const stale = reuse[i] === null || changed.has(i) || view.renderedParamsKey !== key || !view.hasBitmap;
+        if (!stale) continue;
+        const task = this.scheduler.schedule(`prep-${update.session.id}-${i}`, -1000 + Math.abs(i - anchor), async (signal) => {
+          const forward = (): void => controller.abort();
+          signal.addEventListener('abort', forward, { once: true });
+          try {
+            const result = await view.prepare(update.session, i + 1, params, controller.signal);
+            if (result) prepared.set(i, result);
+          } finally {
+            signal.removeEventListener('abort', forward);
+          }
+        });
+        jobs.push(task.promise);
+      }
+    }
+    const discardAll = (): void => {
+      controller.abort();
+      for (const p of prepared.values()) p.discard();
+      prepared.clear();
+    };
+    try {
+      await Promise.all(jobs);
+    } catch (error) {
+      discardAll();
+      if (isCancellation(error)) return noop;
+      throw error;
+    }
+    if (controller.signal.aborted || this.destroyed) {
+      discardAll();
+      return noop;
+    }
+
+    let done = false;
+    return {
+      cancel: () => {
+        if (done) return;
+        done = true;
+        discardAll();
+        for (const view of fresh) view?.destroy();
+      },
+      commit: () => {
+        if (done) return;
+        done = true;
+        if (this.destroyed) {
+          discardAll();
+          for (const view of fresh) view?.destroy();
+          return;
+        }
+        for (const page of this.pages) this.scheduler.cancel(`page-${this.session.id}-${page.pageNumber}`);
+        const next = reuse.map((existing, i) => existing ?? (fresh[i] as PageView));
+        const kept = new Set(next);
+        for (const page of this.pages) if (!kept.has(page)) page.destroy();
+        next.forEach((page, i) => {
+          page.renumber(i + 1);
+          if (changed.has(i)) page.markStale();
+        });
+        for (const [i, drawing] of prepared) (next[i] as PageView).adopt(drawing);
+        // A changed page that is not on screen must not keep an out-of-date drawing in memory.
+        next.forEach((page, i) => {
+          if (changed.has(i) && !prepared.has(i)) page.release();
+        });
+        this.session = update.session;
+        this.geometries = geometries;
+        this.pages = next;
+        syncChildren(this.content, next.map((p) => p.element));
+        this.currentPage = anchor + 1;
+        this.applyLayout(scale, layout);
+        this.scroller.scrollTop = scrollTop;
+        this.refreshRenderSet();
+        this.emit();
+      },
+    };
+  }
+
+  /** Shows a prepared layout: box sizes and positions of every page. */
+  private applyLayout(scale: number, layout: PageLayout): void {
+    this.scale = scale;
+    this.layout = layout;
+    this.content.style.height = `${layout.totalHeight}px`;
+    this.content.style.width = `${Math.max(layout.maxWidth + this.padding * 2, 0)}px`;
+    // Read the width once, after the container is sized and before any page is written: reading it per page forces the
+    // browser to re-lay-out the whole document for every page (quadratic on long documents).
+    const contentWidth = this.content.clientWidth || layout.maxWidth + this.padding * 2;
+    this.pages.forEach((page, i) => {
+      page.setBox(layout.widths[i] ?? 0, layout.heights[i] ?? 0);
+      page.element.style.top = `${layout.offsets[i] ?? 0}px`;
+      page.element.style.left = `${Math.max(this.padding, (contentWidth - (layout.widths[i] ?? 0)) / 2)}px`;
+    });
+  }
+
   zoomIn(): void {
     this.setZoom(zoomIn(this.scale));
   }
@@ -235,14 +406,14 @@ export class DocumentViewer {
     return this.geometries.map((g) => rotatedSize(g.size, this.rotation));
   }
 
-  private computeScale(sizes: Size[]): number {
+  private computeScale(sizes: Size[], currentPage = this.currentPage): number {
     const bounds = this.scroller.getBoundingClientRect();
     const container = { width: this.scroller.clientWidth || bounds.width, height: this.scroller.clientHeight || bounds.height };
     const widest = sizes.reduce<Size>(
       (best, s) => (s.width > best.width ? s : best),
       sizes[0] ?? { width: 1, height: 1 },
     );
-    const current = sizes[this.currentPage - 1] ?? widest;
+    const current = sizes[currentPage - 1] ?? widest;
     const reference = this.zoomMode === 'fit-page' ? current : widest;
     return resolveScale(this.zoomMode, this.customZoom, container, reference, {
       padding: this.padding,

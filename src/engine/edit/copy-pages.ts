@@ -21,26 +21,21 @@ import {
 import { N, arrayOf, dictOf, isName, items, refKey, resolve, textOf } from './pdf-objects';
 import { fixDestinations, materializeInheritedAttributes, namedDestinations, pruneFormFields, type RefSet } from './structure';
 import { rebuildPageTree } from './page-tree';
+import { copyOutline, explicitDestination, prepareOutlineForCopy } from './outlines';
 import type { EditWarning } from './types';
 
 interface CopierInternals {
   traversedObjects: Map<unknown, unknown>;
 }
 
-function inlineNamedDestinations(src: PDFDocument): void {
+/**
+ * Turns named destinations of link annotations into explicit ones: the names belong to the source document and
+ * would mean something else (or nothing) in the destination.
+ */
+function inlineNamedDestinations(src: PDFDocument, named: ReadonlyMap<string, PDFObject>): void {
   const ctx = src.context;
-  const named = namedDestinations(src);
   if (named.size === 0) return;
-  const explicit = (dest: PDFObject | undefined): PDFObject | undefined => {
-    const r = resolve(ctx, dest);
-    let key: string | undefined;
-    if (r instanceof PDFName) key = r.decodeText();
-    else if (r instanceof PDFString || r instanceof PDFHexString) key = textOf(ctx, r);
-    if (key === undefined) return undefined;
-    const target = resolve(ctx, named.get(key));
-    if (target instanceof PDFDict) return resolve(ctx, target.get(N('D')));
-    return target instanceof PDFArray ? target : undefined;
-  };
+  const explicit = (dest: PDFObject | undefined): PDFObject | undefined => explicitDestination(ctx, named, dest);
   for (const page of src.getPages()) {
     for (const annot of items(arrayOf(ctx, page.node.get(N('Annots'))))) {
       const dict = dictOf(ctx, annot);
@@ -141,7 +136,11 @@ export function copyPagesInto(
   const keep = new Set(selected.map((p) => refKey(p.ref)));
   const removed: RefSet = new Set(srcPages.map((p) => refKey(p.ref)).filter((k) => !keep.has(k)));
 
-  inlineNamedDestinations(src);
+  // Names are resolved before anything is pruned: they belong to the source document.
+  const named = namedDestinations(src);
+  inlineNamedDestinations(src, named);
+  const outline = prepareOutlineForCopy(src, named);
+  if (outline.unsafe) src.catalog.delete(N('Outlines'));
   rebuildPageTree(src, selected.map((p) => p.ref));
   fixDestinations(src, removed);
   pruneFormFields(src);
@@ -168,11 +167,19 @@ export function copyPagesInto(
   if (hasWidgets) {
     registerFields(dest, newRefs, dictOf(src.context, src.catalog.get(N('AcroForm'))), copier);
   }
-  if (src.catalog.get(N('Outlines')) !== undefined) {
+  if (outline.unsafe) {
     warnings.push({
       code: 'bookmarks-not-copied',
-      message: 'Bookmarks of the inserted document were not carried over.',
+      message: `Bookmarks of the inserted document were not carried over because ${outline.unsafe}.`,
     });
+  } else if (src.catalog.get(N('Outlines')) !== undefined) {
+    copyOutline(dest, src, copier);
+    if (outline.unresolved > 0) {
+      warnings.push({
+        code: 'bookmarks-destinations-dropped',
+        message: `${outline.unresolved} bookmark${outline.unresolved === 1 ? '' : 's'} of the inserted document pointed at a named destination that does not exist and now ${outline.unresolved === 1 ? 'has' : 'have'} no target.`,
+      });
+    }
   }
   return { refs: newRefs, warnings };
 }

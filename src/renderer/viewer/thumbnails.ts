@@ -5,6 +5,8 @@
 
 import type { PageGeometry, PdfDocumentSession } from '../../engine/pdf/engine';
 import { renderPage } from '../../engine/render/page-renderer';
+import type { PreparedViewUpdate, ViewUpdate } from './document-viewer';
+import { syncChildren } from './document-viewer';
 import { RenderScheduler } from '../../engine/render/scheduler';
 import { isCancellation } from '../../shared/errors';
 import { rotatedSize, type Rotation } from '../../shared/geometry';
@@ -24,6 +26,13 @@ export interface ThumbnailStripOptions {
   onMove?: (pages: number[], before: number) => void;
 }
 
+interface ThumbItem {
+  button: HTMLButtonElement;
+  canvas: HTMLCanvasElement;
+  label: HTMLSpanElement;
+  renderedKey: string | null;
+}
+
 export const PAGE_DRAG_TYPE = 'application/x-paperwright-pages';
 const THUMB_GAP = 14;
 const THUMB_PADDING = 10;
@@ -33,18 +42,14 @@ const THUMB_PRIORITY_BASE = 1000;
 
 export class ThumbnailStrip {
   private readonly options: ThumbnailStripOptions;
-  private readonly session: PdfDocumentSession;
+  private session: PdfDocumentSession;
   private readonly scheduler: RenderScheduler;
   private readonly ownsScheduler: boolean;
   private readonly thumbWidth: number;
   private readonly dpr: () => number;
   private readonly scroller: HTMLDivElement;
   private readonly content: HTMLDivElement;
-  private items: Array<{
-    button: HTMLButtonElement;
-    canvas: HTMLCanvasElement;
-    renderedKey: string | null;
-  }> = [];
+  private items: ThumbItem[] = [];
   private geometries: PageGeometry[] = [];
   private layout: PageLayout = { offsets: [], heights: [], widths: [], totalHeight: 0, maxWidth: 0 };
   private rotation: Rotation = 0;
@@ -164,30 +169,7 @@ export class ThumbnailStrip {
     this.geometries = await this.session.getAllPageGeometries();
     if (this.destroyed) return;
     const doc = this.options.container.ownerDocument;
-    this.items = this.geometries.map((g) => {
-      const button = doc.createElement('button');
-      button.type = 'button';
-      button.className = 'pw-thumb';
-      button.dataset.page = String(g.pageNumber);
-      button.setAttribute('role', 'option');
-      button.setAttribute('aria-label', `Page ${g.pageNumber}`);
-      const canvas = doc.createElement('canvas');
-      canvas.width = 0; // avoid the 300x150 default backing store until rendered
-      canvas.height = 0;
-      const label = doc.createElement('span');
-      label.className = 'pw-thumb-label';
-      label.textContent = String(g.pageNumber);
-      button.append(canvas, label);
-      button.addEventListener('click', (event) => this.handleClick(g.pageNumber, event));
-      button.draggable = true;
-      button.addEventListener('dragstart', (event) => {
-        if (!this.picked.has(g.pageNumber)) this.setSelection([g.pageNumber]);
-        event.dataTransfer?.setData(PAGE_DRAG_TYPE, this.selection.join(','));
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-      });
-      button.addEventListener('dragend', () => this.hideIndicator());
-      return { button, canvas, renderedKey: null };
-    });
+    this.items = this.geometries.map((g) => this.createItem(g.pageNumber, doc));
     this.content.replaceChildren(...this.items.map((i) => i.button), this.indicator);
     this.scroller.addEventListener('scroll', this.onScroll, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
@@ -195,6 +177,220 @@ export class ThumbnailStrip {
       this.resizeObserver.observe(this.scroller);
     }
     this.relayout();
+  }
+
+
+  private createItem(pageNumber: number, doc: Document): ThumbItem {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'pw-thumb';
+    button.dataset.page = String(pageNumber);
+    button.setAttribute('role', 'option');
+    button.setAttribute('aria-label', `Page ${pageNumber}`);
+    const canvas = doc.createElement('canvas');
+    canvas.width = 0; // avoid the 300x150 default backing store until rendered
+    canvas.height = 0;
+    const label = doc.createElement('span');
+    label.className = 'pw-thumb-label';
+    label.textContent = String(pageNumber);
+    button.append(canvas, label);
+    // Handlers read the page number from the element: the same button is reused when pages move.
+    const numberOf = (): number => Number(button.dataset.page);
+    button.addEventListener('click', (event) => this.handleClick(numberOf(), event));
+    button.draggable = true;
+    button.addEventListener('dragstart', (event) => {
+      if (!this.picked.has(numberOf())) this.setSelection([numberOf()]);
+      event.dataTransfer?.setData(PAGE_DRAG_TYPE, this.selection.join(','));
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    });
+    button.addEventListener('dragend', () => this.hideIndicator());
+    return { button, canvas, label, renderedKey: null };
+  }
+
+  private renumber(item: ThumbItem, pageNumber: number): void {
+    item.button.dataset.page = String(pageNumber);
+    item.button.setAttribute('aria-label', `Page ${pageNumber}`);
+    item.label.textContent = String(pageNumber);
+  }
+
+  private scaleOf(g: PageGeometry): number {
+    const size = rotatedSize(g.size, this.rotation);
+    return size.width > 0 ? this.thumbWidth / size.width : 1;
+  }
+
+  /**
+   * Phase one of an in-place update (see DocumentViewer.prepareUpdate): the thumbnails that changed or are new are
+   * drawn off-screen; the rest keep their drawings and their elements (and so focus and selection).
+   */
+  async prepareUpdate(update: ViewUpdate, geometries: PageGeometry[]): Promise<PreparedViewUpdate> {
+    const noop: PreparedViewUpdate = { commit: () => undefined, cancel: () => undefined };
+    if (this.destroyed) return noop;
+    const changed = new Set(update.changedPages);
+    const claimed = new Set<number>();
+    const reuse: Array<ThumbItem | null> = update.pageMap.map((old) => {
+      if (old < 0 || old >= this.items.length || claimed.has(old)) return null;
+      claimed.add(old);
+      return this.items[old] as ThumbItem;
+    });
+    const doc = this.options.container.ownerDocument;
+    const fresh: Array<ThumbItem | null> = reuse.map((existing, i) => (existing ? null : this.createItem(i + 1, doc)));
+    const next = reuse.map((existing, i) => existing ?? (fresh[i] as ThumbItem));
+
+    const sizes = geometries.map((g) => {
+      const s = rotatedSize(g.size, this.rotation);
+      const scale = this.scaleOf(g);
+      return { width: s.width * scale, height: s.height * scale + LABEL_HEIGHT };
+    });
+    const layout = computeLayout(sizes, 1, { gap: THUMB_GAP, padding: THUMB_PADDING });
+    const range = visiblePageRange(layout, this.scroller.scrollTop, this.scroller.clientHeight, RENDER_MARGIN);
+    const dpr = this.dpr();
+    const controller = new AbortController();
+    const drawn = new Map<number, { canvas: HTMLCanvasElement; key: string }>();
+    const jobs: Array<Promise<void>> = [];
+    if (range) {
+      for (let i = range.first; i <= range.last; i++) {
+        const item = next[i] as ThumbItem;
+        const g = geometries[i] as PageGeometry;
+        const key = `${this.scaleOf(g).toFixed(4)}|${this.rotation}|${dpr.toFixed(3)}`;
+        if (reuse[i] !== null && !changed.has(i) && item.renderedKey === key) continue;
+        const task = this.scheduler.schedule(`thumb-prep-${update.session.id}-${i}`, THUMB_PRIORITY_BASE - 500 + i, async (signal) => {
+          const forward = (): void => controller.abort();
+          signal.addEventListener('abort', forward, { once: true });
+          const staging = doc.createElement('canvas');
+          try {
+            const page = await update.session.getPage(i + 1);
+            if (controller.signal.aborted) return;
+            const handle = renderPage(page, { scale: this.scaleOf(g), viewRotation: this.rotation, outputScale: dpr, canvas: staging });
+            const onAbort = (): void => handle.cancel();
+            controller.signal.addEventListener('abort', onAbort, { once: true });
+            try {
+              await handle.promise;
+            } finally {
+              controller.signal.removeEventListener('abort', onAbort);
+            }
+            if (controller.signal.aborted) return;
+            drawn.set(i, { canvas: staging, key });
+          } finally {
+            signal.removeEventListener('abort', forward);
+            if (!drawn.has(i)) {
+              staging.width = 0;
+              staging.height = 0;
+            }
+          }
+        });
+        jobs.push(task.promise);
+      }
+    }
+    const discardAll = (): void => {
+      controller.abort();
+      for (const d of drawn.values()) {
+        d.canvas.width = 0;
+        d.canvas.height = 0;
+      }
+      drawn.clear();
+    };
+    try {
+      await Promise.all(jobs);
+    } catch (error) {
+      discardAll();
+      if (isCancellation(error)) return noop;
+      throw error;
+    }
+    if (controller.signal.aborted || this.destroyed) {
+      discardAll();
+      return noop;
+    }
+
+    let done = false;
+    return {
+      cancel: () => {
+        if (done) return;
+        done = true;
+        discardAll();
+      },
+      commit: () => {
+        if (done) return;
+        done = true;
+        if (this.destroyed) {
+          discardAll();
+          return;
+        }
+        for (let i = 0; i < this.items.length; i++) this.scheduler.cancel(this.key(i + 1));
+        const oldNumberOf = new Map<ThumbItem, number>(this.items.map((item, i) => [item, i + 1]));
+        const kept = new Set(next);
+        for (const item of this.items) {
+          if (!kept.has(item)) {
+            item.canvas.width = 0;
+            item.canvas.height = 0;
+            item.button.remove();
+          }
+        }
+        // Selection follows the pages it was on; pages that no longer exist drop out.
+        const picked = new Set<number>();
+        next.forEach((item, i) => {
+          const was = oldNumberOf.get(item);
+          if (was !== undefined && this.picked.has(was)) picked.add(i + 1);
+        });
+        const anchorItem = this.items[this.anchor - 1];
+        const anchorAt = anchorItem ? next.indexOf(anchorItem) : -1;
+        this.anchor = anchorAt >= 0 ? anchorAt + 1 : Math.min(this.anchor, next.length);
+
+        this.session = update.session;
+        this.geometries = geometries;
+        this.items = next;
+        next.forEach((item, i) => {
+          this.renumber(item, i + 1);
+          if (changed.has(i)) item.renderedKey = null;
+        });
+        for (const [i, d] of drawn) {
+          const item = next[i] as ThumbItem;
+          item.canvas.width = d.canvas.width;
+          item.canvas.height = d.canvas.height;
+          item.canvas.style.width = d.canvas.style.width;
+          item.canvas.style.height = d.canvas.style.height;
+          item.canvas.getContext('2d')?.drawImage(d.canvas, 0, 0);
+          item.renderedKey = d.key;
+          d.canvas.width = 0;
+          d.canvas.height = 0;
+        }
+        drawn.clear();
+        next.forEach((item, i) => {
+          if (changed.has(i) && item.renderedKey === null) {
+            item.canvas.width = 0;
+            item.canvas.height = 0;
+          }
+        });
+        syncChildren(this.content, [...next.map((item) => item.button), this.indicator]);
+        this.picked = picked;
+        this.selectedPage = Math.min(this.selectedPage, next.length);
+        this.relayoutKeepingBitmaps();
+        this.paintPicked();
+        this.options.onSelectionChange?.(this.selection);
+      },
+    };
+  }
+
+  /** Positions every thumbnail for the current geometries without discarding drawings that are still valid. */
+  private relayoutKeepingBitmaps(): void {
+    if (this.destroyed) return;
+    const sizes = this.geometries.map((g) => {
+      const s = rotatedSize(g.size, this.rotation);
+      const scale = this.scaleOf(g);
+      return { width: s.width * scale, height: s.height * scale + LABEL_HEIGHT };
+    });
+    this.layout = computeLayout(sizes, 1, { gap: THUMB_GAP, padding: THUMB_PADDING });
+    this.content.style.height = `${this.layout.totalHeight}px`;
+    this.items.forEach((item, i) => {
+      const g = this.geometries[i];
+      if (!g) return;
+      const s = rotatedSize(g.size, this.rotation);
+      const scale = this.scaleOf(g);
+      item.button.style.top = `${this.layout.offsets[i] ?? 0}px`;
+      item.button.style.width = `${this.thumbWidth}px`;
+      item.canvas.style.width = `${s.width * scale}px`;
+      item.canvas.style.height = `${s.height * scale}px`;
+    });
+    this.refresh();
   }
 
   get renderedPages(): number[] {

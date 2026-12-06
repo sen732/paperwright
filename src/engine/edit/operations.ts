@@ -300,7 +300,16 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
  * or the result fails validation.
  */
 export async function applyOperation(bytes: Uint8Array, op: EditOperation, options: EditOptions = {}): Promise<EditResult> {
+  const progress = (label: string, fraction: number): void => {
+    try {
+      options.onProgress?.({ label, fraction });
+    } catch {
+      /* a broken progress listener must never fail an edit */
+    }
+  };
+  progress('Reading the document', 0.05);
   const { doc } = await loadForEdit(bytes);
+  progress('Applying the change', 0.3);
   try {
     materializeInheritedAttributes(doc);
     const labelsBefore = capturePageLabels(doc);
@@ -313,6 +322,7 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     const newKeys = new Set(planned.leaves.map(refKey));
     const removed: RefSet = new Set(oldKeys.filter((k) => !newKeys.has(k)));
     const warnings = planned.warnings;
+    progress('Updating bookmarks, links and tags', 0.5);
     if (removed.size > 0) {
       fixDestinations(doc, removed);
       pruneFormFields(doc);
@@ -329,6 +339,7 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     if (op.kind !== 'rotate') remapPageLabels(doc, labelsBefore, planned.pageMap);
     pruneUnreachable(doc);
 
+    progress('Saving the result', 0.65);
     const now = options.now ?? new Date();
     doc.setModificationDate(now);
     refreshFileIdentifier(doc);
@@ -339,8 +350,11 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
       rotations: planned.rotations ?? planned.pageMap.map((old) => (old >= 0 ? normalizeAngle(before[old]?.rotation ?? 0) : undefined)),
       sizes: planned.pageMap.map((old) => (old >= 0 ? { width: before[old]?.width ?? 0, height: before[old]?.height ?? 0 } : undefined)),
     };
+    progress('Checking the result', 0.85);
     await validateEditedDocument(out, expectation);
-    return { bytes: out, pageCount: planned.leaves.length, pageMap: planned.pageMap, description: describeOperation(op), warnings };
+    progress('Done', 1);
+    const changedPages = op.kind === 'rotate' ? normalizeSelection(op.pages, planned.leaves.length) : [];
+    return { bytes: out, pageCount: planned.leaves.length, pageMap: planned.pageMap, changedPages, description: describeOperation(op), warnings };
   } catch (error) {
     if (error instanceof PaperwrightError) throw error;
     throw makeError('edit-failed', error);
@@ -393,7 +407,7 @@ export async function mergeDocuments(inputs: readonly MergeInput[], options: Edi
   }
   const finalCount = (await loadForEdit(bytes)).doc.getPageCount();
   await validateEditedDocument(bytes, { pageCount: finalCount });
-  return { bytes, pageCount: finalCount, pageMap, description: `Merge ${plural(inputs.length, 'document')}`, warnings };
+  return { bytes, pageCount: finalCount, pageMap, changedPages: [], description: `Merge ${plural(inputs.length, 'document')}`, warnings };
 }
 
 export interface SplitPart {

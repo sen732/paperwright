@@ -38,10 +38,27 @@ export interface StoreSnapshot {
 
 type Listener = () => void;
 
+/** A replaced viewer session, with how its pages relate to the session being replaced. */
+export interface ViewChange {
+  id: string;
+  /** Value of `viewVersion` after this change. */
+  version: number;
+  session: PdfDocumentSession;
+  /** New page -> index on screen before, -1 for a page to draw. Null: unknown (everything is drawn, still without a blank frame). */
+  pageMap: number[] | null;
+  changedPages: number[];
+  /** 1-based page to scroll to; omitted keeps the reader's place. */
+  page?: number;
+}
+
+/** Returns true when the listener takes over showing the change (and destroying the session it replaces). */
+export type ViewChangeListener = (change: ViewChange) => boolean;
+
 export class DocumentStore {
   private snapshot: StoreSnapshot = { documents: [], activeId: null, notice: null };
   private readonly listeners = new Set<Listener>();
   private readonly editUnsubscribers = new Map<string, () => void>();
+  private readonly viewListeners = new Set<ViewChangeListener>();
 
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener);
@@ -85,12 +102,31 @@ export class DocumentStore {
     });
   }
 
-  /** Swaps the viewer session after the bytes changed. Returns the old session for the caller to destroy. */
-  replaceSession(id: string, session: PdfDocumentSession, info: PdfDocumentInfo | null, sizeBytes: number): PdfDocumentSession | null {
+  /** A view registers to update in place instead of being rebuilt when a document's session is replaced. */
+  onViewChange = (listener: ViewChangeListener): (() => void) => {
+    this.viewListeners.add(listener);
+    return () => this.viewListeners.delete(listener);
+  };
+
+  /**
+   * Swaps the viewer session after the bytes changed. Returns the old session for the caller to destroy, or null when
+   * a view took over (it destroys the old session once it no longer shows it) or the document is gone.
+   */
+  replaceSession(
+    id: string,
+    session: PdfDocumentSession,
+    info: PdfDocumentInfo | null,
+    sizeBytes: number,
+    change: { pageMap: number[] | null; changedPages: number[]; page?: number } = { pageMap: null, changedPages: [] },
+  ): PdfDocumentSession | null {
     const old = this.snapshot.documents.find((d) => d.id === id);
     if (!old) return null;
-    this.patch(id, { session, info, sizeBytes, viewVersion: (old.viewVersion ?? 0) + 1 });
-    return old.session;
+    const version = (old.viewVersion ?? 0) + 1;
+    this.patch(id, { session, info, sizeBytes, viewVersion: version });
+    const event: ViewChange = { id, version, session, pageMap: change.pageMap, changedPages: change.changedPages, ...(change.page !== undefined ? { page: change.page } : {}) };
+    let handled = false;
+    for (const listener of [...this.viewListeners]) if (listener(event)) handled = true;
+    return handled ? null : old.session;
   }
 
   get dirtyDocuments(): OpenDocument[] {
@@ -114,6 +150,7 @@ export class DocumentStore {
     this.set({ ...this.snapshot, documents, activeId });
     this.editUnsubscribers.get(id)?.();
     this.editUnsubscribers.delete(id);
+    closing?.edit?.dispose(); // anything still running for this document is stopped and can never finish into it
     await closing?.session.destroy();
   }
 
@@ -123,6 +160,7 @@ export class DocumentStore {
     this.set({ documents: [], activeId: null, notice: null });
     for (const unsubscribe of this.editUnsubscribers.values()) unsubscribe();
     this.editUnsubscribers.clear();
+    for (const d of all) d.edit?.dispose();
     await Promise.all(all.map((d) => d.session.destroy()));
   }
 

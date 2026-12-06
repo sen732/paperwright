@@ -8,10 +8,29 @@
  * `maxHistoryDepth`, and the oldest snapshots are dropped first.
  */
 
-import { PaperwrightError } from '../../shared/errors';
-import { analyzeDocument, type Refusal } from './analyze';
-import { applyOperation } from './operations';
-import type { EditOperation, EditOptions, EditResult, EditWarning } from './types';
+import { PaperwrightError, makeError } from '../../shared/errors';
+import type { Refusal } from './analyze';
+import { defaultEditRunner, type EditRunner } from './edit-runner';
+import type { EditOperation, EditOptions, EditProgress, EditResult, EditWarning } from './types';
+
+/** How the pages of one state relate to the pages of the state shown before it (what a viewer needs to update in place). */
+export interface PageTransition {
+  /** For each page of the new state, its index in the previous state, or -1 if the page has to be drawn from scratch. */
+  pageMap: number[];
+  /** Pages (new indices) that keep their place in `pageMap` but must be redrawn. */
+  changedPages: number[];
+}
+
+/** The transition that undoes `forward` (new state back to the previous one). */
+export function invertTransition(forward: PageTransition, previousPageCount: number): PageTransition {
+  const pageMap: number[] = new Array<number>(previousPageCount).fill(-1);
+  forward.pageMap.forEach((old, i) => {
+    if (old >= 0 && old < previousPageCount) pageMap[old] = i;
+  });
+  const changed = new Set(forward.changedPages);
+  const changedPages = pageMap.flatMap((i, j) => (i >= 0 && changed.has(i) ? [j] : []));
+  return { pageMap, changedPages };
+}
 
 interface State {
   id: number;
@@ -19,6 +38,8 @@ interface State {
   pageCount: number;
   /** What produced this state (shown as "Undo <label>"). */
   label: string;
+  /** Relation to the state before it (absent for the opened state). */
+  fromPrevious?: PageTransition;
 }
 
 export interface SessionSnapshot {
@@ -39,9 +60,11 @@ export interface SessionSnapshot {
   busy: boolean;
 }
 
-export interface EditSessionOptions extends EditOptions {
+export interface EditSessionOptions extends Pick<EditOptions, 'now'> {
   maxHistoryDepth?: number;
   maxHistoryBytes?: number;
+  /** Where the work runs: inline by default, a worker in the desktop app. */
+  runner?: EditRunner;
 }
 
 type Listener = () => void;
@@ -56,6 +79,9 @@ export class EditSession {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<Listener>();
   private snapshot: SessionSnapshot;
+  private moved: PageTransition | null = null;
+  private disposed = false;
+  private readonly aborts = new Set<AbortController>();
 
   private constructor(
     initial: Uint8Array,
@@ -70,8 +96,9 @@ export class EditSession {
 
   /** Analyses the bytes; a document that may not be edited is opened read-only with its reasons. */
   static async open(bytes: Uint8Array, options: EditSessionOptions = {}): Promise<EditSession> {
-    const { analysis } = await analyzeDocument(bytes);
-    return new EditSession(bytes, analysis.pageCount, analysis.refusals, options);
+    const runner = options.runner ?? defaultEditRunner();
+    const analysis = await runner.analyze(bytes);
+    return new EditSession(bytes, analysis.pageCount, analysis.refusals, { ...options, runner });
   }
 
   subscribe = (listener: Listener): (() => void) => {
@@ -128,36 +155,67 @@ export class EditSession {
    * one at a time. Rejects (leaving the session unchanged) if the document is
    * not editable or the operation fails.
    */
-  apply(operation: EditOperation): Promise<EditResult> {
-    const run = async (): Promise<EditResult> => {
+  apply(operation: EditOperation, run?: { onProgress?: (progress: EditProgress) => void }): Promise<EditResult> {
+    const runner = this.options.runner ?? defaultEditRunner();
+    const abort = new AbortController();
+    this.aborts.add(abort);
+    const job = async (): Promise<EditResult> => {
+      if (this.disposed || abort.signal.aborted) throw makeError('cancelled');
       if (this.refusals.length > 0) {
         const refusal = this.refusals[0] as Refusal;
         throw new PaperwrightError(refusal.code, refusal.reason);
       }
-      const result = await applyOperation(this.bytes, operation, this.options);
+      const result = await runner.apply(this.bytes, operation, {
+        signal: abort.signal,
+        ...(this.options.now ? { now: this.options.now } : {}),
+        ...(run?.onProgress ? { onProgress: run.onProgress } : {}),
+      });
+      // A result that arrives after the session was closed must not become history.
+      if (this.disposed || abort.signal.aborted) throw makeError('cancelled');
       this.states = this.states.slice(0, this.cursor + 1);
-      this.states.push({ id: this.nextId++, bytes: result.bytes, pageCount: result.pageCount, label: result.description });
+      this.states.push({
+        id: this.nextId++,
+        bytes: result.bytes,
+        pageCount: result.pageCount,
+        label: result.description,
+        fromPrevious: { pageMap: result.pageMap, changedPages: result.changedPages },
+      });
       this.cursor = this.states.length - 1;
       this.enforceLimits();
       return result;
     };
     this.running++;
     this.publish();
-    const task = this.queue.then(run, run);
+    const task = this.queue.then(job, job);
     this.queue = task.then(
       () => undefined,
       () => undefined,
     );
     return task.finally(() => {
+      this.aborts.delete(abort);
       this.running--;
-      this.publish();
+      if (!this.disposed) this.publish();
     });
+  }
+
+  /** Stops the operation that is running and any queued behind it; each rejects as cancelled. History is untouched. */
+  cancelRunning(): void {
+    for (const abort of this.aborts) abort.abort();
+  }
+
+  /** The document was closed: nothing running or queued may complete into it. */
+  dispose(): void {
+    this.disposed = true;
+    this.cancelRunning();
+    this.listeners.clear();
   }
 
   /** Steps back one edit. Returns false when there is nothing to undo or an edit is running. */
   undo(): boolean {
     if (this.running > 0 || this.cursor === 0) return false;
+    const leaving = this.current();
     this.cursor--;
+    this.moved = leaving.fromPrevious ? invertTransition(leaving.fromPrevious, this.current().pageCount) : null;
     this.publish();
     return true;
   }
@@ -165,8 +223,14 @@ export class EditSession {
   redo(): boolean {
     if (this.running > 0 || this.cursor >= this.states.length - 1) return false;
     this.cursor++;
+    this.moved = this.current().fromPrevious ?? null;
     this.publish();
     return true;
+  }
+
+  /** How the pages changed in the last undo or redo (null if unknown), so the viewer can update in place. */
+  get lastMove(): PageTransition | null {
+    return this.moved;
   }
 
   /**

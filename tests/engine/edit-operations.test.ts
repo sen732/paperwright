@@ -250,7 +250,16 @@ describe('insert pages from another document', () => {
     const aNumbers = ins.texts.map((t) => (/^APage (\d)/.exec(t.replace(/\s+/g, ' ')) ? 1 : 0));
     assert.deepEqual(aNumbers, [1, 0, 0, 1, 1, 1]);
     await assertNoGarbageObjects(r.bytes);
-    assert.ok(r.warnings.some((w) => w.code === 'bookmarks-not-copied'));
+    // Bookmarks: A's own are untouched (pages shifted by the insertion); B's follow them, pointing at the copied pages.
+    // B1 was not copied but its section B2 was, so B1 stays as a heading; B3's section (B4) was not copied and is gone.
+    assert.equal(r.warnings.some((w) => w.code === 'bookmarks-not-copied'), false, 'bookmarks are copied, not dropped');
+    const outline = ins.outline.map((n) => ({ title: n.title, page: n.page, items: n.items.map((c) => ({ title: c.title, page: c.page })) }));
+    assert.deepEqual(outline, [
+      { title: 'ABookmark 1', page: 0, items: [{ title: 'ABookmark 2', page: 3 }] },
+      { title: 'ABookmark 3', page: 4, items: [{ title: 'ABookmark 4', page: 5 }] },
+      { title: 'BBookmark 1', page: null, items: [{ title: 'BBookmark 2', page: 1 }] },
+      { title: 'BBookmark 3', page: 2, items: [] },
+    ]);
   });
 
   it('copies form fields along with the pages and renames a field whose name is already taken', async () => {

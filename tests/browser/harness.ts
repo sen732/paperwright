@@ -26,7 +26,7 @@ export function buildApp(): Promise<void> {
     execFile(
       process.execPath,
       ['--import', 'tsx', path.join(root, 'scripts', 'build.ts')],
-      { cwd: root, timeout: BUILD_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+      { cwd: root, env: { ...process.env, PAPERWRIGHT_SKIP_HELPER_BUILD: '1' }, timeout: BUILD_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         if (!error) {
           resolve();
@@ -134,6 +134,9 @@ export async function openApp(
       externalRequests.push(url);
     }
   });
+  // tsx/esbuild wraps named functions in a __name() helper that does not exist inside the page; callbacks passed to
+  // page.evaluate / waitForFunction would otherwise fail with "__name is not defined".
+  await page.addInitScript('window.__name = (f) => f;');
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (event) => {
       console.error(

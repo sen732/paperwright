@@ -12,13 +12,16 @@ import { cp, mkdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureNativeHelper } from './helper-build-lib';
+import { nodeHelperDeps } from './helper-build-node';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 const require = createRequire(import.meta.url);
 const pdfjsDir = path.dirname(require.resolve('pdfjs-dist/package.json'));
 
-await rm(dist, { recursive: true, force: true });
+// dist/native holds the separately built native helper: a rebuild of the application must not delete it.
+for (const part of ['renderer', 'main', 'preload']) await rm(path.join(dist, part), { recursive: true, force: true });
 await mkdir(path.join(dist, 'renderer', 'pdfjs'), { recursive: true });
 
 // Renderer bundle.
@@ -30,6 +33,20 @@ await build({
   platform: 'browser',
   target: 'chrome130',
   jsx: 'automatic',
+  sourcemap: true,
+  minify: false,
+  define: { 'process.env.NODE_ENV': '"production"' },
+  logLevel: 'warning',
+});
+
+// Editing worker (module worker next to the page; the CSP allows worker-src 'self').
+await build({
+  entryPoints: [path.join(root, 'src/renderer/workers/edit.worker.ts')],
+  outfile: path.join(dist, 'renderer/edit.worker.js'),
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome130',
   sourcemap: true,
   minify: false,
   define: { 'process.env.NODE_ENV': '"production"' },
@@ -85,3 +102,13 @@ await build({
 });
 
 console.log('Build complete:', path.relative(root, dist));
+
+// Windows: make sure the native helper exists and matches its sources (builds it when the toolchain is installed).
+// Tests set PAPERWRIGHT_SKIP_HELPER_BUILD so that building the web app for a browser test never compiles anything.
+if (process.env.PAPERWRIGHT_SKIP_HELPER_BUILD !== '1') {
+  const result = ensureNativeHelper(nodeHelperDeps(root));
+  if (result.state === 'unavailable') {
+    console.warn(`WARNING: ${result.message}\nThe application was built, but on Windows it cannot overwrite existing files until the helper exists (Save As still works).`);
+    if (process.env.PAPERWRIGHT_REQUIRE_HELPER === '1' || process.argv.includes('--require-helper')) process.exit(1);
+  }
+}

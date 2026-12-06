@@ -5,11 +5,16 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureNativeHelper } from './helper-build-lib';
+import { nodeHelperDeps } from './helper-build-node';
 import { assemblePackage } from './package-win-lib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] ?? path.join(root, 'release', 'Paperwright-win32-x64'));
 try {
+  // The package must contain a verified helper built from the current sources: build it now if it is missing or old.
+  const helper = ensureNativeHelper(nodeHelperDeps(root));
+  if (helper.state === 'unavailable') throw new Error(helper.message);
   const result = assemblePackage({
     root,
     electronDist: path.join(root, 'node_modules', 'electron', 'dist'),
