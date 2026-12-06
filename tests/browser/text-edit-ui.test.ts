@@ -393,4 +393,93 @@ describe('edit text', () => {
       await app.close();
     }
   });
+
+  // Words written one operation each, with the spaces only implied: the way many word processors write text (Windows report
+  // at 484d05d, where each word became its own tiny paragraph and the editor opened on one word).
+  async function wordsContent(rows: string[], x0 = 72, y0 = 700): Promise<string> {
+    const { PDFDocument, StandardFonts } = await import('pdf-lib');
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    let ops = '';
+    rows.forEach((row, i) => {
+      let x = x0;
+      let prev = x0;
+      ops += ` BT /F1 12 Tf ${x0} ${y0 - i * 14.4} Td`;
+      row.split(' ').forEach((w, j) => {
+        if (j > 0) x += font.widthOfTextAtSize(' ', 12) + 1.5;
+        ops += ` ${(x - prev).toFixed(3)} 0 Td (${w}) Tj`;
+        prev = x;
+        x += font.widthOfTextAtSize(w, 12);
+      });
+      ops += ' ET';
+    });
+    return ops;
+  }
+  const ROWS = ['Word processors often write every word as its own operation and', 'leave the spaces out of the file, only moving the next word along,', 'so a paragraph is hundreds of tiny pieces.'];
+
+  for (const dpr of [1, 1.5, 2]) {
+    it(`end to end at display scale ${dpr}: click a word-by-word paragraph, type, commit, save, reopen, and the text is changed`, async () => {
+      let file = '';
+      const { app, page, bridge } = await openEditorApp({ deviceScaleFactor: dpr });
+      try {
+        const base = await buildPdf([{ content: await wordsContent(ROWS, 150, 400), fonts: [helvetica()] }]);
+        const marked = (await applyOperation(base, { kind: 'stamp', pages: [0], specs: [WM_SPEC] as never })).bytes;
+        file = writeDoc(`words-${dpr}.pdf`, marked);
+        await openOnDisk(page, bridge, [file], 1);
+        await waitForPageRendered(page, 1);
+        await enterMode(page);
+        assert.equal(await boxes(page).count(), 1, 'the whole paragraph is one editable box, not one box per word');
+        await boxes(page).first().scrollIntoViewIfNeeded();
+        const box = (await boxes(page).first().boundingBox())!;
+        assert.ok(box.width > 200 && box.height > 30, `the box covers the paragraph (${box.width}x${box.height})`);
+        const zoom = await zoomLabel(page);
+        const scroll = await scrollState(page);
+        await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.3);
+        const area = page.getByLabel('Edit text');
+        await area.waitFor();
+        // The editor exists, is visible, on top, focused and holds the whole paragraph.
+        const state = await page.evaluate(() => {
+          const a = document.querySelector('.pw-edittext') as HTMLTextAreaElement;
+          const r = a.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + 4);
+          return { focused: document.activeElement === a, onTop: top === a, w: r.width, h: r.height, value: a.value };
+        });
+        assert.ok(state.focused, 'the editor has the keyboard focus');
+        assert.ok(state.onTop, 'the editor is the topmost element where it is drawn');
+        assert.ok(state.w > 200 && state.h > 30, `the editor is large enough to use (${state.w}x${state.h})`);
+        assert.equal(state.value, ROWS.join(' '));
+        assert.equal(await zoomLabel(page), zoom, 'zoom unchanged');
+        assert.deepEqual(await scrollState(page), scroll, 'scroll unchanged');
+        // Type like in a text editor: the typed characters appear in the editor, then Enter applies them to the PDF.
+        await area.press('Control+End');
+        await page.keyboard.type(' Typed with the real keyboard.');
+        assert.match(await area.inputValue(), /hundreds of tiny pieces\. Typed with the real keyboard\.$/);
+        await page.keyboard.press('Enter');
+        await expectDirty(page, true);
+        await until(page, async () => (await page.locator('.pw-page[data-page="1"] .textLayer').first().textContent())?.includes('keyboard.') === true, 'the page to show the typed text');
+        await button(page, 'Save').click();
+        await expectDirty(page, false);
+        const saved = await onDisk(file);
+        await assertValidPdf(saved, 1, 'words paragraph edited');
+        assert.match((await textOf(saved)).replace(/\s+/g, ' '), /hundreds of tiny pieces\. Typed with the real keyboard\./);
+        assert.match(await textOf(saved), /CONFIDENTIAL/);
+      } finally {
+        await app.close();
+      }
+      // Reopen the saved file in a fresh application: the change is in the file, the paragraph is still one editable box.
+      const again = await openEditorApp({ deviceScaleFactor: dpr });
+      try {
+        await openOnDisk(again.page, again.bridge, [file], 1);
+        await waitForPageRendered(again.page, 1);
+        await enterMode(again.page);
+        assert.equal(await boxes(again.page).count(), 1, 'after reopening, the paragraph is still one editable box');
+        await boxes(again.page).first().scrollIntoViewIfNeeded();
+        const b = (await boxes(again.page).first().boundingBox())!;
+        await again.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+        assert.match(await again.page.getByLabel('Edit text').inputValue(), /hundreds of tiny pieces\. Typed with the real keyboard\.$/);
+        assert.deepEqual(again.app.problems, []);
+      } finally {
+        await again.app.close();
+      }
+    });
+  }
 });

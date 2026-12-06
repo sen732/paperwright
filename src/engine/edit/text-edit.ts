@@ -11,7 +11,7 @@ import { pageContentStreams, readPageText, type ContentStream, type PageText, ty
 import type { TextFont } from '../content/fonts';
 import { writeContentStreams } from './content-write';
 import { visibleBox } from './page-boxes';
-import { blockIssue, lineText, paragraphText, planBlocks } from './text-layout';
+import { blockIssue, continues, lineText, paragraphText, planBlocks, virtualSpaces } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -107,18 +107,6 @@ export function displayRect(ctx: PDFContext, page: PDFDict, rotation: number, ru
   return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
-const JOIN_GAP = 0.12;
-const em = (r: TextRun): number => r.fontSize * Math.abs(r.matrix[0]);
-
-function joins(a: TextRun, b: TextRun): boolean {
-  const ea = em(a);
-  const eb = em(b);
-  if (!(ea > 0) || Math.abs(ea - eb) > 0.1 * ea) return false;
-  if (Math.abs(a.matrix[5] - b.matrix[5]) > 0.15 * ea) return false;
-  const gap = b.matrix[4] - (a.matrix[4] + a.advance);
-  return Math.abs(gap) <= JOIN_GAP * ea;
-}
-
 /** Groups consecutive editable runs that continue one another. A run that cannot be edited ends a line. */
 export function groupLines(runs: readonly TextRun[]): TextRun[][] {
   const groups: TextRun[][] = [];
@@ -133,11 +121,19 @@ export function groupLines(runs: readonly TextRun[]): TextRun[][] {
       continue;
     }
     const previous = current[current.length - 1];
-    if (previous && !joins(previous, r)) flush();
+    if (previous && !continues(previous, r)) flush();
     current.push(r);
   }
   flush();
   return groups;
+}
+
+/** A web font stack that looks like the PDF font: by name when it is known, otherwise by what the font says it is. */
+function familyFor(name: string, flags: number): string {
+  if (/courier|mono|consolas|lucida console/i.test(name) || (flags & 1) !== 0) return 'Courier New, Courier, monospace';
+  if (/times|serif|georgia|garamond|cambria|caladea|palatino|minion|book|roman|century|baskerville|didot/i.test(name) && !/sans/i.test(name)) return 'Times New Roman, Times, serif';
+  if ((flags & 2) !== 0 && !/arial|helvetica|calibri|carlito|verdana|tahoma|segoe/i.test(name)) return 'Times New Roman, Times, serif';
+  return 'Arial, Helvetica, sans-serif';
 }
 
 /** Lists the text of one page for the interface. */
@@ -183,9 +179,9 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
         baseline,
         firstLeft: origin(ref)[0],
         bodyLeft: origin(secondLine ? (secondLine[0] as TextRun) : ref)[0],
-        fontFamily: /courier|mono/i.test(name) ? 'Courier New, Courier, monospace' : /times|serif|georgia|garamond|cambria|palatino|minion/i.test(name) && !/sans/i.test(name) ? 'Times New Roman, Times, serif' : 'Arial, Helvetica, sans-serif',
-        bold: /bold|black|heavy|semibold/i.test(name),
-        italic: /italic|oblique/i.test(name),
+        fontFamily: familyFor(name, ref.font?.flags ?? 0),
+        bold: /bold|black|heavy|semibold/i.test(name) || ((ref.font?.flags ?? 0) & 262144) !== 0,
+        italic: /italic|oblique/i.test(name) || ((ref.font?.flags ?? 0) & 64) !== 0,
         color: ref.color,
         reflowable: issue === null,
         reason: issue,
@@ -276,88 +272,170 @@ export interface TextEditOutcome {
   warnings: EditWarning[];
 }
 
+/** A change to the bytes of one content stream. */
+export interface ByteEdit {
+  streamIndex: number;
+  s: number;
+  e: number;
+  text: string;
+}
+
+interface PlannedRun {
+  run: TextRun;
+  text: string;
+}
+
+/**
+ * One pass of editing over a page's text. Runs are planned (their new characters encoded and the byte change worked out),
+ * then all changes are made together, the result is read back, and only then is it written. Reading the page and the
+ * document's fonts happens once however many runs change.
+ */
+export class TextEditSession {
+  readonly streams: ContentStream[];
+  readonly page: PageText;
+  private readonly parsed = new Map<number, ReturnType<typeof parseContent>>();
+  private readonly usedByFont = new Map<string, ReadonlySet<number>>();
+
+  constructor(
+    readonly doc: PDFDocument,
+    readonly leaf: PDFDict,
+  ) {
+    this.streams = pageContentStreams(doc.context, leaf);
+    try {
+      this.page = readPageText(doc.context, leaf, this.streams);
+    } catch (error) {
+      if (error instanceof ContentSyntaxError) throw refuse(`the page's drawing instructions could not be read safely (${error.message})`);
+      throw error;
+    }
+  }
+
+  run(id: string, expected?: string): TextRun {
+    const run = this.page.runs.find((r) => r.id === id);
+    if (!run) throw refuse('that text is no longer on the page');
+    if (expected !== undefined && run.text !== expected) throw refuse('the text on the page is not what you were editing; it has changed');
+    if (!run.editable) throw refuse(run.reason ?? 'it is not editable');
+    return run;
+  }
+
+  used(font: TextFont): ReadonlySet<number> {
+    const key = font.ref ?? font.baseFont;
+    let used = this.usedByFont.get(key);
+    if (!used) {
+      used = usedCodesInDocument(this.doc, font, this.page);
+      this.usedByFont.set(key, used);
+    }
+    return used;
+  }
+
+  ops(streamIndex: number): ReturnType<typeof parseContent> {
+    let ops = this.parsed.get(streamIndex);
+    if (!ops) {
+      ops = parseContent((this.streams[streamIndex] as ContentStream).bytes);
+      this.parsed.set(streamIndex, ops);
+    }
+    return ops;
+  }
+
+  /** The byte change that makes `run` show `text`. Refuses when the font cannot show it. */
+  plan(run: TextRun, text: string): { planned: PlannedRun; edit: ByteEdit } {
+    if (typeof text !== 'string' || text.length > 20000) throw refuse('the new text is too long');
+    if (/[\u0000-\u001f\u007f]/.test(text)) throw refuse('the new text has a line break or control character');
+    const font = run.font;
+    const encoded = font.encode(text, this.used(font));
+    if ('missing' in encoded) {
+      const shown = encoded.missing.slice(0, 8).map((c) => `“${c}”`).join(' ');
+      throw refuse(
+        `the font “${font.baseFont || run.fontResource}” does not have ${encoded.missing.length === 1 ? 'the character' : 'the characters'} ${shown}${font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`,
+      );
+    }
+    const next = encoded.codes;
+    const old = run.codes;
+    let prefix = 0;
+    while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < old.length - prefix && suffix < next.length - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
+    const middle = next.slice(prefix, next.length - suffix);
+    const stream = this.streams[run.streamIndex] as ContentStream;
+    const op = this.ops(run.streamIndex)[run.opIndex];
+    if (!op) throw refuse('the page changed while it was being edited');
+    const perCode = font.bytesPerCode;
+    let edit: { s: number; e: number; text: string };
+    if (op.op === 'TJ') {
+      const array = op.args[0];
+      if (!array || array.t !== 'arr') throw refuse('the text operation is not written in a form that can be edited');
+      edit = { s: array.s, e: array.e, text: rebuildArray(array, perCode, prefix, old.length, suffix, middle, stream.bytes) };
+    } else {
+      const operand = op.args[op.op === '"' ? 2 : 0];
+      if (!operand || operand.t !== 'str') throw refuse('the text operation is not written in a form that can be edited');
+      edit = { s: operand.s, e: operand.e, text: hexString(bytesOf(next, perCode)) };
+    }
+    return { planned: { run, text }, edit: { streamIndex: run.streamIndex, ...edit } };
+  }
+
+  /**
+   * Makes all the changes, proves that the page reads back with exactly the new text in every changed run (and `added` more
+   * text operations), then writes it. Returns the page as read back.
+   */
+  commit(planned: PlannedRun[], edits: ByteEdit[], added = 0): PageText {
+    const byStream = new Map<number, ByteEdit[]>();
+    for (const e of edits) byStream.set(e.streamIndex, [...(byStream.get(e.streamIndex) ?? []), e]);
+    const changed = new Map<number, Uint8Array>();
+    for (const [index, list] of byStream) {
+      const sorted = [...list].sort((a, b) => a.s - b.s || a.e - b.e);
+      for (let i = 1; i < sorted.length; i++) if ((sorted[i] as ByteEdit).s < (sorted[i - 1] as ByteEdit).e) throw refuse('two changes overlap, so nothing was applied');
+      changed.set(index, replaceRanges((this.streams[index] as ContentStream).bytes, sorted));
+    }
+    const replaced = this.streams.map((s, i) => (changed.has(i) ? { ref: s.ref, bytes: changed.get(i) as Uint8Array } : s));
+    let check: PageText;
+    try {
+      check = readPageText(this.doc.context, this.leaf, replaced, new Map());
+    } catch {
+      throw refuse('the result could not be read back, so it was not applied');
+    }
+    if (check.runs.length !== this.page.runs.length + added) throw refuse('the result changed the number of text operations unexpectedly, so it was not applied');
+    for (const p of planned) {
+      const after = check.runs.find((r) => r.streamIndex === p.run.streamIndex && r.opIndex === p.run.opIndex);
+      if (!after || after.text !== p.text) throw refuse('the result did not read back as the new text, so it was not applied');
+    }
+    writeContentStreams(this.doc.context, this.leaf, this.streams, changed);
+    return check;
+  }
+
+  /** What the reader should be told after the runs were changed: width changes and new overlaps. */
+  warnings(planned: PlannedRun[], check: PageText): EditWarning[] {
+    const out: EditWarning[] = [];
+    let delta = 0;
+    let overlaps = false;
+    for (const p of planned) {
+      const after = check.runs.find((r) => r.streamIndex === p.run.streamIndex && r.opIndex === p.run.opIndex);
+      if (!after) continue;
+      delta += after.advance - p.run.advance;
+      const same = (r: TextRun, o: TextRun): boolean => r.streamIndex === o.streamIndex && r.opIndex === o.opIndex;
+      const hit = (r: TextRun, o: TextRun): boolean => r.text.trim().length > 0 && r.box.x0 < o.box.x1 && r.box.x1 > o.box.x0 && r.box.y0 < o.box.y1 && r.box.y1 > o.box.y0;
+      const touching = check.runs.filter((r) => !same(r, after) && !planned.some((q) => same(r, q.run)) && hit(r, after));
+      const before = this.page.runs.filter((r) => r.id !== p.run.id && !planned.some((q) => q.run.id === r.id) && hit(r, p.run));
+      if (touching.length > before.length) overlaps = true;
+    }
+    if (Math.abs(delta) > 0.5) {
+      out.push({
+        code: 'text-width-changed',
+        message: `The edited text is ${Math.abs(delta).toFixed(1)} points ${delta > 0 ? 'wider' : 'narrower'} than before. Text after it on the same line was not moved.`,
+      });
+    }
+    if (overlaps) out.push({ code: 'text-overlap', message: 'The edited text now overlaps other text on the page. Shorten it or move the other text.' });
+    return out;
+  }
+}
+
 /** Applies one text edit to the page leaf. Throws a PaperwrightError (with a reason) when it must not be done. */
 export function editRunText(doc: PDFDocument, leaf: PDFDict, rotation: number, request: TextEditRequest): TextEditOutcome {
-  const ctx = doc.context;
-  if (typeof request.text !== 'string' || request.text.length > 2000) throw refuse('the new text is too long');
-  if (/[\u0000-\u001f\u007f]/.test(request.text)) throw refuse('the new text has a line break or control character');
-  const streams = pageContentStreams(ctx, leaf);
-  let page: PageText;
-  try {
-    page = readPageText(ctx, leaf, streams);
-  } catch (error) {
-    if (error instanceof ContentSyntaxError) throw refuse(`the page's drawing instructions could not be read safely (${error.message})`);
-    throw error;
-  }
-  const run = page.runs.find((r) => r.id === request.run);
-  if (!run) throw refuse('that text is no longer on the page');
-  if (run.text !== request.expected) throw refuse('the text on the page is not what you were editing; it has changed');
-  if (!run.editable) throw refuse(run.reason ?? 'it is not editable');
-  if (request.text === run.text) throw refuse('the text is unchanged');
-
-  const font = run.font;
-  const used = usedCodesInDocument(doc, font, page);
-  const encoded = font.encode(request.text, used);
-  if ('missing' in encoded) {
-    const shown = encoded.missing.slice(0, 8).map((c) => `“${c}”`).join(' ');
-    throw refuse(
-      `the font “${font.baseFont || run.fontResource}” does not have ${encoded.missing.length === 1 ? 'the character' : 'the characters'} ${shown}${font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`,
-    );
-  }
-  const next = encoded.codes;
-  const old = run.codes;
-  let prefix = 0;
-  while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
-  let suffix = 0;
-  while (suffix < old.length - prefix && suffix < next.length - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
-  const middle = next.slice(prefix, next.length - suffix);
-
-  const stream = streams[run.streamIndex] as ContentStream;
-  const ops = parseContent(stream.bytes);
-  const op = ops[run.opIndex];
-  if (!op) throw refuse('the page changed while it was being edited');
-  const perCode = font.bytesPerCode;
-  let edit: { s: number; e: number; text: string };
-  if (op.op === 'TJ') {
-    const array = op.args[0];
-    if (!array || array.t !== 'arr') throw refuse('the text operation is not written in a form that can be edited');
-    edit = { s: array.s, e: array.e, text: rebuildArray(array, perCode, prefix, old.length, suffix, middle, stream.bytes) };
-  } else {
-    const at = op.op === '"' ? 2 : 0;
-    const operand = op.args[at];
-    if (!operand || operand.t !== 'str') throw refuse('the text operation is not written in a form that can be edited');
-    edit = { s: operand.s, e: operand.e, text: hexString(bytesOf(next, perCode)) };
-  }
-  const bytes = replaceRanges(stream.bytes, [edit]);
-  // Prove that the new stream still parses and reads back as the new text before it is used.
-  const probe = new Map<string, TextFont>();
-  const replaced = streams.map((s, i) => (i === run.streamIndex ? { ref: s.ref, bytes } : s));
-  let check: PageText;
-  try {
-    check = readPageText(ctx, leaf, replaced, probe);
-  } catch {
-    throw refuse('the result could not be read back, so it was not applied');
-  }
-  const after = check.runs.find((r) => r.streamIndex === run.streamIndex && r.opIndex === run.opIndex);
-  if (!after || after.text !== request.text || check.runs.length !== page.runs.length) throw refuse('the result did not read back as the new text, so it was not applied');
-
-  writeContentStreams(ctx, leaf, streams, new Map([[run.streamIndex, bytes]]));
-
-  const warnings: EditWarning[] = [];
-  const delta = after.advance - run.advance;
-  if (Math.abs(delta) > 0.5) {
-    warnings.push({
-      code: 'text-width-changed',
-      message: `The edited text is ${Math.abs(delta).toFixed(1)} points ${delta > 0 ? 'wider' : 'narrower'} than before. Text after it on the same line was not moved.`,
-    });
-  }
-  const touching = check.runs.filter((r) => r !== after && r.text.trim() && r.box.x0 < after.box.x1 && r.box.x1 > after.box.x0 && r.box.y0 < after.box.y1 && r.box.y1 > after.box.y0 && !(r.streamIndex === after.streamIndex && r.opIndex === after.opIndex));
-  const before = page.runs.filter((r) => r.id !== run.id && r.text.trim() && r.box.x0 < run.box.x1 && r.box.x1 > run.box.x0 && r.box.y0 < run.box.y1 && r.box.y1 > run.box.y0);
-  if (touching.length > before.length) {
-    warnings.push({ code: 'text-overlap', message: 'The edited text now overlaps other text on the page. Shorten it or move the other text.' });
-  }
   void rotation;
-  return { warnings };
+  const session = new TextEditSession(doc, leaf);
+  const run = session.run(request.run, request.expected);
+  if (request.text === run.text) throw refuse('the text is unchanged');
+  const { planned, edit } = session.plan(run, request.text);
+  const check = session.commit([planned], [edit]);
+  return { warnings: session.warnings([planned], check) };
 }
 
 export interface LineEditRequest {
@@ -365,19 +443,29 @@ export interface LineEditRequest {
   /** The runs of the line, in order, and the text each had when the line was listed. */
   runs: string[];
   expected: string[];
-  /** The new text of the whole line. */
+  /** The new text of the whole line (a space is implied between words that are placed apart). */
   text: string;
 }
 
 /**
  * Edits a line made of several runs. The old and new line text are compared from both ends; the changed part is applied to
- * the run(s) it falls in, and every other run is left alone. Each run is changed by the same checked, read-back edit as a
- * single run, and nothing is kept unless all of them succeed.
+ * the run(s) it falls in, and every other run is left alone. Spaces that are only implied by the placement of words cannot
+ * be removed or changed. All changes are made together or not at all.
  */
 export function editLineText(doc: PDFDocument, leaf: PDFDict, rotation: number, request: LineEditRequest): TextEditOutcome {
+  void rotation;
   if (request.runs.length === 0 || request.runs.length !== request.expected.length) throw refuse('the line is not described correctly');
   if (typeof request.text !== 'string' || request.text.length > 4000) throw refuse('the new text is too long');
-  const old = Array.from(request.expected.join(''));
+  const session = new TextEditSession(doc, leaf);
+  const runs = request.runs.map((id, i) => session.run(id, request.expected[i]));
+  const spaces = virtualSpaces(runs);
+  // The line as pieces: a run's characters, or the space implied before a run (which belongs to no run).
+  const pieces: Array<{ run: number | null; chars: string[] }> = [];
+  runs.forEach((run, i) => {
+    if (spaces[i]) pieces.push({ run: null, chars: [' '] });
+    pieces.push({ run: i, chars: Array.from(run.text) });
+  });
+  const old = pieces.flatMap((p) => p.chars);
   const next = Array.from(request.text);
   let prefix = 0;
   while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
@@ -387,35 +475,43 @@ export function editLineText(doc: PDFDocument, leaf: PDFDict, rotation: number, 
   const oldEnd = old.length - suffix;
   const inserted = next.slice(prefix, next.length - suffix).join('');
 
-  const pieces = request.expected.map((t) => Array.from(t));
   const offsets: number[] = [];
   let at = 0;
-  for (const piece of pieces) (offsets.push(at), (at += piece.length));
+  for (const piece of pieces) (offsets.push(at), (at += piece.chars.length));
   const clamp = (n: number, len: number): number => Math.min(Math.max(n, 0), len);
-  const replacement: Array<string | null> = pieces.map(() => null);
-  const overlapped = pieces.map((piece, i) => Math.max(prefix, offsets[i] as number) < Math.min(oldEnd, (offsets[i] as number) + piece.length));
+  const overlapped = pieces.map((piece, i) => Math.max(prefix, offsets[i] as number) < Math.min(oldEnd, (offsets[i] as number) + piece.chars.length));
+  if (pieces.some((piece, i) => piece.run === null && overlapped[i])) {
+    throw refuse('the space between two separately placed words cannot be removed or changed here; change the words themselves, or edit the whole paragraph');
+  }
+  const replacement = new Map<number, string>();
   const first = overlapped.indexOf(true);
   if (first >= 0) {
     pieces.forEach((piece, i) => {
-      if (!overlapped[i]) return;
+      if (!overlapped[i] || piece.run === null) return;
       const o = offsets[i] as number;
-      const head = piece.slice(0, clamp(prefix - o, piece.length)).join('');
-      const tail = piece.slice(clamp(oldEnd - o, piece.length)).join('');
-      replacement[i] = head + (i === first ? inserted : '') + tail;
+      const head = piece.chars.slice(0, clamp(prefix - o, piece.chars.length)).join('');
+      const tail = piece.chars.slice(clamp(oldEnd - o, piece.chars.length)).join('');
+      replacement.set(piece.run, head + (i === first ? inserted : '') + tail);
     });
   } else {
-    // A pure insertion: it goes at the end of the run it follows (or the start of the first run).
-    let target = pieces.findIndex((piece, i) => (offsets[i] as number) < prefix && prefix <= (offsets[i] as number) + piece.length);
-    if (target < 0) target = 0;
-    const piece = pieces[target] as string[];
-    const cut = clamp(prefix - (offsets[target] as number), piece.length);
-    replacement[target] = piece.slice(0, cut).join('') + inserted + piece.slice(cut).join('');
+    // A pure insertion goes at the end of the run before the place, or at the start of the run after it.
+    let target = pieces.findIndex((piece, i) => piece.run !== null && (offsets[i] as number) < prefix && prefix <= (offsets[i] as number) + piece.chars.length);
+    if (target < 0) target = pieces.findIndex((piece, i) => piece.run !== null && (offsets[i] as number) === prefix);
+    if (target < 0) target = pieces.findIndex((piece) => piece.run !== null);
+    const piece = pieces[target] as { run: number; chars: string[] };
+    const cut = clamp(prefix - (offsets[target] as number), piece.chars.length);
+    replacement.set(piece.run, piece.chars.slice(0, cut).join('') + inserted + piece.chars.slice(cut).join(''));
   }
-  const warnings: EditWarning[] = [];
-  request.runs.forEach((id, i) => {
-    const text = replacement[i];
-    if (text === null || text === undefined || text === request.expected[i]) return;
-    warnings.push(...editRunText(doc, leaf, rotation, { page: request.page, run: id, expected: request.expected[i] as string, text }).warnings);
-  });
-  return { warnings };
+  const planned: PlannedRun[] = [];
+  const edits: ByteEdit[] = [];
+  for (const [index, text] of replacement) {
+    const run = runs[index] as TextRun;
+    if (text === run.text) continue;
+    const p = session.plan(run, text);
+    planned.push(p.planned);
+    edits.push(p.edit);
+  }
+  if (planned.length === 0) throw refuse('the text is unchanged');
+  const check = session.commit(planned, edits);
+  return { warnings: session.warnings(planned, check) };
 }

@@ -26,6 +26,8 @@ export interface TextFont {
   descent: number;
   /** True for the 14 standard fonts that are not embedded: every character the encoding has is available. */
   standardUnembedded: boolean;
+  /** The font descriptor's flags (1 fixed pitch, 2 serif, 64 italic, 262144 forced bold), 0 when there is none. */
+  flags: number;
   /** Codes for `text`, preferring codes in `used`; or the characters that cannot be shown. */
   encode(text: string, used: ReadonlySet<number>): { codes: number[] } | { missing: string[] };
 }
@@ -169,6 +171,7 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
     subset: false,
     embedded: false,
     readOnlyReason: reason,
+    flags: 0,
     decode: () => null,
     width: () => 0,
     ascent: 0.78,
@@ -211,6 +214,7 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
       ascent: (numberOf(ctx, descriptor?.get(N('Ascent'))) ?? 780) / 1000,
       descent: (numberOf(ctx, descriptor?.get(N('Descent'))) ?? -220) / 1000,
       standardUnembedded: false,
+      flags: numberOf(ctx, descriptor?.get(N('Flags'))) ?? 0,
       encode: (text, used) => {
         const codes: number[] = [];
         const missing: string[] = [];
@@ -322,6 +326,7 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
     ascent: (numberOf(ctx, descriptor?.get(N('Ascent'))) ?? 780) / 1000,
     descent: (numberOf(ctx, descriptor?.get(N('Descent'))) ?? -220) / 1000,
     standardUnembedded,
+    flags,
     encode: (text, used) => {
       const codes: number[] = [];
       const missing: string[] = [];

@@ -9,11 +9,10 @@
 import { type PDFDict, type PDFDocument } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { invert, readPageObjects } from '../content/objects';
-import { multiply, pageContentStreams, readPageText, type ContentStream, type Matrix, type TextRun } from '../content/text-runs';
-import { ContentSyntaxError, hexString, parseContent, replaceRanges } from '../content/tokenizer';
-import { writeContentStreams } from './content-write';
+import { multiply, type Matrix, type TextRun } from '../content/text-runs';
+import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
-import { bytesOf, editRunText, groupLines, usedCodesInDocument } from './text-edit';
+import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
 import { blockIssue, lineRight, lineText, paragraphText, wrapParagraph } from './text-layout';
 import type { EditWarning } from './types';
 
@@ -36,14 +35,9 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   if (typeof request.text !== 'string' || request.text.length > MAX_TEXT) throw refuse('the new text is too long');
   if (/[\u0000-\u001f\u007f]/.test(request.text)) throw refuse('the new text has a line break or control character');
   if (!Array.isArray(request.lines) || request.lines.length === 0) throw refuse('the paragraph is not described correctly');
-  const streams = pageContentStreams(ctx, leaf);
-  let page;
-  try {
-    page = readPageText(ctx, leaf, streams);
-  } catch (error) {
-    if (error instanceof ContentSyntaxError) throw refuse(`the page's drawing instructions could not be read safely (${error.message})`);
-    throw error;
-  }
+  const session = new TextEditSession(doc, leaf);
+  const streams = session.streams;
+  const page = session.page;
   const byId = new Map(page.runs.map((r) => [r.id, r] as const));
   const block: TextRun[][] = request.lines.map((line) => {
     if (line.runs.length === 0 || line.runs.length !== line.texts.length) throw refuse('the paragraph is not described correctly');
@@ -64,7 +58,7 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   const scale = Math.abs(reference.matrix[0]);
   const unit = reference.fontSize * scale;
   const { tc, tw, tz } = reference.spacing;
-  const used = usedCodesInDocument(doc, font, page);
+  const used = session.used(font);
   const widthCache = new Map<string, number>();
   const measure = {
     char(ch: string): number {
@@ -99,7 +93,8 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   const ascent = (font.ascent ?? 0.78) * unit;
   const descent = (font.descent ?? -0.22) * unit;
   const inBlock = new Set(runs.map((r) => r.id));
-  const others = page.runs.filter((r) => !inBlock.has(r.id) && r.text.trim().length > 0);
+  // Decorative text (a diagonal or translucent watermark) is drawn behind or over the body on purpose: it is not in the way.
+  const others = page.runs.filter((r) => !inBlock.has(r.id) && r.text.trim().length > 0 && !r.decorative);
   let objects: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
   try {
     const pageArea = (crop.x1 - crop.x0) * (crop.y1 - crop.y0);
@@ -135,6 +130,8 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   const lastRun = runs[runs.length - 1] as TextRun;
 
   // 1. Existing lines: the new text goes into each line's first run, the other runs of the line are emptied.
+  const planned: Array<{ run: TextRun; text: string }> = [];
+  const edits: ByteEdit[] = [];
   block.forEach((line, i) => {
     const target = i < newLines.length ? (newLines[i] as string) : '';
     // A line that comes out exactly as it was is not touched at all (its kerning and spacing stay as written).
@@ -142,15 +139,15 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
     line.forEach((run, j) => {
       const text = j === 0 ? target : '';
       if (run.text === text) return;
-      editRunText(doc, leaf, 0, { page: request.page, run: run.id, expected: run.text, text });
+      const p = session.plan(run, text);
+      planned.push(p.planned);
+      edits.push(p.edit);
     });
   });
 
   // 2. Lines beyond the last one: new text operations just below it, then the text state is put back as it was.
   if (extra > 0) {
-    const streams2 = pageContentStreams(ctx, leaf);
-    const stream = streams2[lastRun.streamIndex] as ContentStream;
-    const op = parseContent(stream.bytes)[lastRun.opIndex];
+    const op = session.ops(lastRun.streamIndex)[lastRun.opIndex];
     if (!op) throw refuse('the page changed while it was being edited');
     const inverse = invert(lastRun.ctm);
     if (!inverse) throw refuse('the position of the text on the page cannot be worked out');
@@ -165,27 +162,20 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
       insert += `\n${tm.map(fmt).join(' ')} Tm ${hexString(bytesOf(encoded.codes, font.bytesPerCode))} Tj`;
     }
     insert += `\n${lastRun.tlmAfter.map(fmt).join(' ')} Tm`;
-    const bytes = replaceRanges(stream.bytes, [{ s: op.e, e: op.e, text: insert }]);
-    writeContentStreams(ctx, leaf, streams2, new Map([[lastRun.streamIndex, bytes]]));
+    edits.push({ streamIndex: lastRun.streamIndex, s: op.e, e: op.e, text: insert });
   }
 
-  // 3. Read the page back: the paragraph's text, in order, must now be exactly the new lines.
-  let after;
-  try {
-    after = readPageText(ctx, leaf, pageContentStreams(ctx, leaf));
-  } catch {
-    throw refuse('the result could not be read back, so it was not applied');
-  }
-  const firstIndex = after.runs.findIndex((r) => r.id === reference.id);
-  const lastIndex = after.runs.findIndex((r) => r.id === lastRun.id);
+  // 3. Make all the changes together, read the page back: the paragraph's text, in order, must now be exactly the new lines.
+  const after = session.commit(planned, edits, extra);
+  const firstIndex = after.runs.findIndex((r) => r.streamIndex === reference.streamIndex && r.opIndex === reference.opIndex);
+  const lastIndex = after.runs.findIndex((r) => r.streamIndex === lastRun.streamIndex && r.opIndex === lastRun.opIndex);
   if (firstIndex < 0 || lastIndex < firstIndex) throw refuse('the result did not read back as expected, so it was not applied');
   const readBack = after.runs.slice(firstIndex, lastIndex + 1 + extra).filter((r) => r.text.length > 0);
-  const lines = groupLines(readBack).map((l) => lineText(l).replace(/\s+$/, ''));
   const wanted = newLines.map((l) => l.replace(/\s+$/, ''));
-  if (lines.join('\n') !== wanted.join('\n') && readBack.map((r) => r.text).join('').replace(/\s+/g, '') !== wanted.join('').replace(/\s+/g, '')) {
+  const got = groupLines(readBack).map((l) => lineText(l).replace(/\s+$/, ''));
+  if (got.join('\n') !== wanted.join('\n') && readBack.map((r) => r.text).join('').replace(/\s+/g, '') !== wanted.join('').replace(/\s+/g, '')) {
     throw refuse('the result did not read back as the new text, so it was not applied');
   }
-  if (after.runs.length !== page.runs.length + extra) throw refuse('the result changed the number of text operations unexpectedly, so it was not applied');
 
   const warnings: EditWarning[] = [];
   if (extra > 0) warnings.push({ code: 'text-grew', message: `The paragraph now takes ${extra} more line${extra === 1 ? '' : 's'}. Nothing below it was moved.` });

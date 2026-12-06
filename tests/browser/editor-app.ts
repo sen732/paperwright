@@ -39,8 +39,8 @@ export interface Bridge {
 const trusted = { senderFrame: { url: APP_ENTRY_URL } };
 const toArray = (value: unknown): Uint8Array => Uint8Array.from(value as number[]);
 
-export async function openEditorApp(): Promise<{ app: AppSession; page: Page; bridge: Bridge }> {
-  const app = await openApp(h);
+export async function openEditorApp(options: { deviceScaleFactor?: number } = {}): Promise<{ app: AppSession; page: Page; bridge: Bridge }> {
+  const app = await openApp(h, options);
   const { page } = app;
   const bridge: Bridge = { nextOpen: [], nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry() };
   const handlers = createIpcHandlers({

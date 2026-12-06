@@ -66,6 +66,8 @@ export interface TextRun {
   style: string;
   /** The fill colour as CSS, or null when it cannot be worked out (patterns, spot colours). */
   color: string | null;
+  /** True for text that is turned, skewed or mirrored, or drawn translucent, masked or blended: decoration such as a watermark. */
+  decorative: boolean;
   /** Character spacing, word spacing and horizontal scaling (percent) in force. */
   spacing: { tc: number; tw: number; tz: number };
 }
@@ -343,6 +345,7 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
             style: [font?.ref ?? fontName, fontSize, fill, tc, tw, tz, rise, mode].join('|'),
             color: cssColor(fill),
             spacing: { tc, tw, tz },
+            decorative: special || !(Math.abs(start[1]) < 1e-6 && Math.abs(start[2]) < 1e-6 && start[0] > 0 && start[3] > 0),
           });
           text.tm = multiply([1, 0, 0, 1, x, 0], text.tm);
           break;

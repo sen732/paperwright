@@ -6,7 +6,7 @@
 
 import type { TextBlockInfo, TextLineInfo, TextRunListing } from '../../engine/edit';
 
-export type TextTarget = { kind: 'block'; block: TextBlockInfo } | { kind: 'line'; line: TextLineInfo };
+export type TextTarget = { kind: 'block'; block: TextBlockInfo } | { kind: 'line'; line: TextLineInfo; reason: string };
 
 export interface TextEditLayerOptions {
   /** The element that holds the viewers (one per open document). */
@@ -159,8 +159,10 @@ export class TextEditLayer {
       layer.append(box);
     };
     for (const block of listing.blocks) {
+      // A lone bullet, dash or other symbol is not worth a box of its own: it would only get in the way of the text beside it.
+      if (!/[\p{L}\p{N}]/u.test(block.text)) continue;
       if (block.reflowable) add(block.rect, block.lines.flatMap((l) => l.runs), 'Click to edit this paragraph', { kind: 'block', block });
-      else for (const line of block.lines) add(line.rect, line.runs, `Click to edit this line (${block.reason ?? 'the paragraph cannot be re-wrapped'})`, { kind: 'line', line });
+      else for (const line of block.lines) add(line.rect, line.runs, `Click to edit this line (${block.reason ?? 'the paragraph cannot be re-wrapped'})`, { kind: 'line', line, reason: block.reason ?? 'the paragraph cannot be re-wrapped' });
     }
     pageElement.append(layer);
     return { element: layer, key };
@@ -169,6 +171,7 @@ export class TextEditLayer {
   /** Opens the editor over the paragraph (or line), laid out like the page, with the caret where the click was. */
   private open(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, target: TextTarget, box: HTMLElement, click: MouseEvent): void {
     this.closeEditor();
+    if (target.kind === 'line') this.options.note(`Editing this line only: ${target.reason}.`);
     const doc = layer.ownerDocument;
     const scale = pageElement.clientWidth / listing.pageWidth;
     const block = target.kind === 'block' ? target.block : null;

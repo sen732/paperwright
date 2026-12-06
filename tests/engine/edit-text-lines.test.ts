@@ -103,3 +103,95 @@ describe('editing a line that is split over several text operations', () => {
     assert.equal(listing.runs.find((r) => r.text === 'CONFIDENTIAL')!.editable, false);
   });
 });
+
+describe('text where every word is its own operation and the spaces are only implied (Windows report at 484d05d)', () => {
+  // Word processors often write words like this: no space characters, each word moved into place. Before the fix each word
+  // was a one-word "paragraph" and the editor opened on a single word.
+  async function wordsPdf(text: string, y = 700, x0 = 72): Promise<Uint8Array> {
+    const { StandardFonts } = await import('pdf-lib');
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    let ops = `BT /F1 12 Tf ${x0} ${y} Td`;
+    let x = x0;
+    let prev = x0;
+    text.split(' ').forEach((w, i) => {
+      if (i > 0) x += font.widthOfTextAtSize(' ', 12) + 1.5;
+      ops += ` ${(x - prev).toFixed(3)} 0 Td (${w}) Tj`;
+      prev = x;
+      x += font.widthOfTextAtSize(w, 12);
+    });
+    return buildPdf([{ content: `${ops} ET`, fonts: [helvetica()] }]);
+  }
+  const SENTENCE = 'Word processors often write every word as its own operation and leave the spaces out';
+
+  it('the words form one line and one paragraph whose text has the spaces', async () => {
+    const bytes = await wordsPdf(SENTENCE);
+    const listing = listPageText(await PDFDocument.load(bytes), 0, 0);
+    assert.equal(listing.lines.length, 1);
+    assert.equal(listing.blocks.length, 1);
+    assert.equal(listing.blocks[0]!.text, SENTENCE);
+    assert.ok(listing.blocks[0]!.reflowable, String(listing.blocks[0]!.reason));
+    assert.ok(listing.blocks[0]!.rect.width > 300, 'the box covers the whole line, not one word');
+  });
+
+  it('a column gap or tab stop is not a space between words', async () => {
+    const bytes = await buildPdf([{ content: 'BT /F1 12 Tf 72 700 Td (Name) Tj 200 0 Td (Amount) Tj ET', fonts: [helvetica()] }]);
+    assert.equal(listPageText(await PDFDocument.load(bytes), 0, 0).lines.length, 2);
+  });
+
+  it('editing a word inside the line changes only that word', async () => {
+    const bytes = await wordsPdf(SENTENCE);
+    const l = (await lines(bytes))[0]!;
+    const out = await applyOperation(bytes, editLine(l, SENTENCE.replace('every', 'each')));
+    await assertValidPdf(out.bytes, 1, 'word edited');
+    assert.equal(await text(out.bytes), SENTENCE.replace('every', 'each'));
+    assert.equal((await runTexts(out.bytes)).filter((t) => t === 'each').length, 1);
+  });
+
+  it('the space between two placed words cannot be removed (it is not in the file), and nothing changes', async () => {
+    const bytes = await wordsPdf(SENTENCE);
+    const l = (await lines(bytes))[0]!;
+    const before = Uint8Array.from(bytes);
+    await assert.rejects(applyOperation(bytes, editLine(l, SENTENCE.replace('Word processors', 'Wordprocessors'))), (e: unknown) => e instanceof PaperwrightError && /space between two separately placed words/.test(e.message));
+    assert.deepEqual(bytes, before);
+  });
+
+  it('a paragraph of such lines is edited as a whole, wrapped to its width, and read back by pdf.js', async () => {
+    const bytes = await wordsPdf(SENTENCE);
+    const block = listPageText(await PDFDocument.load(bytes), 0, 0).blocks[0]!;
+    const longer = `${SENTENCE} and when the new text is longer than the old one it wraps below, with real spaces now.`;
+    const out = await applyOperation(bytes, { kind: 'edit-block', page: 0, lines: block.lines.map((x) => ({ runs: x.runs, texts: x.texts })), text: longer });
+    await assertValidPdf(out.bytes, 1, 'words paragraph');
+    assert.equal(await text(out.bytes), longer);
+    const after = listPageText(await PDFDocument.load(out.bytes), 0, 0).blocks[0]!;
+    assert.ok(after.lines.length >= 2);
+    assert.equal(after.text, longer);
+  });
+
+  it('a long paragraph of single words is edited in one pass, quickly', async () => {
+    const long = Array.from({ length: 12 }, () => 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu').join(' ');
+    // Twelve lines of 12 words, 14.4 pt apart.
+    const rows = long.match(/(?:\S+ ){11}\S+/g)!;
+    const { StandardFonts } = await import('pdf-lib');
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    let ops = '';
+    rows.forEach((row, i) => {
+      let x = 72;
+      let prev = 72;
+      ops += ` BT /F1 12 Tf 72 ${700 - i * 14.4} Td`;
+      row.split(' ').forEach((w, j) => {
+        if (j > 0) x += font.widthOfTextAtSize(' ', 12) + 1.5;
+        ops += ` ${(x - prev).toFixed(3)} 0 Td (${w}) Tj`;
+        prev = x;
+        x += font.widthOfTextAtSize(w, 12);
+      });
+      ops += ' ET';
+    });
+    const bytes = await buildPdf([{ content: ops, fonts: [helvetica()] }]);
+    const block = listPageText(await PDFDocument.load(bytes), 0, 0).blocks[0]!;
+    assert.equal(block.lines.length, 12);
+    const started = Date.now();
+    const out = await applyOperation(bytes, { kind: 'edit-block', page: 0, lines: block.lines.map((x) => ({ runs: x.runs, texts: x.texts })), text: `${block.text} extra words at the end.` });
+    assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+    assert.equal(await text(out.bytes), `${block.text} extra words at the end.`);
+  });
+});
