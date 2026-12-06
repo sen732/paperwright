@@ -4,6 +4,7 @@
  */
 
 import { TextLayer } from 'pdfjs-dist';
+import { createEndOfContent } from './text-selection';
 import type { PDFPageProxy, PageViewport } from 'pdfjs-dist';
 import type { PdfDocumentSession } from '../../engine/pdf/engine';
 import { renderPage } from '../../engine/render/page-renderer';
@@ -21,16 +22,30 @@ export function paramsKey(p: PageRenderParams): string {
 }
 
 /** A page drawn off-screen, ready to be put on screen in one synchronous step. */
+/**
+ * Where the text layer sits on the page. pdf.js lays text out in the page's own (unrotated) coordinates and expects the
+ * layer to be that size and then turned to match the drawn page; without it the invisible text of a rotated page does not
+ * line up with the visible text, and selecting follows the wrong places.
+ */
+export interface TextLayerGeometry {
+  /** Unrotated page size in CSS pixels at this scale. */
+  width: number;
+  height: number;
+  /** Clockwise degrees the page is shown at (page /Rotate plus view rotation). */
+  rotation: number;
+}
+
 export class PreparedPage {
   constructor(
     readonly key: string,
     private canvas: HTMLCanvasElement | null,
     private readonly textNodes: Node[],
     private readonly scaleFactor: number,
+    private readonly geometry: TextLayerGeometry,
   ) {}
 
   /** Moves the drawing onto the visible canvas and text layer. Used once; the staging canvas is released. */
-  applyTo(visible: HTMLCanvasElement, textLayer: HTMLElement): void {
+  applyTo(visible: HTMLCanvasElement, textLayer: HTMLElement, endOfContent: Node): void {
     const staging = this.canvas;
     if (!staging) return;
     visible.width = staging.width;
@@ -40,7 +55,10 @@ export class PreparedPage {
     visible.getContext('2d')?.drawImage(staging, 0, 0);
     textLayer.style.setProperty('--total-scale-factor', String(this.scaleFactor));
     textLayer.style.setProperty('--scale-factor', String(this.scaleFactor));
-    textLayer.replaceChildren(...this.textNodes);
+    textLayer.style.width = `${this.geometry.width}px`;
+    textLayer.style.height = `${this.geometry.height}px`;
+    textLayer.setAttribute('data-main-rotation', String(this.geometry.rotation));
+    textLayer.replaceChildren(...this.textNodes, endOfContent);
     this.discard();
   }
 
@@ -58,6 +76,8 @@ export class PageView {
   readonly element: HTMLDivElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly textLayerEl: HTMLDivElement;
+  /** Inert last child of the text layer; see text-selection.ts. */
+  private readonly endOfContent: HTMLDivElement;
   private renderedKey: string | null = null;
 
   constructor(pageNumber: number, doc: Document = document) {
@@ -73,6 +93,8 @@ export class PageView {
     this.canvas.height = 0;
     this.textLayerEl = doc.createElement('div');
     this.textLayerEl.className = 'textLayer';
+    this.endOfContent = createEndOfContent(doc);
+    this.textLayerEl.append(this.endOfContent);
     this.element.append(this.canvas, this.textLayerEl);
   }
 
@@ -130,13 +152,13 @@ export class PageView {
     });
     const onAbort = (): void => handle.cancel();
     signal.addEventListener('abort', onAbort, { once: true });
-    let text: { nodes: Node[]; scale: number } | null = null;
+    let text: { nodes: Node[]; scale: number; geometry: TextLayerGeometry } | null = null;
     try {
       const rendered = await handle.promise;
       if (signal.aborted) return null;
       text = await this.buildText(page, rendered.viewport, signal);
       if (signal.aborted || !text) return null;
-      const prepared = new PreparedPage(paramsKey(params), staging, text.nodes, text.scale);
+      const prepared = new PreparedPage(paramsKey(params), staging, text.nodes, text.scale, text.geometry);
       return prepared;
     } catch (error) {
       if (isCancellation(error) || signal.aborted) return null;
@@ -152,7 +174,7 @@ export class PageView {
 
   /** Puts a prepared drawing on screen. No await between the canvas and the text layer: one frame. */
   adopt(prepared: PreparedPage): void {
-    prepared.applyTo(this.canvas, this.textLayerEl);
+    prepared.applyTo(this.canvas, this.textLayerEl, this.endOfContent);
     this.renderedKey = prepared.key;
   }
 
@@ -194,7 +216,7 @@ export class PageView {
     page: PDFPageProxy,
     viewport: PageViewport,
     signal: AbortSignal,
-  ): Promise<{ nodes: Node[]; scale: number } | null> {
+  ): Promise<{ nodes: Node[]; scale: number; geometry: TextLayerGeometry } | null> {
     // Build the new text layer detached and swap it in only when complete, exactly like the canvas:
     // the visible layer is never empty or half-built while a re-render (zoom, resize, edit) is in progress,
     // so selection and search keep working throughout.
@@ -212,7 +234,12 @@ export class PageView {
       return null;
     }
     if (signal.aborted) return null;
-    return { nodes: Array.from(staging.childNodes), scale: viewport.scale };
+    const raw = viewport.rawDims as { pageWidth: number; pageHeight: number };
+    return {
+      nodes: Array.from(staging.childNodes),
+      scale: viewport.scale,
+      geometry: { width: raw.pageWidth * viewport.scale, height: raw.pageHeight * viewport.scale, rotation: viewport.rotation },
+    };
   }
 
   private cancelActive(): void {
@@ -225,7 +252,7 @@ export class PageView {
     this.cancelActive();
     this.canvas.width = 0;
     this.canvas.height = 0;
-    this.textLayerEl.replaceChildren();
+    this.textLayerEl.replaceChildren(this.endOfContent);
     this.renderedKey = null;
   }
 

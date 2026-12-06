@@ -225,12 +225,16 @@ export async function waitForPageRendered(page: Page, pageNumber: number, timeou
       if (!el || !canvas || !text || canvas.width === 0 || text.children.length === 0) return false;
       const box = el.getBoundingClientRect();
       const canvasCssWidth = parseFloat(canvas.style.width);
+      // The text layer is laid out as the unrotated page and turned to match the drawn page, so its on-screen
+      // bounding box (after the transform) must coincide with the page box in BOTH dimensions. A layer that kept the
+      // unrotated shape on a rotated page would have its width and height swapped and fail here.
+      const layerBox = text.getBoundingClientRect();
       return (
         Math.abs(canvasCssWidth - box.width) <= 2 &&
-        // offsetWidth is the untransformed layout width. pdf.js rotates the text layer of a page
-        // that has its own /Rotate with a CSS transform, so getBoundingClientRect() would report
-        // the rotated bounding box (width and height swapped) and never match the page box.
-        Math.abs(text.offsetWidth - box.width) <= 2
+        Math.abs(layerBox.width - box.width) <= 2 &&
+        Math.abs(layerBox.height - box.height) <= 2 &&
+        Math.abs(layerBox.left - box.left) <= 2 &&
+        Math.abs(layerBox.top - box.top) <= 2
       );
     },
     { host: ACTIVE_HOST, n: pageNumber },

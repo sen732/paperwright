@@ -19,6 +19,7 @@ import {
   type PageLayout,
 } from '../../shared/layout';
 import { clampZoom, resolveScale, zoomIn, zoomOut, type ZoomMode } from '../../shared/zoom';
+import { TextSelectionGuard } from './text-selection';
 import { PageView, paramsKey, type PageRenderParams, type PreparedPage } from './page-view';
 
 export interface ViewerState {
@@ -92,6 +93,11 @@ export class DocumentViewer {
   private readonly onChange?: (state: ViewerState) => void;
 
   private readonly scroller: HTMLDivElement;
+  private readonly selectionGuard: TextSelectionGuard;
+  /** Last scroll position the reader had while the viewer was on screen. */
+  private lastScrollTop = 0;
+  /** Set while hidden (or when a position was set while hidden); the position is put back when shown again. */
+  private restoreScroll = false;
   private readonly content: HTMLDivElement;
   private pages: PageView[] = [];
   private geometries: PageGeometry[] = [];
@@ -134,6 +140,7 @@ export class DocumentViewer {
     this.content.className = 'pw-scroll-content';
     this.scroller.append(this.content);
     this.container.append(this.scroller);
+    this.selectionGuard = new TextSelectionGuard(this.scroller);
   }
 
   /** Loads page geometry, builds placeholders and renders the first visible pages. */
@@ -153,7 +160,7 @@ export class DocumentViewer {
 
     this.scroller.addEventListener('scroll', this.onScroll, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => this.relayout());
+      this.resizeObserver = new ResizeObserver(() => this.onResize());
       this.resizeObserver.observe(this.scroller);
     }
     this.relayout();
@@ -221,7 +228,7 @@ export class DocumentViewer {
     else if (anchor >= 0) {
       const top = this.layout.offsets[oldIndex] ?? 0;
       const height = this.layout.heights[oldIndex] ?? 0;
-      fraction = height > 0 ? Math.min(1, Math.max(0, (this.scroller.scrollTop - top) / height)) : 0;
+      fraction = height > 0 ? Math.min(1, Math.max(0, (this.readScrollTop() - top) / height)) : 0;
     } else anchor = Math.min(oldIndex, count - 1);
     anchor = Math.max(0, anchor);
 
@@ -310,7 +317,7 @@ export class DocumentViewer {
         syncChildren(this.content, next.map((p) => p.element));
         this.currentPage = anchor + 1;
         this.applyLayout(scale, layout);
-        this.scroller.scrollTop = scrollTop;
+        this.setScrollTop(scrollTop);
         this.refreshRenderSet();
         this.emit();
       },
@@ -358,7 +365,7 @@ export class DocumentViewer {
 
   goToPage(pageNumber: number): void {
     if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > this.pages.length) return;
-    this.scroller.scrollTop = scrollOffsetForPage(this.layout, pageNumber - 1, this.padding);
+    this.setScrollTop(scrollOffsetForPage(this.layout, pageNumber - 1, this.padding));
     this.currentPage = pageNumber;
     this.refreshRenderSet();
     this.emit();
@@ -391,6 +398,7 @@ export class DocumentViewer {
     if (this.destroyed) return;
     this.destroyed = true;
     this.scroller.removeEventListener('scroll', this.onScroll);
+    this.selectionGuard.destroy();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     for (const page of this.pages) this.scheduler.cancel(`page-${this.session.id}-${page.pageNumber}`);
@@ -429,28 +437,68 @@ export class DocumentViewer {
     const prevTop = previous.offsets[anchorIndex] ?? 0;
     const prevHeight = previous.heights[anchorIndex] ?? 0;
     const fraction =
-      prevHeight > 0 ? Math.min(1, Math.max(0, (this.scroller.scrollTop - prevTop) / prevHeight)) : 0;
+      // Not clamped at zero: the reader may be looking at the gap above the page, and a relayout must not move them.
+      prevHeight > 0 ? Math.min(1, Math.max(-1, (this.readScrollTop() - prevTop) / prevHeight)) : 0;
 
     this.scale = this.computeScale(sizes);
     this.layout = computeLayout(sizes, this.scale, { gap: this.gap, padding: this.padding });
     this.content.style.height = `${this.layout.totalHeight}px`;
     this.content.style.width = `${Math.max(this.layout.maxWidth + this.padding * 2, 0)}px`;
+    // One read of the width, before any page is written (see applyLayout).
+    const contentWidth = this.content.clientWidth || this.layout.maxWidth + this.padding * 2;
     this.pages.forEach((page, i) => {
       page.setBox(this.layout.widths[i] ?? 0, this.layout.heights[i] ?? 0);
       page.element.style.top = `${this.layout.offsets[i] ?? 0}px`;
-      page.element.style.left = `${Math.max(this.padding, ((this.content.clientWidth || this.layout.maxWidth + this.padding * 2) - (this.layout.widths[i] ?? 0)) / 2)}px`;
+      page.element.style.left = `${Math.max(this.padding, (contentWidth - (this.layout.widths[i] ?? 0)) / 2)}px`;
     });
 
     if (previous.offsets.length === this.layout.offsets.length && previous.totalHeight > 0) {
       const top = this.layout.offsets[anchorIndex] ?? 0;
       const height = this.layout.heights[anchorIndex] ?? 0;
-      this.scroller.scrollTop = top + fraction * height;
+      this.setScrollTop(top + fraction * height);
     }
     this.refreshRenderSet();
     this.emit();
   }
 
+  /**
+   * Whether the viewer is on screen. A background tab's viewer is hidden (display: none): it has no size, the browser may
+   * reset its scroll offset and still deliver a scroll or resize event for it. Those events describe the hiding, not
+   * the reader, and must not become the reader's position.
+   */
+  private onScreen(): boolean {
+    return this.scroller.isConnected && this.scroller.getClientRects().length > 0;
+  }
+
+  /** The reader's scroll position: the live one on screen, the remembered one while hidden (when the live one is meaningless). */
+  private readScrollTop(): number {
+    return this.onScreen() ? this.scroller.scrollTop : this.lastScrollTop;
+  }
+
+  /** Sets the scroll position and remembers it, so it can be put back after the viewer has been hidden. */
+  private setScrollTop(value: number): void {
+    this.lastScrollTop = value;
+    if (this.onScreen()) this.scroller.scrollTop = value;
+    else this.restoreScroll = true;
+  }
+
+  private onResize(): void {
+    if (this.destroyed) return;
+    if (!this.onScreen()) {
+      this.restoreScroll = true;
+      return;
+    }
+    if (this.restoreScroll) {
+      // Shown again after being hidden: the reader is where they were, whatever the browser did to the scroller.
+      this.restoreScroll = false;
+      this.scroller.scrollTop = this.lastScrollTop;
+    }
+    this.relayout();
+  }
+
   private handleScroll(): void {
+    if (!this.onScreen()) return;
+    this.lastScrollTop = this.scroller.scrollTop;
     const anchor = this.scroller.scrollTop + this.scroller.clientHeight * 0.3;
     const index = pageIndexAtOffset(this.layout, anchor);
     const changed = index >= 0 && index + 1 !== this.currentPage;

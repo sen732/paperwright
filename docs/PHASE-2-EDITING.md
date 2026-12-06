@@ -74,6 +74,19 @@ The source outline is prepared (named destinations resolved to explicit ones, `/
 
 Root cause and measurements: `docs/perf/flicker-baseline-cd60f38.md` and `docs/perf/after-inplace-update.md`. Edits no longer rebuild the viewer: the engine reports `pageMap` and `changedPages`, changed visible pages are drawn off-screen and swapped in one synchronous commit, unchanged pages keep their canvases, text layers, selection and focus. Regression tests: `tests/browser/visual-stability.test.ts` (12).
 
+## Text selection (found on Windows after 8d7b93c)
+
+Dragging into empty space between or beside lines could extend the selection many lines; the text layer of rotated pages
+did not line up with the drawn page. Causes, fix and measurements: `docs/perf/text-selection.md`. Tests:
+`tests/browser/text-selection.test.ts` (29). Not yet verified on Windows.
+
+## Tab switching keeps the reader's place
+
+A hidden (background) tab's viewer has no size, and the browser can reset its scroll offset and still deliver scroll and
+resize events for it; those were taken for the reader moving, so switching back could land on another page (reproduced
+with no load; reliably under CPU load, and on the previous commit). The viewer now ignores scroll and resize while hidden,
+remembers the reader's position, and puts it back when shown. `tests/browser/tab-position.test.ts` (4).
+
 ## Not done in this batch
 
 Crop/resize, page labels UI, headers/footers/numbering/backgrounds, bookmark editing, replace-page, native-helper packaging and a signed

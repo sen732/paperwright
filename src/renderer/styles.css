@@ -69,6 +69,10 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-page { position: absolute; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 .pw-page-canvas { display: block; }
 .pw-page .textLayer { user-select: text; }
+/* The text layer is the unrotated page box (set from the page's geometry) turned to match the drawn page. */
+.pw-page .textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.pw-page .textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.pw-page .textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 
 .pw-thumbs { height: 100%; overflow-y: auto; overflow-x: hidden; }
 .pw-thumbs-content { position: relative; margin: 0 auto; width: 120px; }
