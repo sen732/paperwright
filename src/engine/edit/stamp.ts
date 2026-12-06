@@ -1,0 +1,165 @@
+/**
+ * Headers, footers, page numbers, Bates numbers and watermarks. All of them are one thing: a line of text placed on
+ * the page, in the page's displayed orientation, in a real content stream (selectable and searchable). The page's own
+ * content is never rewritten: it is isolated between `q` and `Q` and the stamp is a separate stream before or after it.
+ */
+
+import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts, type PDFContext, type PDFFont, type PDFObject } from 'pdf-lib';
+import { PaperwrightError } from '../../shared/errors';
+import { N, dictOf, items } from './pdf-objects';
+import { visibleBox } from './page-boxes';
+import type { StampSpec } from './types';
+
+const fail = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be added: ${detail}.`);
+
+const FONTS: Record<StampSpec['font'], [StandardFonts, StandardFonts, StandardFonts, StandardFonts]> = {
+  Helvetica: [StandardFonts.Helvetica, StandardFonts.HelveticaBold, StandardFonts.HelveticaOblique, StandardFonts.HelveticaBoldOblique],
+  Times: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
+  Courier: [StandardFonts.Courier, StandardFonts.CourierBold, StandardFonts.CourierOblique, StandardFonts.CourierBoldOblique],
+};
+
+const num = (n: number): string => (Math.round(n * 10000) / 10000).toString();
+
+export function validateStamp(spec: StampSpec): void {
+  if (typeof spec.text !== 'string' || spec.text.length === 0) throw fail('the text is empty');
+  if (spec.text.length > 500) throw fail('the text is longer than 500 characters');
+  if (/[\u0000-\u001f\u007f]/.test(spec.text)) throw fail('the text contains a line break or control character');
+  if (!(spec.size >= 1 && spec.size <= 500)) throw fail('the size must be between 1 and 500 points');
+  if (!(spec.opacity > 0 && spec.opacity <= 1)) throw fail('the opacity must be above 0 and at most 100%');
+  for (const c of [spec.color.r, spec.color.g, spec.color.b]) if (!(c >= 0 && c <= 1)) throw fail('the colour is not valid');
+  if (!Number.isFinite(spec.rotation)) throw fail('the angle is not a number');
+  if (!(spec.marginX >= 0 && spec.marginY >= 0 && spec.marginX <= 14400 && spec.marginY <= 14400)) throw fail('the margins are not valid');
+  if (!Number.isInteger(spec.pageNumberStart) || spec.pageNumberStart < -99999 || spec.pageNumberStart > 999999) throw fail('the first page number is not valid');
+  if (!Number.isInteger(spec.batesDigits) || spec.batesDigits < 1 || spec.batesDigits > 12) throw fail('the Bates number length must be 1 to 12 digits');
+  if (!Number.isInteger(spec.batesStart) || spec.batesStart < 0 || spec.batesStart > 999999999) throw fail('the Bates start is not valid');
+}
+
+function roman(n: number): string {
+  if (n < 1 || n > 3999) return String(n);
+  const table: Array<[number, string]> = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  let out = '';
+  let rest = n;
+  for (const [v, s] of table) while (rest >= v) ((out += s), (rest -= v));
+  return out;
+}
+
+/** Replaces {page} {pages} {roman} {date} {bates}. `index` is the page's place in the whole document (0-based). */
+export function expandTokens(spec: StampSpec, index: number, total: number): string {
+  const page = spec.pageNumberStart + index;
+  const bates = `${spec.batesPrefix}${String(spec.batesStart + index).padStart(spec.batesDigits, '0')}${spec.batesSuffix}`;
+  return spec.text
+    .replaceAll('{pages}', String(total))
+    .replaceAll('{page}', String(page))
+    .replaceAll('{roman}', roman(page))
+    .replaceAll('{date}', spec.date)
+    .replaceAll('{bates}', bates);
+}
+
+/** A direct copy of a dictionary one level deep, so that adding to it cannot change pages that share the original. */
+function privateCopy(ctx: PDFContext, dict: PDFDict | undefined): PDFDict {
+  const copy = PDFDict.withContext(ctx);
+  if (dict) for (const [k, v] of dict.entries()) copy.set(k, v);
+  return copy;
+}
+
+function pageResources(ctx: PDFContext, page: PDFDict): PDFDict {
+  const resources = privateCopy(ctx, dictOf(ctx, page.get(N('Resources'))));
+  page.set(N('Resources'), resources);
+  return resources;
+}
+
+function subDict(ctx: PDFContext, resources: PDFDict, key: string): PDFDict {
+  const sub = privateCopy(ctx, dictOf(ctx, resources.get(N(key))));
+  resources.set(N(key), sub);
+  return sub;
+}
+
+function uniqueName(dict: PDFDict, prefix: string): PDFName {
+  for (let i = 1; ; i++) {
+    const name = N(`${prefix}${i}`);
+    if (!dict.has(name)) return name;
+  }
+}
+
+/** Where the displayed point (dx, dy) — from the lower-left of the page as shown — lies in the page's own coordinates. */
+function toUser(box: { x0: number; y0: number; x1: number; y1: number }, rotation: number, dx: number, dy: number): { x: number; y: number } {
+  switch (rotation) {
+    case 90:
+      return { x: box.x1 - dy, y: box.y0 + dx };
+    case 180:
+      return { x: box.x1 - dx, y: box.y1 - dy };
+    case 270:
+      return { x: box.x0 + dy, y: box.y1 - dx };
+    default:
+      return { x: box.x0 + dx, y: box.y0 + dy };
+  }
+}
+
+export interface StampContext {
+  doc: PDFDocument;
+  fonts: Map<string, PDFFont>;
+}
+
+export async function loadStampFont(sc: StampContext, spec: StampSpec): Promise<PDFFont> {
+  const key = `${spec.font}/${spec.bold}/${spec.italic}`;
+  const cached = sc.fonts.get(key);
+  if (cached) return cached;
+  const family = FONTS[spec.font];
+  if (!family) throw fail('that font is not available');
+  const font = await sc.doc.embedFont(family[(spec.bold ? 1 : 0) + (spec.italic ? 2 : 0)] as StandardFonts, { subset: false });
+  sc.fonts.set(key, font);
+  return font;
+}
+
+export function stampPage(sc: StampContext, font: PDFFont, page: PDFDict, rotation: number, spec: StampSpec, index: number, total: number): void {
+  const ctx = sc.doc.context;
+  const text = expandTokens(spec, index, total);
+  let width: number;
+  let encoded: string;
+  try {
+    encoded = font.encodeText(text).toString();
+    width = font.widthOfTextAtSize(text, spec.size);
+  } catch {
+    throw fail('it has characters the built-in fonts cannot show (they cover Western European languages)');
+  }
+  const { crop } = visibleBox(ctx, page);
+  const landscape = rotation === 90 || rotation === 270;
+  const dw = landscape ? crop.y1 - crop.y0 : crop.x1 - crop.x0;
+  const dh = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
+
+  const [vertical, horizontal] = spec.anchor === 'center' ? ['middle', 'center'] : (spec.anchor.split('-') as [string, string]);
+  const cx = horizontal === 'left' ? spec.marginX + width / 2 : horizontal === 'right' ? dw - spec.marginX - width / 2 : dw / 2;
+  const cy = vertical === 'top' ? dh - spec.marginY - spec.size / 2 : vertical === 'bottom' ? spec.marginY + spec.size / 2 : dh / 2;
+  const centre = toUser(crop, rotation, cx, cy);
+  const angle = ((spec.rotation + rotation) * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+
+  const resources = pageResources(ctx, page);
+  const fonts = subDict(ctx, resources, 'Font');
+  const fontName = uniqueName(fonts, 'PWF');
+  fonts.set(fontName, font.ref);
+  let gs = '';
+  if (spec.opacity < 1) {
+    const states = subDict(ctx, resources, 'ExtGState');
+    const name = uniqueName(states, 'PWG');
+    states.set(name, ctx.obj({ Type: 'ExtGState', ca: spec.opacity, CA: spec.opacity }));
+    gs = `/${name.decodeText()} gs\n`;
+  }
+  const ops =
+    `q\n${gs}${num(spec.color.r)} ${num(spec.color.g)} ${num(spec.color.b)} rg\n` +
+    `${num(cos)} ${num(sin)} ${num(-sin)} ${num(cos)} ${num(centre.x)} ${num(centre.y)} cm\n` +
+    `BT\n/${fontName.decodeText()} ${num(spec.size)} Tf\n${num(-width / 2)} ${num(-spec.size * 0.35)} Td\n${encoded} Tj\nET\nQ\n`;
+  const stamp = sc.doc.context.register(ctx.stream(new TextEncoder().encode(ops)));
+  const open = ctx.register(ctx.stream(new TextEncoder().encode('q\n')));
+  const close = ctx.register(ctx.stream(new TextEncoder().encode('\nQ\n')));
+
+  const contents = page.get(N('Contents'));
+  const resolved = contents === undefined ? undefined : ctx.lookup(contents);
+  const existing: PDFObject[] = [];
+  if (resolved instanceof PDFArray) existing.push(...items(resolved));
+  else if (contents !== undefined) existing.push(contents);
+  // Under: the stamp is its own q…Q block placed first, so the page's content is untouched and draws on top of it.
+  const list: PDFObject[] = spec.layer === 'under' ? [stamp, ...existing] : [open, ...existing, close, stamp];
+  page.set(N('Contents'), ctx.obj(list));
+}

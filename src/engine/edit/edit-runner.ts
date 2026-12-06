@@ -6,18 +6,23 @@
 
 import { makeError } from '../../shared/errors';
 import { analyzeDocument, type DocumentAnalysis } from './analyze';
+import { readBookmarks, type BookmarkTree } from './bookmarks';
+import { loadForEdit } from './analyze';
 import { applyOperation, mergeDocuments, splitDocument, type MergeInput, type SplitPart } from './operations';
 import type { EditOperation, EditOptions, EditProgress, EditResult } from './types';
 
 /** A job the engine can run. Everything in it can be copied between threads (structured clone). */
 export type EditTask =
   | { type: 'analyze'; bytes: Uint8Array }
+  | { type: 'bookmarks'; bytes: Uint8Array }
   | { type: 'apply'; bytes: Uint8Array; operation: EditOperation; now?: Date }
   | { type: 'merge'; inputs: MergeInput[]; now?: Date }
   | { type: 'split'; bytes: Uint8Array; groups: number[][]; now?: Date };
 
 export type EditTaskResult<T extends EditTask> = T extends { type: 'analyze' }
   ? DocumentAnalysis
+  : T extends { type: 'bookmarks' }
+    ? BookmarkTree
   : T extends { type: 'apply' }
     ? EditResult
     : T extends { type: 'merge' }
@@ -32,6 +37,8 @@ export interface RunOptions {
 
 export interface EditRunner {
   analyze(bytes: Uint8Array, options?: RunOptions): Promise<DocumentAnalysis>;
+  /** The bookmark tree, for display and editing. */
+  readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
   apply(bytes: Uint8Array, operation: EditOperation, options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
   merge(inputs: MergeInput[], options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
   split(bytes: Uint8Array, groups: number[][], options?: RunOptions & Pick<EditOptions, 'now'>): Promise<SplitPart[]>;
@@ -45,6 +52,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
   switch (task.type) {
     case 'analyze':
       return (await analyzeDocument(task.bytes)).analysis;
+    case 'bookmarks': {
+      const loaded = await loadForEdit(task.bytes);
+      return readBookmarks(loaded.doc);
+    }
     case 'apply':
       return applyOperation(task.bytes, task.operation, options);
     case 'merge':
@@ -63,6 +74,10 @@ export function createInlineRunner(): EditRunner {
     analyze: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'analyze', bytes })) as DocumentAnalysis;
+    },
+    readBookmarks: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'bookmarks', bytes })) as BookmarkTree;
     },
     apply: async (bytes, operation, options) => {
       checkAborted(options?.signal);

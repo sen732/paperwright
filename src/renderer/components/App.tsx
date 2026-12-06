@@ -8,6 +8,9 @@ import { ViewRegistry } from '../state/view-registry';
 import { InfoPanel } from './InfoPanel';
 import { PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
+import { CropDialog, ResizeDialog } from './PageSetupDialogs';
+import { HeaderFooterDialog, WatermarkDialog } from './StampDialogs';
+import { BookmarksPanel } from './BookmarksPanel';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -43,13 +46,14 @@ export function App() {
     () => new DocumentController({ engine: getBrowserPdfEngine(), store, api: () => window.paperwright, keepBackup: () => keepBackupRef.current }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
   const [dragging, setDragging] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [showThumbs, setShowThumbs] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks'>('pages');
 
   // Create the registry once the host elements exist.
   useEffect(() => {
@@ -353,6 +357,11 @@ export function App() {
         onMove={doMove}
         onMerge={() => setModal({ kind: 'merge' })}
         onSplit={() => setModal({ kind: 'split' })}
+        onCrop={() => setModal({ kind: 'crop' })}
+        onResize={() => setModal({ kind: 'resize' })}
+        onHeaderFooter={() => setModal({ kind: 'header-footer' })}
+        onPageNumbers={() => setModal({ kind: 'page-numbers' })}
+        onWatermark={() => setModal({ kind: 'watermark' })}
       />
       {readOnlyReason && (
         <div className="pw-notice pw-readonly" role="status" data-testid="read-only-banner">
@@ -374,8 +383,33 @@ export function App() {
         </div>
       )}
       <div className="pw-body">
-        <aside className="pw-sidebar" hidden={!showThumbs || snapshot.documents.length === 0}>
-          <div ref={thumbParentRef} className="pw-thumb-parent" />
+        <aside className={`pw-sidebar${sidebarTab === 'bookmarks' ? ' pw-sidebar-wide' : ''}`} hidden={!showThumbs || snapshot.documents.length === 0}>
+          <div className="pw-sidebar-tabs" role="group" aria-label="Sidebar view">
+            <button type="button" aria-pressed={sidebarTab === 'pages'} onClick={() => setSidebarTab('pages')}>
+              Pages
+            </button>
+            <button type="button" aria-pressed={sidebarTab === 'bookmarks'} onClick={() => setSidebarTab('bookmarks')}>
+              Bookmarks
+            </button>
+          </div>
+          <div ref={thumbParentRef} className="pw-thumb-parent" hidden={sidebarTab !== 'pages'} />
+          {sidebarTab === 'bookmarks' && activeDoc && activeId && (
+            <BookmarksPanel
+              docId={activeId}
+              documentKey={`${activeId}:${editState?.revision ?? 0}`}
+              getBytes={() => activeDoc.edit?.bytes ?? null}
+              currentPage={viewerState?.currentPage ?? 1}
+              pageCount={pageCount}
+              editable={editable}
+              readOnlyReason={readOnlyReason}
+              busy={busy}
+              onGoTo={(page) => view?.viewer.goToPage(page)}
+              onCommit={(tree) => {
+                const current = viewerState?.currentPage ?? 1;
+                return controller.edit(activeId, { kind: 'bookmarks', tree }, () => current);
+              }}
+            />
+          )}
         </aside>
         <main className="pw-main">
           <div ref={pageParentRef} className="pw-page-parent" />
@@ -405,6 +439,55 @@ export function App() {
           onConfirm={(pages) => {
             setModal(null);
             void controller.extract(activeId, pages);
+          }}
+        />
+      )}
+      {modal?.kind === 'crop' && activeId && activeDoc && (
+        <CropDialog
+          pageCount={pageCount}
+          selected={targetPages()}
+          getSize={(page) => activeDoc.session.getPageGeometry(page).then((g) => g.size, () => null)}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages, margins) => {
+            setModal(null);
+            runEdit({ kind: 'crop', pages, margins });
+          }}
+        />
+      )}
+      {modal?.kind === 'resize' && activeId && activeDoc && (
+        <ResizeDialog
+          pageCount={pageCount}
+          selected={targetPages()}
+          getSize={(page) => activeDoc.session.getPageGeometry(page).then((g) => g.size, () => null)}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages, size) => {
+            setModal(null);
+            runEdit({ kind: 'resize', pages, ...size });
+          }}
+        />
+      )}
+      {(modal?.kind === 'header-footer' || modal?.kind === 'page-numbers') && activeId && (
+        <HeaderFooterDialog
+          key={modal.kind}
+          title={modal.kind === 'page-numbers' ? 'Page numbers' : 'Header and footer'}
+          initial={modal.kind === 'page-numbers' ? { 'footer-center': 'Page {page} of {pages}' } : undefined}
+          pageCount={pageCount}
+          selected={targetPages()}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages, specs) => {
+            setModal(null);
+            runEdit({ kind: 'stamp', pages, specs });
+          }}
+        />
+      )}
+      {modal?.kind === 'watermark' && activeId && (
+        <WatermarkDialog
+          pageCount={pageCount}
+          selected={targetPages()}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages, specs) => {
+            setModal(null);
+            runEdit({ kind: 'stamp', pages, specs });
           }}
         />
       )}

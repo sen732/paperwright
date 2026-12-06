@@ -16,6 +16,7 @@
 import { createInlineRunner, type EditRunner, type EditTask, type RunOptions } from '../../engine/edit/edit-runner';
 import type { MergeInput, SplitPart } from '../../engine/edit/operations';
 import type { DocumentAnalysis } from '../../engine/edit/analyze';
+import type { BookmarkTree } from '../../engine/edit/bookmarks';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
 import { PaperwrightError, USER_MESSAGES, makeError, type PaperwrightErrorCode } from '../../shared/errors';
@@ -68,6 +69,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'analyze', bytes }, options) as Promise<DocumentAnalysis>;
   }
 
+  readBookmarks(bytes: Uint8Array, options: RunOptions = {}): Promise<BookmarkTree> {
+    return this.submit({ type: 'bookmarks', bytes }, options) as Promise<BookmarkTree>;
+  }
+
   apply(bytes: Uint8Array, operation: EditOperation, options: RunOptions & Pick<EditOptions, 'now'> = {}): Promise<EditResult> {
     return this.submit({ type: 'apply', bytes, operation, ...(options.now ? { now: options.now } : {}) }, options) as Promise<EditResult>;
   }
@@ -110,6 +115,8 @@ export class WorkerEditRunner implements EditRunner {
     switch (task.type) {
       case 'analyze':
         return inline.analyze(task.bytes, options);
+      case 'bookmarks':
+        return inline.readBookmarks(task.bytes, options);
       case 'apply':
         return inline.apply(task.bytes, task.operation, { ...options, ...(task.now ? { now: task.now } : {}) });
       case 'merge':

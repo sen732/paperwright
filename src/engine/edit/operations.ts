@@ -10,6 +10,9 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFNumber, PDFRef, type P
 import { PaperwrightError, makeError } from '../../shared/errors';
 import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
+import { writeBookmarks } from './bookmarks';
+import { loadStampFont, stampPage, validateStamp } from './stamp';
+import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
 import { createBlankLeaf, rebuildPageTree } from './page-tree';
 import { clearDeadStructureLinks, repairStructureTree } from './repair';
 import { N, arrayOf, dictOf, items, refKey } from './pdf-objects';
@@ -86,6 +89,14 @@ export function describeOperation(op: EditOperation): string {
       return 'Insert pages from another document';
     case 'extract':
       return `Extract ${plural(op.pages.length, 'page')}`;
+    case 'crop':
+      return op.margins === null ? `Remove the crop from ${plural(op.pages.length, 'page')}` : `Crop ${plural(op.pages.length, 'page')}`;
+    case 'bookmarks':
+      return 'Edit bookmarks';
+    case 'stamp':
+      return `Add text to ${plural(op.pages.length, 'page')}`;
+    case 'resize':
+      return `Resize ${plural(op.pages.length, 'page')}`;
   }
 }
 
@@ -198,6 +209,14 @@ interface Plan {
   pageMap: number[];
   /** Expected rotation per result page (degrees, normalized) when it is known. */
   rotations?: Array<number | undefined>;
+  /** The page dictionaries were edited in place: the page tree keeps its leaves and order. */
+  inPlace?: boolean;
+  /** Pages (of the result) whose appearance changed and must be redrawn. */
+  changed?: number[];
+  /** Expected unrotated MediaBox size per page, when an operation changes it. */
+  sizes?: Array<{ width: number; height: number } | undefined>;
+  /** Expected CropBox (user space) per page, when an operation sets it. */
+  crops?: Array<Rect | undefined>;
   warnings: EditWarning[];
 }
 
@@ -227,7 +246,61 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
         else leaf.set(N('Rotate'), PDFNumber.of(next));
         rotations[i] = next;
       }
-      return { leaves: refs, pageMap: identity, rotations, warnings };
+      return { leaves: refs, pageMap: identity, rotations, inPlace: true, changed: selection, warnings };
+    }
+    case 'crop': {
+      const selection = normalizeSelection(op.pages, n);
+      const crops: Array<Rect | undefined> = identity.map(() => undefined);
+      for (const i of selection) {
+        const leaf = pages[i]?.node;
+        if (!leaf) throw makeError('edit-failed');
+        crops[i] = cropPage(doc.context, leaf, before[i]?.rotation ?? 0, op.margins);
+      }
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, crops, warnings };
+    }
+    case 'resize': {
+      const selection = normalizeSelection(op.pages, n);
+      const sizes: Array<{ width: number; height: number } | undefined> = identity.map((i) => (before[i] ? { width: before[i].width, height: before[i].height } : undefined));
+      const crops: Array<Rect | undefined> = identity.map(() => undefined);
+      if (op.scaleContent) {
+        // Scaling moves the content, so a link or bookmark that opens a position on these pages would land in the wrong
+        // place. Refuse rather than leave the document's navigation quietly wrong.
+        const targets = new Set(selection.map((i) => refKey(refs[i] as PDFRef)));
+        const affected = coordinateDestinationsOn(doc.context, targets);
+        if (affected > 0) {
+          throw invalidSelection(
+            `${affected} link, bookmark or named destination${affected === 1 ? '' : 's'} open${affected === 1 ? 's' : ''} a specific position on ${selection.length === 1 ? 'this page' : 'these pages'}, and scaling would move them to the wrong place. Resize without scaling the content, or choose pages that nothing points into`,
+          );
+        }
+      }
+      for (const i of selection) {
+        const leaf = pages[i]?.node;
+        if (!leaf) throw makeError('edit-failed');
+        const box = resizePage(doc.context, doc.context, leaf, before[i]?.rotation ?? 0, { width: op.width, height: op.height, scaleContent: op.scaleContent }, warnings);
+        sizes[i] = { width: box.x1 - box.x0, height: box.y1 - box.y0 };
+        crops[i] = box;
+      }
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, sizes, crops, warnings };
+    }
+    case 'bookmarks': {
+      writeBookmarks(doc, op.tree);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'stamp': {
+      if (!Array.isArray(op.specs) || op.specs.length === 0 || op.specs.length > 12) throw invalidSelection('between 1 and 12 pieces of text can be added at once');
+      op.specs.forEach(validateStamp);
+      const selection = normalizeSelection(op.pages, n);
+      for (const i of selection) if ((before[i]?.rotation ?? 0) % 90 !== 0) throw makeError('edit-refused-unsupported');
+      const shared = { doc, fonts: new Map() };
+      for (const spec of op.specs) {
+        const font = await loadStampFont(shared, spec);
+        for (const i of selection) {
+          const leaf = pages[i]?.node;
+          if (!leaf) throw makeError('edit-failed');
+          stampPage(shared, font, leaf, normalizeAngle(before[i]?.rotation ?? 0), spec, i, n);
+        }
+      }
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
     case 'delete': {
       const selection = new Set(normalizeSelection(op.pages, n));
@@ -317,7 +390,7 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     const before = snapshotPages(doc);
 
     const planned = await plan(doc, op, before);
-    if (op.kind !== 'rotate') rebuildPageTree(doc, planned.leaves);
+    if (!planned.inPlace) rebuildPageTree(doc, planned.leaves);
 
     const newKeys = new Set(planned.leaves.map(refKey));
     const removed: RefSet = new Set(oldKeys.filter((k) => !newKeys.has(k)));
@@ -336,7 +409,7 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
         });
       }
     }
-    if (op.kind !== 'rotate') remapPageLabels(doc, labelsBefore, planned.pageMap);
+    if (!planned.inPlace) remapPageLabels(doc, labelsBefore, planned.pageMap);
     pruneUnreachable(doc);
 
     progress('Saving the result', 0.65);
@@ -348,12 +421,13 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     const expectation: Expectation = {
       pageCount: planned.leaves.length,
       rotations: planned.rotations ?? planned.pageMap.map((old) => (old >= 0 ? normalizeAngle(before[old]?.rotation ?? 0) : undefined)),
-      sizes: planned.pageMap.map((old) => (old >= 0 ? { width: before[old]?.width ?? 0, height: before[old]?.height ?? 0 } : undefined)),
+      sizes: planned.sizes ?? planned.pageMap.map((old) => (old >= 0 ? { width: before[old]?.width ?? 0, height: before[old]?.height ?? 0 } : undefined)),
+      ...(planned.crops ? { crops: planned.crops } : {}),
     };
     progress('Checking the result', 0.85);
     await validateEditedDocument(out, expectation);
     progress('Done', 1);
-    const changedPages = op.kind === 'rotate' ? normalizeSelection(op.pages, planned.leaves.length) : [];
+    const changedPages = planned.changed ?? [];
     return { bytes: out, pageCount: planned.leaves.length, pageMap: planned.pageMap, changedPages, description: describeOperation(op), warnings };
   } catch (error) {
     if (error instanceof PaperwrightError) throw error;

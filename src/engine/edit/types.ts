@@ -12,6 +12,54 @@ export interface PageSizeInput {
   height: number;
 }
 
+/** Margins to remove, in points, as the page is displayed. */
+export type StampAnchor = 'top-left' | 'top-center' | 'top-right' | 'center' | 'bottom-left' | 'bottom-center' | 'bottom-right';
+
+/**
+ * Text added to pages: header, footer, page number, Bates number or watermark. The text may contain {page}, {pages},
+ * {roman}, {date} and {bates}. Distances are in points, measured in the page as displayed.
+ */
+export interface StampSpec {
+  text: string;
+  font: 'Helvetica' | 'Times' | 'Courier';
+  bold: boolean;
+  italic: boolean;
+  size: number;
+  color: { r: number; g: number; b: number };
+  opacity: number;
+  anchor: StampAnchor;
+  marginX: number;
+  marginY: number;
+  /** Degrees counter-clockwise, about the middle of the text. */
+  rotation: number;
+  /** `under` draws behind the page's own content (not hidden by a white background only if that is transparent). */
+  layer: 'over' | 'under';
+  pageNumberStart: number;
+  /** The date written for {date}, supplied by the caller so the edit stays a pure function of its input. */
+  date: string;
+  batesPrefix: string;
+  batesSuffix: string;
+  batesStart: number;
+  batesDigits: number;
+}
+
+/** One bookmark in an edited tree. `id` names a bookmark that is already in the file; leave it out for a new one. */
+export interface BookmarkInput {
+  id?: string;
+  title: string;
+  /** 0-based page the bookmark opens. Leave it out on an existing bookmark to keep what it already does. */
+  page?: number;
+  open: boolean;
+  children: BookmarkInput[];
+}
+
+export interface CropMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export type EditOperation =
   | { kind: 'rotate'; pages: number[]; /** Clockwise degrees; a multiple of 90. */ degrees: number }
   | { kind: 'delete'; pages: number[] }
@@ -24,7 +72,13 @@ export type EditOperation =
   | { kind: 'insert-blank'; at: number; count: number; size?: PageSizeInput }
   | { kind: 'insert-pages'; at: number; source: Uint8Array; sourcePages?: number[] }
   /** Keeps only these pages (in their current order). */
-  | { kind: 'extract'; pages: number[] };
+  | { kind: 'extract'; pages: number[] }
+  /** Sets the visible area of pages by removing margins (as displayed). `margins: null` restores the full page. Content is kept. */
+  | { kind: 'crop'; pages: number[]; margins: CropMargins | null }
+  /** Gives pages a new displayed size in points, either scaling the content to fit or leaving it as it is. */
+  | { kind: 'bookmarks'; tree: BookmarkInput[] }
+  | { kind: 'stamp'; pages: number[]; specs: StampSpec[] }
+  | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean };
 
 export interface EditResult {
   bytes: Uint8Array;

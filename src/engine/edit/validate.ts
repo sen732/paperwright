@@ -19,6 +19,8 @@ export interface Expectation {
   rotations?: Array<number | undefined>;
   /** Expected unrotated MediaBox size per page; undefined entries are not checked. */
   sizes?: Array<{ width: number; height: number } | undefined>;
+  /** Expected CropBox (in the page's own coordinates) per page; undefined entries are not checked. */
+  crops?: Array<{ x0: number; y0: number; x1: number; y1: number } | undefined>;
 }
 
 function fail(detail: string, cause?: unknown): never {
@@ -62,6 +64,20 @@ export async function validateEditedDocument(bytes: Uint8Array, expectation: Exp
       if (Math.abs(m.width - wantSize.width) > 0.01 || Math.abs(m.height - wantSize.height) > 0.01) {
         fail(`page ${i + 1} changed size`);
       }
+    }
+    const crop = expectation.crops?.[i];
+    if (crop) {
+      const c = page.getCropBox();
+      const near = (a: number, b: number): boolean => Math.abs(a - b) <= 0.01;
+      if (!near(c.x, crop.x0) || !near(c.y, crop.y0) || !near(c.x + c.width, crop.x1) || !near(c.y + c.height, crop.y1)) fail(`page ${i + 1} has the wrong visible area`);
+    }
+    // Whatever the operation, a stored CropBox must be a real area inside the page.
+    const rawCrop = arrayOf(ctx, page.node.get(N('CropBox')));
+    if (rawCrop) {
+      const m = page.getMediaBox();
+      const c = page.getCropBox();
+      if (!(c.width >= 3 && c.height >= 3)) fail(`page ${i + 1} has an empty CropBox`);
+      if (c.x < m.x - 0.5 || c.y < m.y - 0.5 || c.x + c.width > m.x + m.width + 0.5 || c.y + c.height > m.y + m.height + 0.5) fail(`page ${i + 1} has a CropBox outside its MediaBox`);
     }
     const parent = page.node.get(N('Parent'));
     if (!(parent instanceof PDFRef) || !dictOf(ctx, parent)) fail(`page ${i + 1} has no parent`);

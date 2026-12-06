@@ -25,6 +25,11 @@ export interface PageToolbarProps {
   onMove(direction: 'up' | 'down'): void;
   onMerge(): void;
   onSplit(): void;
+  onCrop(): void;
+  onResize(): void;
+  onHeaderFooter(): void;
+  onPageNumbers(): void;
+  onWatermark(): void;
 }
 
 export function PageToolbar(p: PageToolbarProps) {
@@ -68,6 +73,25 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={noPages} onClick={() => p.onMove('down')} title="Move selected pages down">
           Move down
+        </button>
+      </div>
+      <div className="pw-group" role="group" aria-label="Page setup">
+        <button type="button" disabled={off} onClick={p.onCrop} title="Crop pages by margins (the content stays in the file)">
+          Crop…
+        </button>
+        <button type="button" disabled={off} onClick={p.onResize} title="Change the page size, scaling the content or not">
+          Resize…
+        </button>
+      </div>
+      <div className="pw-group" role="group" aria-label="Add text to pages">
+        <button type="button" disabled={off} onClick={p.onHeaderFooter} title="Add a header or footer, with page numbers, the date or Bates numbers">
+          Header &amp; footer…
+        </button>
+        <button type="button" disabled={off} onClick={p.onPageNumbers} title="Number the pages">
+          Page numbers…
+        </button>
+        <button type="button" disabled={off} onClick={p.onWatermark} title="Add a text watermark">
+          Watermark…
         </button>
       </div>
       <div className="pw-group" role="group" aria-label="Insert and export">

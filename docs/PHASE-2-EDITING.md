@@ -87,9 +87,39 @@ resize events for it; those were taken for the reader moving, so switching back 
 with no load; reliably under CPU load, and on the previous commit). The viewer now ignores scroll and resize while hidden,
 remembers the reader's position, and puts it back when shown. `tests/browser/tab-position.test.ts` (4).
 
+## Crop and resize (Linux-verified; not yet verified on Windows)
+
+- **Crop** sets `/CropBox` from margins given in the page as displayed (correct for /Rotate 0/90/180/270). It composes with an existing CropBox; "Remove the crop" deletes it. Nothing is deleted from the file. Applies to selected pages, all pages or a typed range.
+- **Resize** changes the page size. Without scaling the content keeps its size and is centred (MediaBox changes, CropBox removed). With scaling the content is wrapped in a `q … cm … Q` pair (separate head/tail streams, original streams untouched), and annotation `Rect`/`QuadPoints`/`Vertices`/`L`/`CL`/`InkList` are scaled with it.
+- Both edit the page in place (no page-tree rebuild, so bookmarks, labels, forms are untouched) and refuse `/UserUnit` other than 1, invalid margins, results under 3 pt, or sizes outside 3–14400 pt. Validation checks the CropBox independently (qpdf, `pdfinfo -box`, pdf.js).
+- Navigation safety: resize-with-scaling is **refused** when any link, bookmark, action or named destination opens a position (coordinates) on a page being scaled, because the content would move away from it; the message says how many and suggests resizing without scaling. Whole-page destinations (/Fit) and all-null coordinates are unaffected. Rescaling those destinations instead of refusing is still to do.
+- Link and annotation rectangles on scaled pages are moved with the content.
+- Tests: `tests/engine/edit-geometry.test.ts` (16), `tests/unit/units.test.ts` (4), `tests/browser/page-setup.test.ts` (4: dialog, in-place update with no flash/rebuild, undo/redo, saved file, invalid input).
+
+## Headers, footers, page numbers, Bates numbers, watermarks (Linux-verified; not yet verified on Windows)
+
+- One engine operation (`stamp`) places lines of real text on the selected pages, in the page as displayed (correct on /Rotate 90/180/270 pages and relative to the CropBox). Up to 12 texts go on in one edit, so one Undo removes them all.
+- Tokens: `{page}`, `{pages}`, `{roman}`, `{date}`, `{bates}` (prefix, suffix, start, digit count). `{page}` counts from a chosen first number and follows the page's place in the document, not in the selection.
+- The page's own content is never rewritten: it is wrapped in `q … Q` (over) or left untouched with the stamp placed before it (under). Pages that share a Resources dictionary (for example after Duplicate) get their own copy first, so stamping one page cannot change another.
+- Fonts: the built-in Helvetica, Times and Courier families (regular, bold, italic, bold italic), WinAnsi text. Text outside Western European languages is refused with an explanation (embedding a font for it is future work). Opacity uses an ExtGState; angle and colour are supported.
+- Interface: "Header & footer…" (six positions), "Page numbers…" (preset: centred footer "Page {page} of {pages}") and "Watermark…". The dialogs now never grow past the window; their body scrolls and the buttons stay reachable.
+- Tests: `tests/engine/edit-stamp.test.ts` (13: positions on every anchor, rotated and cropped pages, original streams byte-identical, shared resources, rendered red pixels over and under, accents, refusals, undo) and `tests/browser/stamp-ui.test.ts` (4).
+
+## Open issue: intermittent bookmarks UI test failure (cause not yet understood)
+
+One full-suite run (498 tests) failed `tests/browser/bookmarks-ui.test.ts` "adds a bookmark for the current page and names it…" with a 15 s wait timing out; which step is unknown. It passed alone 3 times, 3 times with all CPUs saturated, and in the following full run. It is not explained and must not be treated as harmless: a possible cause is the rename being dropped while an earlier edit was still finishing (`commit` ignores input when the panel is busy). The wait helper now reports the rows, dirty state and notices on timeout so a recurrence identifies the step.
+
+## Bookmarks (Linux-verified; not yet verified on Windows)
+
+- The Bookmarks view in the sidebar (switch with Pages / Bookmarks) lists the outline, goes to the page when one is clicked, and offers Add (for the page you are on, after the selected one), Add inside, Rename (double-click or F2), Delete, Move up/down, Indent/Outdent and "This page". Keyboard: arrows, Enter, F2, Delete. The list is windowed, so a large outline is cheap to draw, and it is read in the editing worker.
+- The engine edit (`bookmarks`) takes the whole edited tree. A bookmark that already exists is named by id and keeps its own dictionary (action, colour, flags, structure link); only the title, destination (when re-pointed), place and open/closed state are rewritten. Links and counts are rebuilt from the tree. Removing everything removes the outline. Deleted bookmarks leave no objects in the saved file.
+- Refused: empty or control-character names, pages out of range, a new bookmark without a page, an id that is not in the file, the same bookmark twice, an outline that loops or is deeper than 100 levels or larger than 100,000 items.
+- Limits: the panel cannot show bookmarks of a document that cannot be edited (signed, encrypted) because it reads them through the editing engine; a new bookmark opens its page with the zoom unchanged (it does not record the current view); a bookmark's destination is not editable beyond "this page"; adding then naming is two undo steps.
+- Tests: `tests/engine/edit-bookmark-editing.test.ts` (15, read back with pdf.js; the earlier `edit-bookmarks.test.ts` for copying bookmarks on insert/merge is unchanged), `tests/unit/bookmark-tree.test.ts` (8), `tests/browser/bookmarks-ui.test.ts` (4).
+
 ## Not done in this batch
 
-Crop/resize, page labels UI, headers/footers/numbering/backgrounds, bookmark editing, replace-page, native-helper packaging and a signed
+Page labels UI, replace-page, backgrounds (a full-page image or colour behind the content), native-helper packaging and a signed
 build, an installer, real Electron and Windows verification of this batch, autosave/recovery, existing-text editing (the long-term goal),
 and the mandatory copyright / open-source redistribution audit before release.
 
