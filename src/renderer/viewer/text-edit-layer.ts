@@ -4,15 +4,17 @@
  * percentages of the page, so they follow zoom and scrolling without being repositioned.
  */
 
-import type { TextLineInfo, TextRunListing } from '../../engine/edit';
+import type { TextBlockInfo, TextLineInfo, TextRunListing } from '../../engine/edit';
+
+export type TextTarget = { kind: 'block'; block: TextBlockInfo } | { kind: 'line'; line: TextLineInfo };
 
 export interface TextEditLayerOptions {
   /** The element that holds the viewers (one per open document). */
   host: HTMLElement;
   /** Reads the text of pages (1-based) of the document on screen, for the state named by `key`. */
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
-  /** Applies a change to a line of text (one or several runs of the page). */
-  commit(page: number, line: TextLineInfo, text: string): void;
+  /** Applies a change to a paragraph or, when the paragraph cannot be re-wrapped, to one line. */
+  commit(page: number, target: TextTarget, text: string): void;
   /** Tells the reader something (why a piece of text cannot be edited). */
   note(message: string): void;
 }
@@ -29,7 +31,7 @@ export class TextEditLayer {
   private readonly listings = new Map<string, TextRunListing>();
   private requested = new Set<string>();
   private on = false;
-  private editor: HTMLInputElement | null = null;
+  private editor: HTMLTextAreaElement | null = null;
   private generation = 0;
   private lastKey = '';
 
@@ -118,30 +120,19 @@ export class TextEditLayer {
       box.style.width = pct(rect.width, listing.pageWidth);
       box.style.height = pct(rect.height, listing.pageHeight);
     };
-    const inLine = new Set(listing.lines.flatMap((l) => l.runs));
-    for (const line of listing.lines) {
-      const box = doc.createElement('div');
-      box.className = 'pw-editbox';
-      box.dataset.runId = line.runs[0] as string;
-      box.dataset.runIds = line.runs.join(' ');
-      box.dataset.editable = 'true';
-      place(box, line.rect);
-      box.title = 'Click to edit this text';
-      box.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (busy) return;
-        this.open(layer, pageElement, page, listing, line, box);
-      });
-      layer.append(box);
-    }
+    // Text that cannot be edited goes first, so it lies underneath the editable text: a watermark never takes a click from
+    // the body text it crosses, and its hit area is the outline of its own letters, not the square around them.
+    const lineRuns = new Set(listing.blocks.flatMap((b) => b.lines.flatMap((l) => l.runs)));
     for (const run of listing.runs) {
-      if (inLine.has(run.id) || run.editable) continue;
+      if (run.editable || lineRuns.has(run.id)) continue;
       const box = doc.createElement('div');
       box.className = 'pw-editbox is-locked';
       box.dataset.runId = run.id;
       box.dataset.editable = 'false';
       place(box, run.rect);
+      if (run.quad.length === 4 && run.rect.width > 0 && run.rect.height > 0) {
+        box.style.clipPath = `polygon(${run.quad.map(([x, y]) => `${(((x - run.rect.x) / run.rect.width) * 100).toFixed(3)}% ${(((y - run.rect.y) / run.rect.height) * 100).toFixed(3)}%`).join(', ')})`;
+      }
       box.title = `Cannot be edited: ${run.reason ?? ''}`;
       box.addEventListener('click', (event) => {
         event.preventDefault();
@@ -150,55 +141,131 @@ export class TextEditLayer {
       });
       layer.append(box);
     }
+    const add = (rect: TextLineInfo['rect'], runIds: string[], title: string, target: TextTarget): void => {
+      const box = doc.createElement('div');
+      box.className = 'pw-editbox';
+      box.dataset.runId = runIds[0] as string;
+      box.dataset.runIds = runIds.join(' ');
+      box.dataset.editable = 'true';
+      box.dataset.kind = target.kind;
+      place(box, rect);
+      box.title = title;
+      box.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (busy) return;
+        this.open(layer, pageElement, page, listing, target, box, event);
+      });
+      layer.append(box);
+    };
+    for (const block of listing.blocks) {
+      if (block.reflowable) add(block.rect, block.lines.flatMap((l) => l.runs), 'Click to edit this paragraph', { kind: 'block', block });
+      else for (const line of block.lines) add(line.rect, line.runs, `Click to edit this line (${block.reason ?? 'the paragraph cannot be re-wrapped'})`, { kind: 'line', line });
+    }
     pageElement.append(layer);
     return { element: layer, key };
   }
 
-  private open(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, line: TextLineInfo, box: HTMLElement): void {
+  /** Opens the editor over the paragraph (or line), laid out like the page, with the caret where the click was. */
+  private open(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, target: TextTarget, box: HTMLElement, click: MouseEvent): void {
     this.closeEditor();
     const doc = layer.ownerDocument;
-    const input = doc.createElement('input');
-    input.type = 'text';
-    input.className = 'pw-editinput';
-    input.value = line.text;
-    input.setAttribute('aria-label', 'Edit text');
-    input.spellcheck = false;
     const scale = pageElement.clientWidth / listing.pageWidth;
-    const fontPx = Math.max(8, line.fontSize * scale);
-    input.style.left = box.style.left;
-    input.style.top = box.style.top;
-    input.style.height = `max(${box.style.height}, ${Math.ceil(fontPx * 1.3)}px)`;
-    input.style.fontSize = `${fontPx}px`;
-    // The field is exactly as wide as the text it holds (never narrower than the line), so it covers the line and not more.
+    const block = target.kind === 'block' ? target.block : null;
+    const line = target.kind === 'line' ? target.line : null;
+    const text = block ? block.text : (line as TextLineInfo).text;
+    const fontSize = (block ? block.fontSize : (line as TextLineInfo).fontSize) * scale;
+    const family = block?.fontFamily ?? 'Arial, Helvetica, sans-serif';
+    const metrics = /Courier/.test(family) ? { asc: 0.833, desc: 0.3 } : /Times/.test(family) ? { asc: 0.891, desc: 0.216 } : { asc: 0.905, desc: 0.212 };
+    const area = doc.createElement('textarea');
+    area.className = 'pw-edittext';
+    area.value = text;
+    area.setAttribute('aria-label', 'Edit text');
+    area.spellcheck = false;
+    area.rows = 1;
+    area.wrap = block ? 'soft' : 'off';
+    const first = block ? block.lines[0] : (line as TextLineInfo);
+    const leading = block ? block.leading * scale : fontSize * 1.2;
+    const left = (block ? block.bodyLeft : (line as TextLineInfo).rect.x) * scale;
+    const baseline = (block ? block.baseline : (line as TextLineInfo).rect.y + (line as TextLineInfo).rect.height * 0.78) * scale;
+    const halfLeading = (leading - (metrics.asc + metrics.desc) * fontSize) / 2;
+    const rectRight = ((block ? block.rect.x + block.rect.width : (line as TextLineInfo).rect.x + (line as TextLineInfo).rect.width) + 0.5) * scale;
+    const s = area.style;
+    s.left = `${left}px`;
+    s.top = `${baseline - halfLeading - metrics.asc * fontSize}px`;
+    s.width = `${Math.max(8, rectRight - left)}px`;
+    s.fontFamily = family;
+    s.fontSize = `${fontSize}px`;
+    s.lineHeight = `${leading}px`;
+    s.fontWeight = block?.bold ? '700' : '400';
+    s.fontStyle = block?.italic ? 'italic' : 'normal';
+    s.color = block?.color ?? '#000';
+    if (block && block.firstLeft !== block.bodyLeft) s.textIndent = `${(block.firstLeft - block.bodyLeft) * scale}px`;
+    void first;
     const measure = doc.createElement('canvas').getContext('2d');
     const fit = (): void => {
-      let width = line.rect.width * scale;
-      if (measure) {
-        measure.font = `${fontPx}px Helvetica, Arial, sans-serif`;
-        width = Math.max(width, measure.measureText(input.value).width);
+      if (!block && measure) {
+        measure.font = `${block ? '' : ''}${fontSize}px ${family}`;
+        s.width = `${Math.max(rectRight - left, Math.ceil(measure.measureText(area.value).width) + 6)}px`;
       }
-      input.style.width = `${Math.ceil(width) + 10}px`;
+      s.height = 'auto';
+      s.height = `${Math.max(area.scrollHeight, leading)}px`;
     };
-    fit();
-    input.addEventListener('input', fit);
+    area.addEventListener('input', fit);
+    // The caret goes where the click was: find the line, then the character, from the page's own text.
+    let caret = text.length;
+    if (block && measure) {
+      const rect = pageElement.getBoundingClientRect();
+      const y = (click.clientY - rect.top) / scale;
+      const x = (click.clientX - rect.left) / scale;
+      let index = block.lines.findIndex((l) => y >= l.rect.y && y <= l.rect.y + l.rect.height);
+      if (index < 0) index = y < block.lines[0]!.rect.y ? 0 : block.lines.length - 1;
+      let from = 0;
+      const starts = block.lines.map((l) => {
+        const at = Math.max(0, text.indexOf(l.text.trim().slice(0, 12), from));
+        from = at + Math.max(1, l.text.trim().length);
+        return at;
+      });
+      const l = block.lines[index] as TextLineInfo;
+      const lead = l.text.length - l.text.trimStart().length;
+      const trimmed = l.text.trim();
+      measure.font = `${fontSize}px ${family}`;
+      let offset = 0;
+      const want = (x - l.rect.x) * scale;
+      while (offset < trimmed.length && measure.measureText(trimmed.slice(0, offset + 1)).width - (measure.measureText(trimmed.slice(offset, offset + 1)).width / 2) < want) offset++;
+      void lead;
+      caret = Math.min(text.length, (starts[index] as number) + offset);
+    }
     let done = false;
     const finish = (apply: boolean): void => {
       if (done) return;
       done = true;
-      const text = input.value;
+      const value = area.value;
       this.closeEditor();
-      if (apply && text !== line.text) this.options.commit(page, line, text);
+      if (apply && value !== text) this.options.commit(page, target, value);
     };
-    input.addEventListener('keydown', (event) => {
+    area.addEventListener('keydown', (event) => {
       event.stopPropagation();
-      if (event.key === 'Enter') (event.preventDefault(), finish(true));
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) (event.preventDefault(), finish(true));
+      else if (event.key === 'Enter') event.preventDefault();
       else if (event.key === 'Escape') (event.preventDefault(), finish(false));
     });
-    input.addEventListener('blur', () => finish(true));
-    layer.append(input);
-    this.editor = input;
-    input.focus();
-    input.select();
+    area.addEventListener('blur', () => finish(true));
+    area.addEventListener('paste', (event) => {
+      // A pasted line break would end the paragraph: keep the words, drop the breaks.
+      const data = event.clipboardData?.getData('text/plain');
+      if (data && /[\r\n]/.test(data)) {
+        event.preventDefault();
+        area.setRangeText(data.replace(/\s*[\r\n]+\s*/g, ' '), area.selectionStart, area.selectionEnd, 'end');
+        fit();
+      }
+    });
+    layer.append(area);
+    this.editor = area;
+    fit();
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(caret, caret);
+    void box;
   }
 
   private closeEditor(): void {

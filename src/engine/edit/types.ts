@@ -78,6 +78,7 @@ export type EditOperation =
   /** Gives pages a new displayed size in points, either scaling the content to fit or leaving it as it is. */
   | { kind: 'bookmarks'; tree: BookmarkInput[] }
   | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
+  | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string }
   | { kind: 'edit-line'; page: number; runs: string[]; expected: string[]; text: string }
   | { kind: 'edit-text'; page: number; run: string; expected: string; text: string }
   | { kind: 'stamp'; pages: number[]; specs: StampSpec[] }

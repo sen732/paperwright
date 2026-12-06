@@ -16,5 +16,5 @@ export { validateEditedDocument, type Expectation } from './validate';
 export type { BookmarkInput, CropMargins, StampAnchor, StampSpec, EditOperation, EditOptions, EditProgress, EditResult, EditWarning, PageSizeInput } from './types';
 export { EditSession, invertTransition, type EditSessionOptions, type PageTransition, type SessionSnapshot } from './session';
 export { readBookmarks, type BookmarkNode, type BookmarkTree } from './bookmarks';
-export { listPageText, type TextRunInfo, type TextRunListing, type TextLineInfo } from './text-edit';
+export { listPageText, type TextRunInfo, type TextRunListing, type TextLineInfo, type TextBlockInfo } from './text-edit';
 export { listPageObjects, type ObjectInfo, type ObjectListing } from './object-edit';

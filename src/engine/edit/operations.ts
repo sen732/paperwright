@@ -12,6 +12,7 @@ import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
 import { writeBookmarks } from './bookmarks';
 import { editLineText, editRunText } from './text-edit';
+import { editBlockText } from './text-block';
 import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
@@ -97,6 +98,7 @@ export function describeOperation(op: EditOperation): string {
       return 'Edit bookmarks';
     case 'edit-text':
     case 'edit-line':
+    case 'edit-block':
       return 'Edit text';
     case 'object':
       return op.action.type === 'delete' ? 'Delete object' : op.action.type === 'replace-image' ? 'Replace image' : 'Move or resize object';
@@ -305,6 +307,15 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       if (!leaf) throw makeError('edit-failed');
       const rotation = normalizeAngle(before[i]?.rotation ?? 0);
       const outcome = editRunText(doc, leaf, rotation, { page: i, run: op.run, expected: op.expected, text: op.text });
+      warnings.push(...outcome.warnings);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'edit-block': {
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      if (!leaf) throw makeError('edit-failed');
+      const outcome = editBlockText(doc, leaf, { page: i, lines: op.lines, text: op.text });
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }

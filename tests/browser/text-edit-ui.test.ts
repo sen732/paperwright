@@ -20,8 +20,8 @@ after(async () => {
   await h?.close();
 });
 
-const CONTENT = 'BT /F1 14 Tf 72 700 Td (Hello World) Tj 0 -30 Td [(Kern) -80 (ed) 40 ( line)] TJ ET';
-const boxes = (page: Page) => page.locator('.pw-page-host:not([hidden]) .pw-editbox');
+const CONTENT = 'BT /F1 14 Tf 72 700 Td (Hello World) Tj 0 -60 Td [(Kern) -80 (ed) 40 ( line)] TJ ET';
+const boxes = (page: Page) => page.locator('.pw-page-host:not([hidden]) .pw-editbox:not(.is-locked)');
 async function textOf(bytes: Uint8Array): Promise<string> {
   const s = await createNodePdfEngine().open(bytes);
   try {
@@ -190,7 +190,7 @@ describe('edit text', () => {
       assert.equal(await page.getByLabel('Edit text').count(), 0, 'no editor opened');
       await expectDirty(page, false);
       // Body text still edits.
-      await boxes(page).filter({ hasNot: page.locator('.is-locked') }).first().click();
+      await boxes(page).first().click();
       assert.equal(await page.getByLabel('Edit text').inputValue(), 'Hello World');
       assert.deepEqual(app.problems, []);
     } finally {
@@ -213,7 +213,7 @@ describe('edit text', () => {
         assert.equal(await input.inputValue(), 'The quick brown fox jumps over the lazy dog', `${label}: the editor shows the whole line`);
         const geometry = await page.evaluate(() => {
           const box = document.querySelector('.pw-page-host:not([hidden]) .pw-editbox') as HTMLElement;
-          const field = document.querySelector('.pw-editinput') as HTMLInputElement;
+          const field = document.querySelector('.pw-edittext') as HTMLTextAreaElement;
           const b = box.getBoundingClientRect();
           const f = field.getBoundingClientRect();
           const cs = getComputedStyle(field);
@@ -250,6 +250,144 @@ describe('edit text', () => {
       await assertValidPdf(saved, 1, 'split line edited');
       assert.match(await textOf(saved), /The quiet own fox jumps over the lazy dog/);
       assert.match(await textOf(saved), /Next line/);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  const WM_SPEC = { text: 'CONFIDENTIAL', font: 'Helvetica', bold: false, italic: false, size: 90, color: { r: 1, g: 0, b: 0 }, opacity: 0.3, rotation: 45, anchor: 'center', marginX: 36, marginY: 36, layer: 'over', pageNumberStart: 1, batesDigits: 6, batesStart: 1, batesPrefix: '', batesSuffix: '', date: '2026-12-06' };
+  const PARA = 'BT /F1 12 Tf 14.4 TL 150 400 Td (The quick brown fox jumps over the lazy dog and) Tj T* (keeps running across the whole of the page) Tj T* (until the paragraph ends here.) Tj ET';
+  const zoomLabel = async (page: Page): Promise<string> => (await page.locator('text=/^\\d+%$/').first().textContent()) ?? '';
+  const scrollState = (page: Page) =>
+    page.evaluate(() => {
+      let el: HTMLElement | null = document.querySelector('.pw-page-host:not([hidden]) .pw-page');
+      while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+      return { top: el?.scrollTop ?? -1, left: el?.scrollLeft ?? -1 };
+    });
+
+  it('body text under a diagonal translucent watermark is editable by clicking it; the watermark is untouched', async () => {
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      const base = await buildPdf([{ content: PARA, fonts: [helvetica()] }]);
+      const marked = (await applyOperation(base, { kind: 'stamp', pages: [0], specs: [WM_SPEC] as never })).bytes;
+      const file = writeDoc('wm-body.pdf', marked);
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await enterMode(page);
+      await boxes(page).first().scrollIntoViewIfNeeded();
+      const box = (await boxes(page).first().boundingBox())!;
+      // The middle of the paragraph is crossed by the watermark: what is on top there must be the body text, not the watermark.
+      const topmost = await page.evaluate(([x, y]) => (document.elementFromPoint(x as number, y as number) as HTMLElement | null)?.className ?? '', [box.x + box.width / 2, box.y + box.height / 2]);
+      assert.match(topmost, /pw-editbox/);
+      assert.doesNotMatch(topmost, /is-locked/);
+      const before = await scrollState(page);
+      const zoom = await zoomLabel(page);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const area = page.getByLabel('Edit text');
+      assert.equal(await area.inputValue(), 'The quick brown fox jumps over the lazy dog and keeps running across the whole of the page until the paragraph ends here.');
+      assert.deepEqual(await scrollState(page), before, 'entering edit mode did not scroll');
+      assert.equal(await zoomLabel(page), zoom, 'entering edit mode did not change the zoom');
+      // The watermark itself is still refused.
+      await area.press('Escape');
+      await page.locator('.pw-editbox.is-locked').first().click({ force: true, position: { x: 1, y: 1 } }).catch(() => undefined);
+      await expectDirty(page, false);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('opens a caret-based paragraph editor laid out like the page, edits the paragraph with wrapping, and saves a valid file', async () => {
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      const file = writeDoc('para.pdf', await buildPdf([{ content: PARA, fonts: [helvetica()] }]));
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await enterMode(page);
+      assert.equal(await boxes(page).count(), 1, 'three lines are one paragraph');
+      await installProbe(page);
+      await resetProbe(page);
+
+      const check = async (label: string): Promise<void> => {
+        await boxes(page).first().scrollIntoViewIfNeeded();
+        const block = (await boxes(page).first().boundingBox())!;
+        const zoom = await zoomLabel(page);
+        const scroll = await scrollState(page);
+        await page.mouse.click(block.x + block.width * 0.5, block.y + block.height * 0.5);
+        const area = page.getByLabel('Edit text');
+        await area.waitFor();
+        const g = await page.evaluate(() => {
+          const a = document.querySelector('.pw-edittext') as HTMLTextAreaElement;
+          const cs = getComputedStyle(a);
+          const r = a.getBoundingClientRect();
+          return { left: r.left, width: r.width, top: r.top, height: r.height, fs: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight), caret: a.selectionStart, len: a.value.length, rows: Math.round(a.scrollHeight / parseFloat(cs.lineHeight)) };
+        });
+        assert.ok(Math.abs(g.left - block.x) < 3, `${label}: editor starts where the paragraph starts (${g.left} vs ${block.x})`);
+        assert.ok(Math.abs(g.width - block.width) < 6, `${label}: editor is as wide as the paragraph (${g.width} vs ${block.width})`);
+        assert.ok(Math.abs(g.top - block.y) < block.height * 0.35, `${label}: editor sits on the paragraph`);
+        assert.ok(g.caret > 0 && g.caret < g.len, `${label}: the caret is where the click was (${g.caret}/${g.len})`);
+        assert.equal(g.rows, 3, `${label}: the editor wraps like the page (3 lines)`);
+        assert.ok(g.height < block.height * 1.5, `${label}: the editor does not cover much more than the paragraph`);
+        assert.equal(await zoomLabel(page), zoom, `${label}: zoom unchanged`);
+        assert.deepEqual(await scrollState(page), scroll, `${label}: scroll unchanged`);
+        await area.press('Escape');
+        await expectDirty(page, false);
+      };
+      await check('fit width');
+      await page.getByTitle('Zoom in (Ctrl++)').click();
+      await page.waitForTimeout(300);
+      await check('zoomed in');
+      await page.getByTitle('Zoom out (Ctrl+-)').click();
+      await page.getByTitle('Zoom out (Ctrl+-)').click();
+      await page.getByTitle('Zoom out (Ctrl+-)').click();
+      await page.waitForTimeout(300);
+      await check('zoomed out');
+
+      // Edit with the keyboard like in a text editor: End, type, select-all is available, then Enter applies.
+      await boxes(page).first().click();
+      const area = page.getByLabel('Edit text');
+      await area.press('Control+End');
+      await area.pressSequentially(' It now also has a good deal more text than before so it must wrap onto further lines below.');
+      await area.press('Enter');
+      await expectDirty(page, true);
+      await until(page, async () => (await page.locator('.pw-page[data-page="1"] .textLayer').first().textContent())?.includes('further lines below') === true, 'the page to show the new text');
+      const report = await stopProbe(page);
+      assert.equal(report.viewerHostsCreated + report.thumbHostsCreated, 0, 'the viewer was not rebuilt');
+      assert.equal(report.blankPageFrames, 0, 'no page flashed blank');
+      await button(page, 'Undo').click();
+      await expectDirty(page, false);
+      await button(page, 'Redo').click();
+      await expectDirty(page, true);
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const saved = await onDisk(file);
+      await assertValidPdf(saved, 1, 'paragraph edited');
+      assert.match((await textOf(saved)).replace(/\s+/g, ' '), /until the paragraph ends here\. It now also has a good deal more text than before so it must wrap onto further lines below\./);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('in normal reading mode, body text under a diagonal watermark can be selected: the watermark does not take the click', async () => {
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      const base = await buildPdf([{ content: PARA, fonts: [helvetica()] }]);
+      const marked = (await applyOperation(base, { kind: 'stamp', pages: [0], specs: [WM_SPEC] as never })).bytes;
+      const file = writeDoc('wm-select.pdf', marked);
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await until(page, async () => (await page.locator('.pw-page-host:not([hidden]) .pw-page[data-page="1"] .textLayer span.pw-oblique').count()) === 1, 'the watermark span to be marked');
+      const word = page.locator('.pw-page-host:not([hidden]) .textLayer span', { hasText: 'keeps running across the whole of the page' }).first();
+      await word.scrollIntoViewIfNeeded();
+      const r = (await word.boundingBox())!;
+      const hit = await page.evaluate(([x, y]) => (document.elementFromPoint(x as number, y as number) as HTMLElement | null)?.textContent ?? '', [r.x + r.width / 2, r.y + r.height / 2]);
+      assert.match(hit, /keeps running/, 'the body text, not the watermark, is under the pointer');
+      await page.mouse.dblclick(r.x + r.width / 2, r.y + r.height / 2);
+      const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+      assert.doesNotMatch(selected, /CONFIDENTIAL/);
+      assert.ok(selected.trim().length > 0 && /running|across|whole|page|the/.test(selected), `a word of the body is selected: “${selected}”`);
       assert.deepEqual(app.problems, []);
     } finally {
       await app.close();

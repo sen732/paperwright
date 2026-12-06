@@ -226,9 +226,11 @@ export function App() {
         if (!bytes) return [];
         return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
       },
-      commit: (page, line, text) => {
+      commit: (page, target, text) => {
         const { activeId: id, currentPage } = textCtx.current;
-        if (id) void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: line.runs, expected: line.texts, text }, () => currentPage);
+        if (!id) return;
+        if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => currentPage);
+        else void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: target.line.runs, expected: target.line.texts, text }, () => currentPage);
       },
       note: (message) => store.setNotice(message),
     });

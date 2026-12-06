@@ -11,6 +11,7 @@ import { pageContentStreams, readPageText, type ContentStream, type PageText, ty
 import type { TextFont } from '../content/fonts';
 import { writeContentStreams } from './content-write';
 import { visibleBox } from './page-boxes';
+import { blockIssue, lineText, paragraphText, planBlocks } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -24,6 +25,8 @@ export interface TextRunInfo {
   fontSize: number;
   /** Where it is on the page as shown: points from the top-left of the visible page. */
   rect: { x: number; y: number; width: number; height: number };
+  /** The exact outline of the text as shown (four corners), which for rotated text is much smaller than `rect`. */
+  quad: Array<[number, number]>;
 }
 
 /**
@@ -40,6 +43,29 @@ export interface TextLineInfo {
   rect: TextRunInfo['rect'];
 }
 
+/** A paragraph: lines that belong together and can be edited as one text. */
+export interface TextBlockInfo {
+  lines: TextLineInfo[];
+  /** The paragraph's text (lines joined with spaces). */
+  text: string;
+  rect: TextRunInfo['rect'];
+  fontSize: number;
+  /** Distance between lines, points on the page as shown. */
+  leading: number;
+  /** Baseline of the first line, points from the top of the page as shown. */
+  baseline: number;
+  /** Left edge of the first line and of the others, points from the left of the page as shown (along the line's direction). */
+  firstLeft: number;
+  bodyLeft: number;
+  fontFamily: string;
+  bold: boolean;
+  italic: boolean;
+  color: string | null;
+  /** True when the whole paragraph can be re-wrapped; otherwise `reason` says why and its lines are edited one by one. */
+  reflowable: boolean;
+  reason: string | null;
+}
+
 export interface TextRunListing {
   /** Size of the visible page as shown, in points. */
   pageWidth: number;
@@ -47,6 +73,8 @@ export interface TextRunListing {
   runs: TextRunInfo[];
   /** The editable text, grouped into lines. */
   lines: TextLineInfo[];
+  /** The editable text, grouped into paragraphs. */
+  blocks: TextBlockInfo[];
   /** Why the page's text could not be read at all, or null. */
   problem: string | null;
   /** True when the page draws form objects, whose text is not listed. */
@@ -122,31 +150,66 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
   const pageHeight = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
   try {
     const text = readPageText(doc.context, leaf, pageContentStreams(doc.context, leaf));
+    const lineGroups = groupLines(text.runs);
+    const blocks = planBlocks(lineGroups);
+    const lineInfo = (group: TextRun[]): TextLineInfo => {
+      const rects = group.map((r) => displayRect(doc.context, leaf, rotation, r));
+      const x0 = Math.min(...rects.map((r) => r.x));
+      const y0 = Math.min(...rects.map((r) => r.y));
+      const x1 = Math.max(...rects.map((r) => r.x + r.width));
+      const y1 = Math.max(...rects.map((r) => r.y + r.height));
+      return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: lineText(group), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } };
+    };
+    const blockInfo = (block: TextRun[][]): TextBlockInfo => {
+      const infos = block.map((g) => lineInfo(g));
+      const x0 = Math.min(...infos.map((l) => l.rect.x));
+      const y0 = Math.min(...infos.map((l) => l.rect.y));
+      const x1 = Math.max(...infos.map((l) => l.rect.x + l.rect.width));
+      const y1 = Math.max(...infos.map((l) => l.rect.y + l.rect.height));
+      const ref = (block[0] as TextRun[])[0] as TextRun;
+      const scale = Math.hypot(ref.matrix[0], ref.matrix[1]);
+      const origin = (run: TextRun): [number, number] => toDisplay(visibleBox(doc.context, leaf).crop, rotation, run.matrix[4], run.matrix[5]);
+      const secondLine = block[1] as TextRun[] | undefined;
+      const baseline = origin(ref)[1];
+      const leading = secondLine ? Math.abs(origin(secondLine[0] as TextRun)[1] - baseline) : 1.2 * ref.fontSize * scale;
+      const name = ref.font?.baseFont || ref.fontResource || '';
+      const issue = blockIssue(block, text.runs);
+      return {
+        lines: infos,
+        text: paragraphText(infos.map((l) => l.text)),
+        rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+        fontSize: ref.fontSize * scale,
+        leading,
+        baseline,
+        firstLeft: origin(ref)[0],
+        bodyLeft: origin(secondLine ? (secondLine[0] as TextRun) : ref)[0],
+        fontFamily: /courier|mono/i.test(name) ? 'Courier New, Courier, monospace' : /times|serif|georgia|garamond|cambria|palatino|minion/i.test(name) && !/sans/i.test(name) ? 'Times New Roman, Times, serif' : 'Arial, Helvetica, sans-serif',
+        bold: /bold|black|heavy|semibold/i.test(name),
+        italic: /italic|oblique/i.test(name),
+        color: ref.color,
+        reflowable: issue === null,
+        reason: issue,
+      };
+    };
     return {
       pageWidth,
       pageHeight,
       runs: text.runs
         .filter((r) => r.text.trim().length > 0)
-        .map((r) => ({ id: r.id, text: r.text, editable: r.editable, reason: r.reason, fontName: r.font?.baseFont || r.fontResource, fontSize: r.fontSize, rect: displayRect(doc.context, leaf, rotation, r) })),
-      lines: groupLines(text.runs).map((group) => {
-        const rects = group.map((r) => displayRect(doc.context, leaf, rotation, r));
-        const x0 = Math.min(...rects.map((r) => r.x));
-        const y0 = Math.min(...rects.map((r) => r.y));
-        const x1 = Math.max(...rects.map((r) => r.x + r.width));
-        const y1 = Math.max(...rects.map((r) => r.y + r.height));
-        return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: group.map((r) => r.text).join(''), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } };
-      }),
+        .map((r) => ({ id: r.id, text: r.text, editable: r.editable, reason: r.reason, fontName: r.font?.baseFont || r.fontResource, fontSize: r.fontSize, rect: displayRect(doc.context, leaf, rotation, r), quad: r.quad.map(([x, y]) => toDisplay(visibleBox(doc.context, leaf).crop, rotation, x, y)) })),
+      lines: lineGroups.map((group) => lineInfo(group)),
+      blocks: blocks.map((b) => blockInfo(b)),
       problem: null,
       hasFormObjects: text.hasFormObjects,
     };
   } catch (error) {
-    if (error instanceof ContentSyntaxError) return { pageWidth, pageHeight, runs: [], lines: [], problem: `the page's drawing instructions could not be read safely: ${error.message}`, hasFormObjects: false };
+    if (error instanceof ContentSyntaxError) return { pageWidth, pageHeight, runs: [], lines: [], blocks: [], problem: `the page's drawing instructions could not be read safely: ${error.message}`, hasFormObjects: false };
     throw error;
   }
 }
 
 /** Codes of the font used anywhere in the document, so that a subset font is only asked for glyphs it holds. */
-function usedCodesInDocument(doc: PDFDocument, font: TextFont, onPage: PageText): ReadonlySet<number> {
+export function usedCodesInDocument(doc: PDFDocument, font: TextFont, onPage: PageText): ReadonlySet<number> {
   const used = new Set<number>(font.ref ? (onPage.usedCodes.get(font.ref) ?? []) : []);
   if (!font.ref || !(font.subset || font.embedded)) return used;
   const cache = new Map<string, TextFont>();
@@ -161,7 +224,7 @@ function usedCodesInDocument(doc: PDFDocument, font: TextFont, onPage: PageText)
   return used;
 }
 
-function bytesOf(codes: number[], perCode: 1 | 2): Uint8Array {
+export function bytesOf(codes: number[], perCode: 1 | 2): Uint8Array {
   const out = new Uint8Array(codes.length * perCode);
   codes.forEach((c, i) => {
     if (perCode === 2) {

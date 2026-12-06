@@ -88,6 +88,7 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-page { position: absolute; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 .pw-page-canvas { display: block; }
 .pw-page .textLayer { user-select: text; }
+.pw-page .textLayer .pw-oblique { pointer-events: none; }
 /* The text layer is the unrotated page box (set from the page's geometry) turned to match the drawn page. */
 .pw-page .textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
 .pw-page .textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
@@ -168,3 +169,6 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-objhandle.is-se { right: -6px; bottom: -6px; cursor: nwse-resize; }
 .pw-objbar { position: absolute; margin-top: 8px; display: flex; gap: 4px; pointer-events: auto; z-index: 6; background: #fff; border: 1px solid #c8ccd4; border-radius: 4px; padding: 3px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
 .pw-objbar button { font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; }
+
+/* Paragraph editor: laid out like the page text it replaces, opaque so the old text beneath does not show through. */
+.pw-edittext { position: absolute; z-index: 5; box-sizing: content-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: #fff; white-space: pre-wrap; overflow-wrap: break-word; font-kerning: none; letter-spacing: 0; outline: none; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.55); pointer-events: auto; caret-color: #1d4ed8; }

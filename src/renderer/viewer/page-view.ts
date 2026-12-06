@@ -234,6 +234,15 @@ export class PageView {
       return null;
     }
     if (signal.aborted) return null;
+    // Diagonal text (a watermark) must not take clicks and drags from the horizontal text it crosses: its box is a tilted
+    // rectangle that covers whole lines of the body. Such spans are left out of pointer hit-testing; they still exist for
+    // search and copy. Text turned by a multiple of 90 degrees keeps working as before.
+    for (const span of Array.from(staging.querySelectorAll<HTMLElement>('span'))) {
+      const m = /(-?[\d.]+)deg/.exec(span.style.getPropertyValue('--rotate'));
+      if (!m) continue;
+      const angle = Math.abs(Number(m[1])) % 90;
+      if (angle > 1 && angle < 89) span.classList.add('pw-oblique');
+    }
     const raw = viewport.rawDims as { pageWidth: number; pageHeight: number };
     return {
       nodes: Array.from(staging.childNodes),

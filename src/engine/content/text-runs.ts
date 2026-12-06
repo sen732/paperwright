@@ -47,6 +47,8 @@ export interface TextRun {
   matrix: Matrix;
   /** How far the run advances along its baseline, in the page's own units. */
   advance: number;
+  /** The four corners of the text (before rotation and cropping): exact for rotated text, where `box` is only its bounds. */
+  quad: Array<[number, number]>;
   /** Bounding box in the page's own coordinates (before rotation and cropping). */
   box: { x0: number; y0: number; x1: number; y1: number };
   editable: boolean;
@@ -54,6 +56,18 @@ export interface TextRun {
   /** Byte range of the operation in its stream. */
   s: number;
   e: number;
+  /** The graphics matrix in force: text matrix × this = page coordinates. */
+  ctm: Matrix;
+  /** The text line matrix after the operation (what a following Td is relative to). */
+  tlmAfter: Matrix;
+  /** True when the run starts at a position set by BT, Td, TD, T*, Tm, ' or " rather than continuing the run before it. */
+  positioned: boolean;
+  /** Everything that decides how the characters look except where they are: font, size, colour, spacing, rise. */
+  style: string;
+  /** The fill colour as CSS, or null when it cannot be worked out (patterns, spot colours). */
+  color: string | null;
+  /** Character spacing, word spacing and horizontal scaling (percent) in force. */
+  spacing: { tc: number; tw: number; tz: number };
 }
 
 export interface PageText {
@@ -76,6 +90,19 @@ export function pageContentStreams(ctx: PDFContext, page: PDFDict): ContentStrea
     out.push({ ref: entry instanceof PDFRef ? entry : null, bytes: decodePDFRawStream(stream).decode() });
   }
   return out;
+}
+
+function cssColor(fill: string): string | null {
+  const [op, ...rest] = fill.split(' ');
+  const n = rest.map(Number);
+  const c = (v: number): number => Math.round(Math.min(Math.max(v, 0), 1) * 255);
+  if (op === 'g' && n.length === 1 && n.every(Number.isFinite)) return `rgb(${c(n[0] as number)},${c(n[0] as number)},${c(n[0] as number)})`;
+  if (op === 'rg' && n.length === 3 && n.every(Number.isFinite)) return `rgb(${c(n[0] as number)},${c(n[1] as number)},${c(n[2] as number)})`;
+  if (op === 'k' && n.length === 4 && n.every(Number.isFinite)) {
+    const [cy, m, y, k] = n as [number, number, number, number];
+    return `rgb(${c((1 - cy) * (1 - k))},${c((1 - m) * (1 - k))},${c((1 - y) * (1 - k))})`;
+  }
+  return null;
 }
 
 const num = (t: Token | undefined): number => (t && t.t === 'num' ? t.v : 0);
@@ -118,8 +145,10 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
   };
 
   let ctm: Matrix = IDENTITY;
-  const stack: Array<{ ctm: Matrix; special: boolean }> = [];
+  const stack: Array<{ ctm: Matrix; special: boolean; fill: string }> = [];
   let special = false;
+  let fill = 'g 0';
+  let positioned = true;
   let text: TextState = { tm: IDENTITY, tlm: IDENTITY };
   let fontName = '';
   let fontSize = 0;
@@ -137,13 +166,21 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
       const a = op.args;
       switch (op.op) {
         case 'q':
-          stack.push({ ctm, special });
+          stack.push({ ctm, special, fill });
           break;
         case 'Q': {
           const top = stack.pop();
-          if (top) ({ ctm, special } = top);
+          if (top) ({ ctm, special, fill } = top);
           break;
         }
+        case 'g':
+        case 'rg':
+        case 'k':
+        case 'sc':
+        case 'scn':
+        case 'cs':
+          fill = `${op.op} ${a.map((t) => (t.t === 'num' ? t.v : t.t === 'name' ? `/${t.v}` : '?')).join(' ')}`;
+          break;
         case 'gs':
           if (a[0]?.t === 'name' && stateIsSpecial(a[0].v)) special = true;
           break;
@@ -152,6 +189,7 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
           break;
         case 'BT':
           text = { tm: IDENTITY, tlm: IDENTITY };
+          positioned = true;
           break;
         case 'Tc':
           tc = num(a[0]);
@@ -182,16 +220,19 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
           if (op.op === 'TD') tl = -ty;
           text.tlm = multiply([1, 0, 0, 1, tx, ty], text.tlm);
           text.tm = text.tlm;
+          positioned = true;
           break;
         }
         case 'T*':
           text.tlm = multiply([1, 0, 0, 1, 0, -tl], text.tlm);
           text.tm = text.tlm;
+          positioned = true;
           break;
         case 'Tm':
           if (a.length === 6) {
             text.tm = a.map(num) as Matrix;
             text.tlm = text.tm;
+            positioned = true;
           }
           break;
         case 'BMC':
@@ -227,7 +268,10 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
             }
             text.tlm = multiply([1, 0, 0, 1, 0, -tl], text.tlm);
             text.tm = text.tlm;
+            positioned = true;
           }
+          const runPositioned = positioned;
+          positioned = false;
           const pieces: Token[] = op.op === 'TJ' ? (a[0]?.t === 'arr' ? a[0].items : []) : op.op === '"' ? a.slice(2, 3) : a.slice(0, 1);
           const font = fontFor(fontName);
           const th = tz / 100;
@@ -287,11 +331,18 @@ export function readPageText(ctx: PDFContext, page: PDFDict, streams: ContentStr
             codes,
             matrix: start,
             advance: Math.hypot(start[0], start[1]) * x,
+            quad: corners as Array<[number, number]>,
             box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
             editable: reason === null,
             reason,
             s: op.s,
             e: op.e,
+            ctm,
+            tlmAfter: text.tlm,
+            positioned: runPositioned,
+            style: [font?.ref ?? fontName, fontSize, fill, tc, tw, tz, rise, mode].join('|'),
+            color: cssColor(fill),
+            spacing: { tc, tw, tz },
           });
           text.tm = multiply([1, 0, 0, 1, x, 0], text.tm);
           break;
