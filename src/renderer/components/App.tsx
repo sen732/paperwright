@@ -226,9 +226,9 @@ export function App() {
         if (!bytes) return [];
         return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
       },
-      commit: (page, run, text) => {
+      commit: (page, line, text) => {
         const { activeId: id, currentPage } = textCtx.current;
-        if (id) void controller.edit(id, { kind: 'edit-text', page: page - 1, run: run.id, expected: run.text, text }, () => currentPage);
+        if (id) void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: line.runs, expected: line.texts, text }, () => currentPage);
       },
       note: (message) => store.setNotice(message),
     });

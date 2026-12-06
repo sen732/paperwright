@@ -4,15 +4,15 @@
  * percentages of the page, so they follow zoom and scrolling without being repositioned.
  */
 
-import type { TextRunInfo, TextRunListing } from '../../engine/edit';
+import type { TextLineInfo, TextRunListing } from '../../engine/edit';
 
 export interface TextEditLayerOptions {
   /** The element that holds the viewers (one per open document). */
   host: HTMLElement;
   /** Reads the text of pages (1-based) of the document on screen, for the state named by `key`. */
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
-  /** Applies a change. Resolves when it is done (or refused). */
-  commit(page: number, run: TextRunInfo, text: string): void;
+  /** Applies a change to a line of text (one or several runs of the page). */
+  commit(page: number, line: TextLineInfo, text: string): void;
   /** Tells the reader something (why a piece of text cannot be edited). */
   note(message: string): void;
 }
@@ -112,25 +112,41 @@ export class TextEditLayer {
       bar.textContent = `Text on this page cannot be edited: ${listing.problem}.`;
       layer.append(bar);
     }
-    for (const run of listing.runs) {
+    const place = (box: HTMLElement, rect: TextLineInfo['rect']): void => {
+      box.style.left = pct(rect.x, listing.pageWidth);
+      box.style.top = pct(rect.y, listing.pageHeight);
+      box.style.width = pct(rect.width, listing.pageWidth);
+      box.style.height = pct(rect.height, listing.pageHeight);
+    };
+    const inLine = new Set(listing.lines.flatMap((l) => l.runs));
+    for (const line of listing.lines) {
       const box = doc.createElement('div');
-      box.className = `pw-editbox${run.editable ? '' : ' is-locked'}`;
-      box.dataset.runId = run.id;
-      box.dataset.editable = String(run.editable);
-      box.style.left = pct(run.rect.x, listing.pageWidth);
-      box.style.top = pct(run.rect.y, listing.pageHeight);
-      box.style.width = pct(run.rect.width, listing.pageWidth);
-      box.style.height = pct(run.rect.height, listing.pageHeight);
-      box.title = run.editable ? 'Click to edit this text' : `Cannot be edited: ${run.reason ?? ''}`;
+      box.className = 'pw-editbox';
+      box.dataset.runId = line.runs[0] as string;
+      box.dataset.runIds = line.runs.join(' ');
+      box.dataset.editable = 'true';
+      place(box, line.rect);
+      box.title = 'Click to edit this text';
       box.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
         if (busy) return;
-        if (!run.editable) {
-          this.options.note(`This text cannot be edited: ${run.reason}.`);
-          return;
-        }
-        this.open(layer, pageElement, page, listing, run, box);
+        this.open(layer, pageElement, page, listing, line, box);
+      });
+      layer.append(box);
+    }
+    for (const run of listing.runs) {
+      if (inLine.has(run.id) || run.editable) continue;
+      const box = doc.createElement('div');
+      box.className = 'pw-editbox is-locked';
+      box.dataset.runId = run.id;
+      box.dataset.editable = 'false';
+      place(box, run.rect);
+      box.title = `Cannot be edited: ${run.reason ?? ''}`;
+      box.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.options.note(`This text cannot be edited: ${run.reason}.`);
       });
       layer.append(box);
     }
@@ -138,28 +154,40 @@ export class TextEditLayer {
     return { element: layer, key };
   }
 
-  private open(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, run: TextRunInfo, box: HTMLElement): void {
+  private open(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, line: TextLineInfo, box: HTMLElement): void {
     this.closeEditor();
     const doc = layer.ownerDocument;
     const input = doc.createElement('input');
     input.type = 'text';
     input.className = 'pw-editinput';
-    input.value = run.text;
+    input.value = line.text;
     input.setAttribute('aria-label', 'Edit text');
     input.spellcheck = false;
     const scale = pageElement.clientWidth / listing.pageWidth;
+    const fontPx = Math.max(8, line.fontSize * scale);
     input.style.left = box.style.left;
     input.style.top = box.style.top;
-    input.style.minWidth = box.style.width;
-    input.style.height = box.style.height;
-    input.style.fontSize = `${Math.max(8, run.fontSize * scale)}px`;
+    input.style.height = `max(${box.style.height}, ${Math.ceil(fontPx * 1.3)}px)`;
+    input.style.fontSize = `${fontPx}px`;
+    // The field is exactly as wide as the text it holds (never narrower than the line), so it covers the line and not more.
+    const measure = doc.createElement('canvas').getContext('2d');
+    const fit = (): void => {
+      let width = line.rect.width * scale;
+      if (measure) {
+        measure.font = `${fontPx}px Helvetica, Arial, sans-serif`;
+        width = Math.max(width, measure.measureText(input.value).width);
+      }
+      input.style.width = `${Math.ceil(width) + 10}px`;
+    };
+    fit();
+    input.addEventListener('input', fit);
     let done = false;
     const finish = (apply: boolean): void => {
       if (done) return;
       done = true;
       const text = input.value;
       this.closeEditor();
-      if (apply && text !== run.text) this.options.commit(page, run, text);
+      if (apply && text !== line.text) this.options.commit(page, line, text);
     };
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();

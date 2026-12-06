@@ -153,7 +153,7 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-editbox:hover { background: rgba(80, 140, 230, 0.16); border-color: rgba(80, 140, 230, 0.8); }
 .pw-editbox.is-locked { cursor: not-allowed; }
 .pw-editbox.is-locked:hover { background: rgba(200, 100, 100, 0.14); border: 1px dashed rgba(200, 100, 100, 0.8); }
-.pw-editinput { position: absolute; box-sizing: border-box; pointer-events: auto; z-index: 5; background: #fffbe0; color: #000; border: 1px solid #3b82f6; border-radius: 2px; padding: 0 2px; font-family: Helvetica, Arial, sans-serif; line-height: 1; }
+.pw-editinput { position: absolute; box-sizing: border-box; min-width: 0; max-width: none; outline: none; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35); pointer-events: auto; z-index: 5; background: #fffbe0; color: #000; border: 1px solid #3b82f6; border-radius: 2px; padding: 0 2px; font-family: Helvetica, Arial, sans-serif; line-height: 1; }
 .pw-editlayer-problem { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; background: rgba(200, 100, 100, 0.85); color: #fff; font-size: 12px; padding: 3px 6px; }
 
 /* Edit objects mode */

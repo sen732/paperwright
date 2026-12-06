@@ -197,4 +197,62 @@ describe('edit text', () => {
       await app.close();
     }
   });
+
+  it('a sentence split over several text operations opens as one readable editor that matches the line, at every zoom', async () => {
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      const SPLIT = 'BT /F1 12 Tf 72 700 Td (The quick ) Tj 55.356 0 Td (brown) Tj 32.676 0 Td ( fox jumps over the lazy dog) Tj ET BT /F1 12 Tf 72 660 Td (Next line) Tj ET';
+      const file = writeDoc('split.pdf', await buildPdf([{ content: SPLIT, fonts: [helvetica()] }]));
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await enterMode(page);
+      assert.equal(await boxes(page).count(), 2, 'the three touching operations are one box, the next line another');
+      const check = async (label: string): Promise<void> => {
+        await boxes(page).first().click();
+        const input = page.getByLabel('Edit text');
+        assert.equal(await input.inputValue(), 'The quick brown fox jumps over the lazy dog', `${label}: the editor shows the whole line`);
+        const geometry = await page.evaluate(() => {
+          const box = document.querySelector('.pw-page-host:not([hidden]) .pw-editbox') as HTMLElement;
+          const field = document.querySelector('.pw-editinput') as HTMLInputElement;
+          const b = box.getBoundingClientRect();
+          const f = field.getBoundingClientRect();
+          const cs = getComputedStyle(field);
+          return { boxW: b.width, fieldW: f.width, boxL: b.left, fieldL: f.left, boxT: b.top, fieldT: f.top, color: cs.color, opacity: cs.opacity, visible: field.scrollWidth <= field.clientWidth + 1 };
+        });
+        assert.ok(geometry.fieldW >= geometry.boxW - 1 && geometry.fieldW <= geometry.boxW + 24, `${label}: field width ${geometry.fieldW} vs line ${geometry.boxW}`);
+        assert.ok(Math.abs(geometry.fieldL - geometry.boxL) < 1.5 && Math.abs(geometry.fieldT - geometry.boxT) < 4, `${label}: field sits on the line`);
+        assert.notEqual(geometry.color, 'rgba(0, 0, 0, 0)');
+        assert.equal(geometry.opacity, '1');
+        assert.ok(geometry.visible, `${label}: nothing is clipped`);
+        await input.press('Escape');
+        await expectDirty(page, false);
+        assert.equal(await page.getByLabel('Edit text').count(), 0, 'Escape closes the editor');
+      };
+      await check('fit width');
+      await page.getByTitle('Zoom in (Ctrl++)').click();
+      await page.waitForTimeout(300);
+      await check('zoomed in');
+      await page.getByTitle('Zoom out (Ctrl+-)').click();
+      await page.getByTitle('Zoom out (Ctrl+-)').click();
+      await page.getByTitle('Zoom out (Ctrl+-)').click();
+      await page.waitForTimeout(300);
+      await check('zoomed out');
+
+      // A change that spans the first two operations is applied, and the rest of the line is untouched.
+      await boxes(page).first().click();
+      const input = page.getByLabel('Edit text');
+      await input.fill('The quiet own fox jumps over the lazy dog');
+      await input.press('Enter');
+      await expectDirty(page, true);
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const saved = await onDisk(file);
+      await assertValidPdf(saved, 1, 'split line edited');
+      assert.match(await textOf(saved), /The quiet own fox jumps over the lazy dog/);
+      assert.match(await textOf(saved), /Next line/);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
 });

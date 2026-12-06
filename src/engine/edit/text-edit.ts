@@ -26,11 +26,27 @@ export interface TextRunInfo {
   rect: { x: number; y: number; width: number; height: number };
 }
 
+/**
+ * Text that reads as one line: runs that follow each other on the same baseline with no gap between them (word processors
+ * often write a sentence as many small operations). It is edited as one piece, and the change is spread back over the runs.
+ */
+export interface TextLineInfo {
+  /** Ids of its runs, in order. */
+  runs: string[];
+  /** The text of each run, in order (what the edit is checked against). */
+  texts: string[];
+  text: string;
+  fontSize: number;
+  rect: TextRunInfo['rect'];
+}
+
 export interface TextRunListing {
   /** Size of the visible page as shown, in points. */
   pageWidth: number;
   pageHeight: number;
   runs: TextRunInfo[];
+  /** The editable text, grouped into lines. */
+  lines: TextLineInfo[];
   /** Why the page's text could not be read at all, or null. */
   problem: string | null;
   /** True when the page draws form objects, whose text is not listed. */
@@ -63,6 +79,39 @@ export function displayRect(ctx: PDFContext, page: PDFDict, rotation: number, ru
   return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
+const JOIN_GAP = 0.12;
+const em = (r: TextRun): number => r.fontSize * Math.abs(r.matrix[0]);
+
+function joins(a: TextRun, b: TextRun): boolean {
+  const ea = em(a);
+  const eb = em(b);
+  if (!(ea > 0) || Math.abs(ea - eb) > 0.1 * ea) return false;
+  if (Math.abs(a.matrix[5] - b.matrix[5]) > 0.15 * ea) return false;
+  const gap = b.matrix[4] - (a.matrix[4] + a.advance);
+  return Math.abs(gap) <= JOIN_GAP * ea;
+}
+
+/** Groups consecutive editable runs that continue one another. A run that cannot be edited ends a line. */
+export function groupLines(runs: readonly TextRun[]): TextRun[][] {
+  const groups: TextRun[][] = [];
+  let current: TextRun[] = [];
+  const flush = (): void => {
+    if (current.some((r) => r.text.trim().length > 0)) groups.push(current);
+    current = [];
+  };
+  for (const r of runs) {
+    if (!r.editable) {
+      flush();
+      continue;
+    }
+    const previous = current[current.length - 1];
+    if (previous && !joins(previous, r)) flush();
+    current.push(r);
+  }
+  flush();
+  return groups;
+}
+
 /** Lists the text of one page for the interface. */
 export function listPageText(doc: PDFDocument, pageIndex: number, rotation: number): TextRunListing {
   const leaf = doc.getPages()[pageIndex]?.node;
@@ -79,11 +128,19 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       runs: text.runs
         .filter((r) => r.text.trim().length > 0)
         .map((r) => ({ id: r.id, text: r.text, editable: r.editable, reason: r.reason, fontName: r.font?.baseFont || r.fontResource, fontSize: r.fontSize, rect: displayRect(doc.context, leaf, rotation, r) })),
+      lines: groupLines(text.runs).map((group) => {
+        const rects = group.map((r) => displayRect(doc.context, leaf, rotation, r));
+        const x0 = Math.min(...rects.map((r) => r.x));
+        const y0 = Math.min(...rects.map((r) => r.y));
+        const x1 = Math.max(...rects.map((r) => r.x + r.width));
+        const y1 = Math.max(...rects.map((r) => r.y + r.height));
+        return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: group.map((r) => r.text).join(''), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } };
+      }),
       problem: null,
       hasFormObjects: text.hasFormObjects,
     };
   } catch (error) {
-    if (error instanceof ContentSyntaxError) return { pageWidth, pageHeight, runs: [], problem: `the page's drawing instructions could not be read safely: ${error.message}`, hasFormObjects: false };
+    if (error instanceof ContentSyntaxError) return { pageWidth, pageHeight, runs: [], lines: [], problem: `the page's drawing instructions could not be read safely: ${error.message}`, hasFormObjects: false };
     throw error;
   }
 }
@@ -237,5 +294,65 @@ export function editRunText(doc: PDFDocument, leaf: PDFDict, rotation: number, r
     warnings.push({ code: 'text-overlap', message: 'The edited text now overlaps other text on the page. Shorten it or move the other text.' });
   }
   void rotation;
+  return { warnings };
+}
+
+export interface LineEditRequest {
+  page: number;
+  /** The runs of the line, in order, and the text each had when the line was listed. */
+  runs: string[];
+  expected: string[];
+  /** The new text of the whole line. */
+  text: string;
+}
+
+/**
+ * Edits a line made of several runs. The old and new line text are compared from both ends; the changed part is applied to
+ * the run(s) it falls in, and every other run is left alone. Each run is changed by the same checked, read-back edit as a
+ * single run, and nothing is kept unless all of them succeed.
+ */
+export function editLineText(doc: PDFDocument, leaf: PDFDict, rotation: number, request: LineEditRequest): TextEditOutcome {
+  if (request.runs.length === 0 || request.runs.length !== request.expected.length) throw refuse('the line is not described correctly');
+  if (typeof request.text !== 'string' || request.text.length > 4000) throw refuse('the new text is too long');
+  const old = Array.from(request.expected.join(''));
+  const next = Array.from(request.text);
+  let prefix = 0;
+  while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < old.length - prefix && suffix < next.length - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
+  if (prefix === old.length && prefix === next.length) throw refuse('the text is unchanged');
+  const oldEnd = old.length - suffix;
+  const inserted = next.slice(prefix, next.length - suffix).join('');
+
+  const pieces = request.expected.map((t) => Array.from(t));
+  const offsets: number[] = [];
+  let at = 0;
+  for (const piece of pieces) (offsets.push(at), (at += piece.length));
+  const clamp = (n: number, len: number): number => Math.min(Math.max(n, 0), len);
+  const replacement: Array<string | null> = pieces.map(() => null);
+  const overlapped = pieces.map((piece, i) => Math.max(prefix, offsets[i] as number) < Math.min(oldEnd, (offsets[i] as number) + piece.length));
+  const first = overlapped.indexOf(true);
+  if (first >= 0) {
+    pieces.forEach((piece, i) => {
+      if (!overlapped[i]) return;
+      const o = offsets[i] as number;
+      const head = piece.slice(0, clamp(prefix - o, piece.length)).join('');
+      const tail = piece.slice(clamp(oldEnd - o, piece.length)).join('');
+      replacement[i] = head + (i === first ? inserted : '') + tail;
+    });
+  } else {
+    // A pure insertion: it goes at the end of the run it follows (or the start of the first run).
+    let target = pieces.findIndex((piece, i) => (offsets[i] as number) < prefix && prefix <= (offsets[i] as number) + piece.length);
+    if (target < 0) target = 0;
+    const piece = pieces[target] as string[];
+    const cut = clamp(prefix - (offsets[target] as number), piece.length);
+    replacement[target] = piece.slice(0, cut).join('') + inserted + piece.slice(cut).join('');
+  }
+  const warnings: EditWarning[] = [];
+  request.runs.forEach((id, i) => {
+    const text = replacement[i];
+    if (text === null || text === undefined || text === request.expected[i]) return;
+    warnings.push(...editRunText(doc, leaf, rotation, { page: request.page, run: id, expected: request.expected[i] as string, text }).warnings);
+  });
   return { warnings };
 }
