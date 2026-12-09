@@ -125,6 +125,9 @@ export type EditOperation =
   | { kind: 'fill-form'; values: Record<string, string | boolean | string[]> }
   /** Draws the form fields into the pages and removes the form, so the values can no longer be changed. */
   | { kind: 'flatten-form' }
+  /** Marks the document to be saved password protected (the passwords are kept by the application, never in the file). */
+  | { kind: 'set-protection'; permissions: { print: boolean; modify: boolean; copy: boolean; annotate: boolean; fillForms: boolean; accessibility: boolean; assemble: boolean; printHighQuality: boolean }; strength: 'aes256' | 'aes128' }
+  | { kind: 'clear-protection' }
   /** Adds a form field (text, multi-line text, check box, radio button, drop-down, list box) to a page. */
   | { kind: 'add-form-field'; page: number; field: import('./forms').NewField }
   | { kind: 'edit-form-field'; name: string; changes: import('./forms').FieldChanges }

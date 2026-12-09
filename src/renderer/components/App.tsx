@@ -17,6 +17,8 @@ import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
 import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampSpec } from '../../engine/edit';
+import { PasswordDialog, ProtectDialog } from './SecurityDialogs';
+import { setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
@@ -53,7 +55,7 @@ export function App() {
     () => new DocumentController({ engine: getBrowserPdfEngine(), store, api: () => window.paperwright, keepBackup: () => keepBackupRef.current }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -319,6 +321,11 @@ export function App() {
       annotLayerRef.current = null;
     };
   }, [controller, store]);
+  const [passwordAsk, setPasswordAsk] = useState<{ name: string; wrong: boolean; resolve(value: string | null): void } | null>(null);
+  useEffect(() => {
+    setPasswordAsker((name, wrong) => new Promise<string | null>((resolve) => setPasswordAsk({ name, wrong, resolve })));
+    return () => setPasswordAsker(null);
+  }, []);
   const [fillForm, setFillForm] = useState(false);
   const [fieldType, setFieldType] = useState<NewFieldType | null>(null);
   const fieldTypeRef = useRef<NewFieldType | null>(null);
@@ -607,6 +614,9 @@ export function App() {
           if (bytes) void defaultEditRunner().listFormFields(bytes).then(setFieldList, () => setFieldList([]));
         }}
         onFormData={() => setModal({ kind: 'form-data' })}
+        protectedWithPassword={Boolean(activeDoc?.passwords)}
+        onProtect={() => setModal({ kind: 'protect' })}
+        onUnprotect={() => activeId && void controller.unprotect(activeId, () => viewerState?.currentPage ?? 1)}
         fillingForm={fillForm}
         onToggleFillForm={() => setFillForm((v) => !v)}
         onFlattenForm={() => runEdit({ kind: 'flatten-form' })}
@@ -819,6 +829,29 @@ export function App() {
             setNewField(null);
             runEdit({ kind: 'add-form-field', page: target.page - 1, field });
             setFillForm(true);
+          }}
+        />
+      )}
+      {passwordAsk && (
+        <PasswordDialog
+          fileName={passwordAsk.name}
+          wrong={passwordAsk.wrong}
+          onCancel={() => {
+            passwordAsk.resolve(null);
+            setPasswordAsk(null);
+          }}
+          onConfirm={(pw) => {
+            passwordAsk.resolve(pw);
+            setPasswordAsk(null);
+          }}
+        />
+      )}
+      {modal?.kind === 'protect' && activeId && (
+        <ProtectDialog
+          onCancel={() => setModal(null)}
+          onConfirm={(settings) => {
+            setModal(null);
+            void controller.protect(activeId, settings, () => viewerState?.currentPage ?? 1);
           }}
         />
       )}

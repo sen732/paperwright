@@ -15,6 +15,8 @@ import type { PdfEngine } from '../../engine/pdf/engine';
 import { PaperwrightError, USER_MESSAGES, classifyPdfError } from '../../shared/errors';
 import type { PaperwrightApi } from '../../shared/ipc';
 import type { DocumentStore, OpenDocument } from './document-store';
+import { protectBytes } from '../../engine/security/document';
+import type { Permissions } from '../../engine/security/standard-handler';
 import { openFileBytes } from './open-files';
 
 export interface ControllerDeps {
@@ -170,6 +172,22 @@ export class DocumentController {
     return this.enqueue(id, () => this.writeCurrent(id, false, force));
   }
 
+  /** Marks the document to be saved password protected. The passwords stay in memory only. */
+  async protect(id: string, settings: { userPassword: string; ownerPassword: string; permissions: Permissions; strength: 'aes256' | 'aes128' }, page: () => number): Promise<boolean> {
+    const doc = this.editable(id);
+    if (!doc) return false;
+    this.store.patch(id, { passwords: { user: settings.userPassword, owner: settings.ownerPassword } });
+    const ok = await this.edit(id, { kind: 'set-protection', permissions: settings.permissions, strength: settings.strength }, page);
+    if (!ok) this.store.patch(id, { passwords: doc.passwords ?? null });
+    return ok;
+  }
+
+  async unprotect(id: string, page: () => number): Promise<boolean> {
+    const ok = await this.edit(id, { kind: 'clear-protection' }, page);
+    if (ok) this.store.patch(id, { passwords: null });
+    return ok;
+  }
+
   saveAs(id: string): Promise<boolean> {
     return this.enqueue(id, () => this.writeCurrent(id, true));
   }
@@ -183,9 +201,10 @@ export class DocumentController {
       return false;
     }
     if (!asNew && doc.editState?.dirty === false) return true;
-    const { revision, bytes } = doc.edit.beginSave();
+    const { revision, bytes: plain } = doc.edit.beginSave();
     this.store.patch(id, { saving: true });
     try {
+      const bytes = doc.passwords ? await protectBytes(plain, doc.passwords.user, doc.passwords.owner) : plain;
       const options = { backup: this.deps.keepBackup?.() === true, force };
       const result = asNew ? await api.saveFileAs(doc.fileId, bytes, options) : await api.saveFile(doc.fileId, bytes, options);
       if (!result.ok) {

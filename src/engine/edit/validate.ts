@@ -118,7 +118,9 @@ export async function validateBytesForSave(bytes: Uint8Array): Promise<number> {
   const tail = new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 2048)));
   if (!tail.includes('%%EOF')) fail('missing end-of-file marker');
   try {
-    const doc = await PDFDocument.load(bytes, { ...LOAD_OPTIONS, throwOnInvalidObject: true });
+    // A password protected file is checked as written: its structure must parse and have pages (its contents cannot be read without the password).
+    const encrypted = /\/Encrypt\s+\d+\s+\d+\s+R/.test(new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 4096))));
+    const doc = await PDFDocument.load(bytes, { ...LOAD_OPTIONS, ignoreEncryption: encrypted, throwOnInvalidObject: true });
     const pages = doc.getPageCount();
     if (pages < 1) fail('no pages');
     return pages;

@@ -6,7 +6,7 @@
  * document structure), not overlays.
  */
 
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFNumber, PDFRef, type PDFContext, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, type PDFContext, type PDFObject } from 'pdf-lib';
 import { PaperwrightError, makeError } from '../../shared/errors';
 import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
@@ -18,6 +18,7 @@ import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
 import { findLeaks, secretsFrom } from './leaks';
 import { redactPage } from './redact';
+import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
 import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
@@ -125,6 +126,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Fill in form';
     case 'flatten-form':
       return 'Flatten form';
+    case 'set-protection':
+      return 'Set password protection';
+    case 'clear-protection':
+      return 'Remove password protection';
     case 'add-form-field':
       return 'Add form field';
     case 'edit-form-field':
@@ -451,6 +456,17 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       fillForm(doc, imported.values, warnings);
       if (imported.skipped.length > 0) warnings.push({ code: 'form-data-skipped', message: `Not in this form: ${imported.skipped.slice(0, 5).join(', ')}${imported.skipped.length > 5 ? ` and ${imported.skipped.length - 5} more` : ''}.` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
+    }
+    case 'set-protection': {
+      const keys = ['print', 'modify', 'copy', 'annotate', 'fillForms', 'accessibility', 'assemble', 'printHighQuality'] as const;
+      if (!op.permissions || keys.some((k) => typeof op.permissions[k] !== 'boolean') || !['aes256', 'aes128'].includes(op.strength)) throw invalidSelection('the protection settings are not valid');
+      doc.catalog.set(PDFName.of('PaperwrightProtect'), doc.context.obj({ P: permissionBits(op.permissions), S: op.strength }));
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'clear-protection': {
+      if (!doc.catalog.has(PDFName.of('PaperwrightProtect'))) throw invalidSelection('this document is not set to be password protected');
+      doc.catalog.delete(PDFName.of('PaperwrightProtect'));
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
     case 'flatten-form': {
       const n = flattenForm(doc);

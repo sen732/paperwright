@@ -73,6 +73,9 @@ export interface PageToolbarProps {
   onFieldType(type: NewFieldType | null): void;
   onFields(): void;
   onFormData(): void;
+  protectedWithPassword: boolean;
+  onProtect(): void;
+  onUnprotect(): void;
   fillingForm: boolean;
   onToggleFillForm(): void;
   onFlattenForm(): void;
@@ -248,6 +251,15 @@ export function PageToolbar(p: PageToolbarProps) {
         <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
           Hidden data…
         </button>
+        <span className="pw-bar-sep" aria-hidden="true">|</span>
+        <button type="button" disabled={off} onClick={p.onProtect} title="Save this document with a password to open it and permissions that limit printing, copying and changing">
+          Protect…
+        </button>
+        {p.protectedWithPassword && (
+          <button type="button" disabled={off} onClick={p.onUnprotect} title="Save this document without a password">
+            Remove password
+          </button>
+        )}
         <span className="pw-bar-sep" aria-hidden="true">|</span>
         <button type="button" disabled={off} onClick={p.onFlattenComments} title="Draw all comments and marks into the pages so they can no longer be changed or removed">
           Flatten comments

@@ -27,6 +27,8 @@ export interface OpenDocument {
   conflict?: boolean;
   /** True while a save or export is in progress. */
   saving?: boolean;
+  /** Passwords this document is saved with (kept in memory only, never written anywhere). Null or absent: saved without a password. */
+  passwords?: { user: string; owner: string } | null;
 }
 
 export interface StoreSnapshot {

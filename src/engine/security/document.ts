@@ -1,0 +1,303 @@
+/**
+ * Password protection of whole documents: `encryptDocument` marks a pdf-lib document to be written encrypted, and
+ * `decryptBytes` removes the encryption from a file given the password. Neither keeps passwords or keys after the call.
+ */
+
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, type PDFContext, type PDFObject } from 'pdf-lib';
+import { PaperwrightError, makeError } from '../../shared/errors';
+import { N, arrayOf, dictOf, nameOf, numberOf, resolve } from '../edit/pdf-objects';
+import { concat, randomBytes } from './primitives';
+import { ALL_PERMISSIONS, authorize, permissionBits as permissionBitsOf, createEncryption, decryptData, encryptData, permissionsOf, type EncryptionInfo, type Method, type Permissions } from './standard-handler';
+
+export interface EncryptOptions {
+  userPassword: string;
+  ownerPassword: string;
+  permissions?: Partial<Permissions>;
+  strength?: 'aes256' | 'aes128';
+}
+
+const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const fromHex = (s: string): Uint8Array => {
+  const clean = s.replace(/\s/g, '');
+  const even = clean.length % 2 ? `${clean}0` : clean;
+  const out = new Uint8Array(even.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(even.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+/** The raw bytes of a PDF string object (hex strings decoded, literal strings as written). */
+function rawBytes(s: PDFString | PDFHexString): Uint8Array {
+  if (s instanceof PDFHexString) return fromHex(s.asString());
+  return s.asBytes();
+}
+const isString = (o: PDFObject | undefined): o is PDFString | PDFHexString => o instanceof PDFString || o instanceof PDFHexString;
+
+/** Replaces every string inside the object (not following references) with `map(bytes)`. */
+async function mapStrings(object: PDFObject, map: (b: Uint8Array) => Promise<Uint8Array>, seen = new Set<PDFObject>()): Promise<void> {
+  if (seen.has(object)) return;
+  seen.add(object);
+  if (object instanceof PDFDict) {
+    for (const [key, value] of [...object.entries()]) {
+      if (isString(value)) object.set(key, PDFHexString.of(hex(await map(rawBytes(value)))));
+      else await mapStrings(value, map, seen);
+    }
+  } else if (object instanceof PDFArray) {
+    for (let i = 0; i < object.size(); i++) {
+      const value = object.get(i);
+      if (isString(value)) object.set(i, PDFHexString.of(hex(await map(rawBytes(value)))));
+      else await mapStrings(value, map, seen);
+    }
+  }
+}
+
+function streamBytes(stream: PDFStream): Uint8Array {
+  return stream instanceof PDFRawStream ? stream.contents : stream.getContents();
+}
+const hasCryptFilter = (ctx: PDFContext, dict: PDFDict): boolean => {
+  const f = resolve(ctx, dict.get(N('Filter')));
+  const names = f instanceof PDFArray ? f.asArray().map((x) => nameOf(ctx, x)?.decodeText()) : [nameOf(ctx, f)?.decodeText()];
+  return names.includes('Crypt');
+};
+
+/** Makes the document encrypted when it is saved (the caller saves without object streams). */
+export async function encryptDocument(doc: PDFDocument, options: EncryptOptions): Promise<void> {
+  const ctx = doc.context;
+  if (ctx.trailerInfo.Encrypt) throw new PaperwrightError('edit-invalid-selection', 'This document is already password protected.');
+  if (options.userPassword.length > 127 || options.ownerPassword.length > 127) throw new PaperwrightError('edit-invalid-selection', 'The password is too long (127 characters at most).');
+  if (options.ownerPassword === '') throw new PaperwrightError('edit-invalid-selection', 'Give an owner password: it is what keeps the permissions in force.');
+  const permissions: Permissions = { ...ALL_PERMISSIONS, ...options.permissions };
+  let id = arrayOf(ctx, ctx.trailerInfo.ID);
+  let id0: Uint8Array;
+  if (id && id.size() > 0 && isString(id.get(0))) id0 = rawBytes(id.get(0) as PDFString | PDFHexString);
+  else {
+    id0 = randomBytes(16);
+    id = ctx.obj([PDFHexString.of(hex(id0)), PDFHexString.of(hex(id0))]);
+    ctx.trailerInfo.ID = id;
+  }
+  const { info, key } = await createEncryption({ userPassword: options.userPassword, ownerPassword: options.ownerPassword, permissions, strength: options.strength ?? 'aes256', id0 });
+  const metadataRef = doc.catalog.get(N('Metadata'));
+  for (const [ref, object] of ctx.enumerateIndirectObjects()) {
+    const num = ref.objectNumber;
+    const gen = ref.generationNumber;
+    const strings = (b: Uint8Array): Promise<Uint8Array> => encryptData(info, key, info.strMethod, num, gen, b);
+    if (object instanceof PDFStream) {
+      await mapStrings(object.dict, strings);
+      const type = nameOf(ctx, object.dict.get(N('Type')))?.decodeText();
+      const skip = type === 'XRef' || hasCryptFilter(ctx, object.dict) || (!info.encryptMetadata && (type === 'Metadata' || ref === metadataRef));
+      if (skip) continue;
+      const data = await encryptData(info, key, info.stmMethod, num, gen, streamBytes(object));
+      ctx.assign(ref, PDFRawStream.of(object.dict, data));
+    } else await mapStrings(object, strings);
+  }
+  const strings = info.strMethod === 'AESV3' ? 'AESV3' : 'AESV2';
+  const enc = ctx.obj({
+    Filter: 'Standard',
+    V: info.v,
+    R: info.r,
+    Length: info.keyBits,
+    P: info.p,
+    O: PDFHexString.of(hex(info.o)),
+    U: PDFHexString.of(hex(info.u)),
+    ...(info.oe ? { OE: PDFHexString.of(hex(info.oe)), UE: PDFHexString.of(hex(info.ue as Uint8Array)), Perms: PDFHexString.of(hex(info.perms as Uint8Array)) } : {}),
+    CF: { StdCF: { AuthEvent: 'DocOpen', CFM: strings, Length: info.keyBits === 256 ? 32 : 16 } },
+    StmF: 'StdCF',
+    StrF: 'StdCF',
+    ...(info.encryptMetadata ? {} : { EncryptMetadata: false }),
+  });
+  ctx.trailerInfo.Encrypt = ctx.register(enc);
+}
+
+// -------------------------------- reading ------------------------------------
+
+function methodOf(ctx: PDFContext, enc: PDFDict, which: 'StmF' | 'StrF', v: number): Method {
+  if (v < 4) return 'RC4';
+  const name = nameOf(ctx, enc.get(N(which)))?.decodeText() ?? 'Identity';
+  if (name === 'Identity') return 'None';
+  const cf = dictOf(ctx, dictOf(ctx, enc.get(N('CF')))?.get(N(name)));
+  const cfm = nameOf(ctx, cf?.get(N('CFM')))?.decodeText();
+  return cfm === 'AESV2' ? 'AESV2' : cfm === 'AESV3' ? 'AESV3' : cfm === 'V2' ? 'RC4' : 'None';
+}
+
+export interface EncryptionSummary {
+  encrypted: boolean;
+  /** 'RC4 40-bit', 'AES-256', ... */
+  method?: string;
+  permissions?: Permissions;
+}
+
+export function readEncryption(ctx: PDFContext): EncryptionInfo | null {
+  const ref = ctx.trailerInfo.Encrypt;
+  const enc = dictOf(ctx, ref);
+  if (!enc) return null;
+  if (nameOf(ctx, enc.get(N('Filter')))?.decodeText() !== 'Standard') throw new PaperwrightError('edit-invalid-selection', 'This document uses a password system that Paperwright does not support (only the standard one is supported).');
+  const v = numberOf(ctx, enc.get(N('V'))) ?? 0;
+  const r = numberOf(ctx, enc.get(N('R'))) ?? 0;
+  if (![1, 2, 4, 5].includes(v) || r < 2 || r > 6) throw new PaperwrightError('edit-invalid-selection', 'This document uses a password version that Paperwright does not support.');
+  const bytesOf = (key: string): Uint8Array | undefined => {
+    const s = resolve(ctx, enc.get(N(key)));
+    return isString(s) ? rawBytes(s) : undefined;
+  };
+  const o = bytesOf('O');
+  const u = bytesOf('U');
+  if (!o || !u) throw new PaperwrightError('edit-invalid-selection', 'The password information of this document is damaged.');
+  const idArray = arrayOf(ctx, ctx.trailerInfo.ID);
+  const first = idArray && idArray.size() > 0 ? resolve(ctx, idArray.get(0)) : undefined;
+  const em = resolve(ctx, enc.get(N('EncryptMetadata')));
+  const info: EncryptionInfo = {
+    v,
+    r,
+    keyBits: v === 1 ? 40 : v === 5 ? 256 : v === 4 ? 128 : numberOf(ctx, enc.get(N('Length'))) ?? 40,
+    o,
+    u,
+    p: numberOf(ctx, enc.get(N('P'))) ?? 0,
+    encryptMetadata: !(em instanceof Object && 'value' in em && (em as { value?: unknown }).value === false) && String(em) !== 'false',
+    stmMethod: methodOf(ctx, enc, 'StmF', v),
+    strMethod: methodOf(ctx, enc, 'StrF', v),
+    id0: isString(first) ? rawBytes(first) : new Uint8Array(0),
+  };
+  const oe = bytesOf('OE');
+  const ue = bytesOf('UE');
+  const perms = bytesOf('Perms');
+  if (oe) info.oe = oe;
+  if (ue) info.ue = ue;
+  if (perms) info.perms = perms;
+  if (info.keyBits % 8 !== 0 || info.keyBits < 40 || info.keyBits > 256) throw new PaperwrightError('edit-invalid-selection', 'The password information of this document is damaged.');
+  return info;
+}
+
+
+const latin1 = (b: Uint8Array): string => {
+  let out = '';
+  for (let i = 0; i < b.length; i += 8192) out += String.fromCharCode(...b.subarray(i, Math.min(b.length, i + 8192)));
+  return out;
+};
+async function inflate(data: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/**
+ * Files that keep their objects in object streams: the parser cannot read those streams while they are encrypted, so each one is
+ * decrypted in the bytes first (the parser reads objects one after another and does not depend on the old offsets). Returns the
+ * rewritten bytes and the numbers of the objects that live inside object streams (they are not encrypted one by one).
+ */
+async function decryptObjectStreams(bytes: Uint8Array, info: EncryptionInfo, key: Uint8Array): Promise<{ bytes: Uint8Array; inside: Set<number> }> {
+  const text = latin1(bytes);
+  const re = /(\d+)[ \t\r\n]+(\d+)[ \t\r\n]+obj[ \t\r\n]*<<((?:(?!stream|endobj)[\s\S])*?)>>[ \t\r\n]*stream(\r\n|\n|\r)/g;
+  const parts: Uint8Array[] = [];
+  const inside = new Set<number>();
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const dictText = m[3] as string;
+    if (!/\/Type\s*\/ObjStm/.test(dictText)) continue;
+    const num = Number(m[1]);
+    const gen = Number(m[2]);
+    const start = m.index + m[0].length;
+    let end = text.indexOf('endstream', start);
+    const direct = /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(dictText);
+    if (direct && start + Number(direct[1]) <= text.length && /^\s*endstream/.test(text.slice(start + Number(direct[1]), start + Number(direct[1]) + 12))) end = start + Number(direct[1]);
+    else if (end >= 0) end = text.lastIndexOf('\n', end) > start ? text.lastIndexOf('\n', end) : end;
+    if (end < 0) throw new PaperwrightError('edit-invalid-selection', 'An object stream of this password protected file is damaged.');
+    const plain = await decryptData(info, key, info.stmMethod, num, gen, bytes.subarray(start, end));
+    if (/\/Filter\s*(\[\s*)?\/FlateDecode/.test(dictText) === false && /\/Filter/.test(dictText)) throw new PaperwrightError('edit-invalid-selection', 'This password protected file uses an unusual compression of its object streams.');
+    const body = /\/Filter/.test(dictText) ? await inflate(plain) : plain;
+    const count = Number(/\/N\s+(\d+)/.exec(dictText)?.[1] ?? 0);
+    const header = latin1(body.subarray(0, Math.min(body.length, 20 + count * 24))).split(/\s+/).filter(Boolean);
+    for (let i = 0; i < count; i++) inside.add(Number(header[i * 2]));
+    const newDict = /\/Length\s+\d+(\s+\d+\s+R)?/.test(dictText) ? dictText.replace(/\/Length\s+\d+(\s+\d+\s+R)?/, `/Length ${plain.length}`) : `${dictText} /Length ${plain.length}`;
+    const headText = `${num} ${gen} obj\n<<${newDict}>>\nstream\n`;
+    parts.push(bytes.subarray(last, m.index), Uint8Array.from(headText, (c) => c.charCodeAt(0)), plain);
+    last = end;
+    re.lastIndex = end;
+  }
+  if (parts.length === 0) return { bytes, inside };
+  parts.push(bytes.subarray(last));
+  return { bytes: concat(...parts), inside };
+}
+
+export interface Decrypted {
+  bytes: Uint8Array;
+  /** The permissions the file asked for (they are not enforced here: that is the reader's decision). */
+  permissions: Permissions;
+  openedAs: 'user' | 'owner';
+}
+
+/** Removes the encryption from a file. Throws `password-required` when a password is needed and `incorrect-password` when it is wrong. */
+export async function decryptBytes(bytes: Uint8Array, password: string): Promise<Decrypted> {
+  let doc: PDFDocument;
+  try {
+    doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
+  } catch (e) {
+    throw new PaperwrightError('edit-invalid-selection', 'This password protected file could not be read (it may store its objects in a way that cannot be unlocked yet).', { cause: e });
+  }
+  let ctx = doc.context;
+  const info = readEncryption(ctx);
+  if (!info) throw new PaperwrightError('edit-invalid-selection', 'This document is not password protected.');
+  const auth = await authorize(info, password);
+  if (!auth) throw makeError(password === '' ? 'password-required' : 'incorrect-password');
+  const rewritten = await decryptObjectStreams(bytes, info, auth.key);
+  if (rewritten.bytes !== bytes) {
+    doc = await PDFDocument.load(rewritten.bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
+    ctx = doc.context;
+  }
+  const encRef = ctx.trailerInfo.Encrypt;
+  const metadataRef = doc.catalog.get(N('Metadata'));
+  for (const [ref, object] of ctx.enumerateIndirectObjects()) {
+    if (ref === encRef || rewritten.inside.has(ref.objectNumber)) continue;
+    const num = ref.objectNumber;
+    const gen = ref.generationNumber;
+    const strings = (b: Uint8Array): Promise<Uint8Array> => decryptData(info, auth.key, info.strMethod, num, gen, b);
+    if (object instanceof PDFStream) {
+      await mapStrings(object.dict, strings);
+      const type = nameOf(ctx, object.dict.get(N('Type')))?.decodeText();
+      const skip = type === 'XRef' || hasCryptFilter(ctx, object.dict) || (!info.encryptMetadata && (type === 'Metadata' || ref === metadataRef));
+      if (skip) continue;
+      const data = await decryptData(info, auth.key, info.stmMethod, num, gen, streamBytes(object));
+      ctx.assign(ref, PDFRawStream.of(object.dict, data));
+    } else await mapStrings(object, strings);
+  }
+  // A file that could not be unlocked completely must not come out looking like an empty one.
+  let pages = 0;
+  try {
+    pages = doc.getPageCount();
+  } catch {
+    pages = 0;
+  }
+  if (pages === 0) throw new PaperwrightError('edit-invalid-selection', 'This password protected file could not be unlocked completely.');
+  if (encRef instanceof PDFRef) ctx.delete(encRef);
+  delete ctx.trailerInfo.Encrypt;
+  const out = await doc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false });
+  return { bytes: out, permissions: permissionsOf(info.p), openedAs: auth.as };
+}
+
+export function describeEncryption(ctx: PDFContext): EncryptionSummary {
+  const info = readEncryption(ctx);
+  if (!info) return { encrypted: false };
+  const method = info.stmMethod === 'AESV3' ? 'AES-256' : info.stmMethod === 'AESV2' ? 'AES-128' : `RC4 ${info.keyBits}-bit`;
+  return { encrypted: true, method, permissions: permissionsOf(info.p) };
+}
+
+void concat;
+void PDFName;
+void PDFNumber;
+
+/** The catalog entry that says "write this document encrypted when it is saved". It is removed when the file is written. */
+const MARKER = 'PaperwrightProtect';
+
+export async function markProtected(bytes: Uint8Array, permissions: Permissions, strength: 'aes256' | 'aes128'): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  doc.catalog.set(N(MARKER), doc.context.obj({ P: permissionBitsOf(permissions), S: strength }));
+  return doc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false });
+}
+
+/** If the document carries the marker, returns it encrypted with the given passwords; otherwise returns the bytes unchanged. */
+export async function protectBytes(bytes: Uint8Array, userPassword: string, ownerPassword: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const marker = dictOf(doc.context, doc.catalog.get(N(MARKER)));
+  if (!marker) return bytes;
+  const permissions = permissionsOf(numberOf(doc.context, marker.get(N('P'))) ?? 0);
+  const strength = nameOf(doc.context, marker.get(N('S')))?.decodeText() === 'aes128' ? 'aes128' : 'aes256';
+  doc.catalog.delete(N(MARKER));
+  await encryptDocument(doc, { userPassword, ownerPassword, permissions, strength });
+  return doc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false });
+}
