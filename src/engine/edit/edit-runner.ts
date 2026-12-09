@@ -11,6 +11,7 @@ import { loadForEdit } from './analyze';
 import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
 import { listAnnotations, type AnnotationInfo } from './annotations';
+import { listFormFields, type FormFieldInfo } from './forms';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
 import { findTextBoxes } from './text-find';
@@ -26,6 +27,7 @@ export type EditTask =
   | { type: 'annotation-list'; bytes: Uint8Array }
   | { type: 'text-find'; bytes: Uint8Array; find: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { type: 'hidden-inspect'; bytes: Uint8Array }
+  | { type: 'form-list'; bytes: Uint8Array }
   | { type: 'apply'; bytes: Uint8Array; operation: EditOperation; now?: Date }
   | { type: 'merge'; inputs: MergeInput[]; now?: Date }
   | { type: 'split'; bytes: Uint8Array; groups: number[][]; now?: Date };
@@ -55,6 +57,8 @@ export interface EditRunner {
   listAnnotations(bytes: Uint8Array, options?: RunOptions): Promise<AnnotationInfo[]>;
   /** Where a text is on the pages (boxes in points on the displayed page), for marking search results. */
   findText(bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }, pages?: number[], options?: RunOptions): Promise<Array<{ page: number; rects: DisplayRect[] }>>;
+  /** The form fields of the document with their values and where they are on the pages. */
+  listFormFields(bytes: Uint8Array, options?: RunOptions): Promise<FormFieldInfo[]>;
   /** What hidden data the document carries. */
   inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
   /** The bookmark tree, for display and editing. */
@@ -109,6 +113,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       }
       return out;
     }
+    case 'form-list': {
+      const loaded = await loadForEdit(task.bytes);
+      return listFormFields(loaded.doc);
+    }
     case 'hidden-inspect': {
       const loaded = await loadForEdit(task.bytes);
       return inspectHidden(loaded.doc);
@@ -147,6 +155,10 @@ export function createInlineRunner(): EditRunner {
     findText: async (bytes, find, pages, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'text-find', bytes, ...find, ...(pages ? { pages } : {}) })) as Array<{ page: number; rects: DisplayRect[] }>;
+    },
+    listFormFields: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'form-list', bytes })) as FormFieldInfo[];
     },
     inspectHidden: async (bytes, options) => {
       checkAborted(options?.signal);

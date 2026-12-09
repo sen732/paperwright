@@ -19,7 +19,7 @@ interface Cell {
   line: number;
 }
 
-function toDisplay(crop: Box, rotation: number, b: Box): DisplayRect {
+export function toDisplay(crop: Box, rotation: number, b: Box): DisplayRect {
   const pts = [
     [b.x0, b.y0],
     [b.x1, b.y0],

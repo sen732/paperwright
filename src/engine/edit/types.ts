@@ -117,10 +117,14 @@ export type EditOperation =
   | { kind: 'delete-annotation'; page: number; ids: string[] }
   /** Draws annotations into the page content and removes them as annotations (pages: all when left out). */
   | { kind: 'flatten-annotations'; pages?: number[] }
-  /** Permanently removes whatever is under the marked areas (text, picture pixels, shapes, comments) and paints them over. Areas are points on the displayed page from its top-left. */
   /** Removes hidden data: document information and metadata, attachments, JavaScript, thumbnails, comments, bookmarks. */
   | { kind: 'sanitize'; metadata: boolean; attachments: boolean; javascript: boolean; thumbnails: boolean; comments: boolean; bookmarks: boolean }
+  /** Permanently removes whatever is under the marked areas (text, picture pixels, shapes, comments) and paints them over. Areas are points on the displayed page from its top-left. */
   | { kind: 'redact'; areas: Array<{ page: number; rects: Array<{ x: number; y: number; width: number; height: number }> }>; color?: { r: number; g: number; b: number } }
+  /** Sets form field values by field name (text, checkbox true/false, radio/dropdown option, list box options) and redraws the fields. */
+  | { kind: 'fill-form'; values: Record<string, string | boolean | string[]> }
+  /** Draws the form fields into the pages and removes the form, so the values can no longer be changed. */
+  | { kind: 'flatten-form' }
   | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean };
 
 export interface EditResult {

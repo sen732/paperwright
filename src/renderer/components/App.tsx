@@ -13,6 +13,7 @@ import { HeaderFooterDialog, HiddenDataDialog, MarkTextDialog, ReplaceTextDialog
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
+import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
 import { defaultEditRunner, type HiddenItem, type StampSpec } from '../../engine/edit';
@@ -310,6 +311,28 @@ export function App() {
       annotLayerRef.current = null;
     };
   }, [controller, store]);
+  const [fillForm, setFillForm] = useState(false);
+  const formLayerRef = useRef<FormLayer | null>(null);
+  useEffect(() => {
+    const host = pageParentRef.current;
+    if (!host) return undefined;
+    const layer = new FormLayer({
+      host,
+      list: async () => {
+        const bytes = textCtx.current.activeDoc?.edit?.bytes;
+        return bytes ? defaultEditRunner().listFormFields(bytes) : [];
+      },
+      commit: (name, value) => {
+        const { activeId: id, currentPage } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'fill-form', values: { [name]: value } }, () => currentPage);
+      },
+    });
+    formLayerRef.current = layer;
+    return () => {
+      layer.destroy();
+      formLayerRef.current = null;
+    };
+  }, [controller, store]);
   const objectLayerRef = useRef<ObjectEditLayer | null>(null);
   useEffect(() => {
     const host = pageParentRef.current;
@@ -350,6 +373,16 @@ export function App() {
     annotLayerRef.current?.setMarks(currentMarks);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks, marksKey, renderedKey, annotTool]);
+  useEffect(() => {
+    formLayerRef.current?.sync({
+      enabled: fillForm && editable && activeId !== null,
+      key: `${activeId}:${editState?.revision ?? 0}`,
+      pages: viewerState?.renderedPages ?? [],
+      rotated: (viewerState?.rotation ?? 0) !== 0,
+      busy,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fillForm, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
   useEffect(() => {
     objectLayerRef.current?.sync({
       enabled: editObjects && editable && activeId !== null,
@@ -543,6 +576,9 @@ export function App() {
           setCommentBar((v) => !v);
         }}
         annotTool={annotTool}
+        fillingForm={fillForm}
+        onToggleFillForm={() => setFillForm((v) => !v)}
+        onFlattenForm={() => runEdit({ kind: 'flatten-form' })}
         redactionCount={currentMarks.length}
         onMarkSearch={() => setModal({ kind: 'mark-text' })}
         onApplyRedactions={() => {

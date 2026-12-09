@@ -362,3 +362,13 @@ Validator change: `/Names/Templates` page objects are legitimate pages outside t
 **Tests**: engine `redact` 11, `sanitize-find` 6; browser `redaction` 3. Linux only: not verified on Windows/Electron.
 
 **Not done**: redaction code patterns (e.g. regex/SSN presets), redaction of text inside form XObjects, overlay text on redacted areas, certificate-signed document handling, rotated-view marking.
+
+## Forms: filling and flattening (Linux, assistant; branch `dev/phase2-editing-continuation`; MASTER-VISION §7, first part)
+
+**Engine** (`src/engine/edit/forms.ts`): `listFormFields` walks the AcroForm field tree (inherited type, flags, value, options, max length) and reports each field's widgets as boxes on the displayed page (rotation and crop aware). Ops `fill-form` (values by field name: text, check box true/false, radio/drop-down option, list-box options; appearances are redrawn with Helvetica; read-only fields, unknown names, over-long text, wrong value types and unknown options are refused with a reason, and in a mixed request the valid values are kept and the rest reported) and `flatten-form` (fields drawn into the page, dangling annotation entries and the empty form removed). Scripts in forms are never run.
+
+**UI**: "Fill form" in the second toolbar row puts a control over every widget; a change is saved to the document when the control loses focus (Tab moves to the next field without rebuilding the controls). "Flatten form" removes the form. Not available on rotated views.
+
+**Tests**: engine `forms` 6 (field listing, every field kind, render check with poppler, refusals, rotated page, flatten), browser `forms-ui` 2. Linux only.
+
+**Not done yet**: creating and editing fields, field properties (required/read-only/default/tab order/appearance), validation/formatting/calculation (JavaScript is intentionally not run), signature fields, data import/export (FDF/XFDF/JSON), non-Latin text in fields (WinAnsi only), XFA (not supported; compatibility level to be documented).

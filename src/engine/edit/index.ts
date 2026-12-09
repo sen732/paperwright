@@ -21,3 +21,4 @@ export { listAnnotations, type AnnotationInfo } from './annotations';
 export { listPageObjects, type ObjectInfo, type ObjectListing } from './object-edit';
 export type { DisplayRect } from './redact';
 export type { HiddenItem, HiddenKind, SanitizeOptions } from './sanitize';
+export type { FormFieldInfo, FormFieldType, FormValue, FormWidgetInfo } from './forms';

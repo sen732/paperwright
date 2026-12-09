@@ -202,3 +202,10 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-comment textarea { width: 100%; box-sizing: border-box; }
 
 .pw-bar-sep { color: #999; margin: 0 4px; align-self: center; }
+.pw-formlayer { position: absolute; inset: 0; z-index: 6; }
+.pw-formfield { position: absolute; box-sizing: border-box; margin: 0; padding: 0 2px; background: rgba(205, 225, 255, 0.55); border: 1px solid rgba(40, 90, 200, 0.6); font-family: Helvetica, Arial, sans-serif; }
+.pw-formfield:focus { background: rgba(255, 255, 255, 0.92); outline: 2px solid #2a5ac8; }
+.pw-formfield.is-required { border-color: #c33; }
+.pw-formfield:disabled { background: rgba(200, 200, 200, 0.5); }
+input.pw-formfield[type='checkbox'], input.pw-formfield[type='radio'] { padding: 0; }
+textarea.pw-formfield { resize: none; padding: 2px; }

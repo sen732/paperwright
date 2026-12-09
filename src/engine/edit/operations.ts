@@ -17,6 +17,7 @@ import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
 import { redactPage } from './redact';
+import { fillForm, flattenForm } from './forms';
 import { sanitizeDocument } from './sanitize';
 import { addAnnotation, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
@@ -118,6 +119,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Redact';
     case 'sanitize':
       return 'Remove hidden data';
+    case 'fill-form':
+      return 'Fill in form';
+    case 'flatten-form':
+      return 'Flatten form';
     case 'format-block':
       return 'Format text';
     case 'object':
@@ -402,6 +407,17 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       }
       if (changed.length === 0) throw invalidSelection('there are no comments or marks to flatten on these pages');
       return { leaves: refs, pageMap: identity, inPlace: true, changed, warnings };
+    }
+    case 'fill-form': {
+      if (!op.values || typeof op.values !== 'object') throw invalidSelection('there are no values to fill in');
+      const n = fillForm(doc, op.values, warnings);
+      warnings.push({ code: 'form-filled', message: `Filled in ${n} field${n === 1 ? '' : 's'}.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
+    }
+    case 'flatten-form': {
+      const n = flattenForm(doc);
+      warnings.push({ code: 'form-flattened', message: `Flattened ${n} form field${n === 1 ? '' : 's'}.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
     }
     case 'sanitize': {
       const chosen = { metadata: op.metadata, attachments: op.attachments, javascript: op.javascript, thumbnails: op.thumbnails, comments: op.comments, bookmarks: op.bookmarks };

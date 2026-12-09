@@ -68,6 +68,9 @@ export interface PageToolbarProps {
   onToggleCommentBar(): void;
   annotTool: AnnotationTool | null;
   onAnnotTool(tool: AnnotationTool | null): void;
+  fillingForm: boolean;
+  onToggleFillForm(): void;
+  onFlattenForm(): void;
   redactionCount: number;
   onMarkSearch(): void;
   onApplyRedactions(): void;
@@ -202,6 +205,13 @@ export function PageToolbar(p: PageToolbarProps) {
         </select>
         <button type="button" disabled={!p.enabled} onClick={p.onShowComments} title="Show the list of comments">
           Comments
+        </button>
+        <span className="pw-bar-sep" aria-hidden="true">|</span>
+        <button type="button" disabled={off} aria-pressed={p.fillingForm} onClick={p.onToggleFillForm} title="Fill in the form fields of this document">
+          Fill form
+        </button>
+        <button type="button" disabled={off} onClick={p.onFlattenForm} title="Draw the form fields into the pages and remove the form">
+          Flatten form
         </button>
         <span className="pw-bar-sep" aria-hidden="true">|</span>
         <button type="button" disabled={off} aria-pressed={p.annotTool === 'redact'} onClick={() => p.onAnnotTool(p.annotTool === 'redact' ? null : 'redact')} title={REDACT_TOOL.hint}>
