@@ -1,0 +1,419 @@
+/**
+ * Editing a paragraph that mixes typefaces or colours at one size (a bold word, a red word, an italic phrase). The text is edited
+ * as plain characters; every character keeps the style it had, and new characters take the style of what they replace or of the
+ * character before them. The paragraph is wrapped with each character's own font widths and every line is written again as text
+ * operations, one piece per stretch of one style, in the page's own fonts and colours (no overlay). Lines before the first changed
+ * one are left exactly as they were. The text state and fill colour are put back after the written lines.
+ *
+ * Not supported here yet (refused, file untouched): paragraph breaks and joins, justified small capitals, words of another size.
+ */
+
+import { type PDFDict, type PDFDocument } from 'pdf-lib';
+import { PaperwrightError } from '../../shared/errors';
+import { invert, readPageObjects } from '../content/objects';
+import type { TextFont } from '../content/fonts';
+import { multiply, type TextRun } from '../content/text-runs';
+import { hexString } from '../content/tokenizer';
+import { visibleBox } from './page-boxes';
+import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
+import { blockAlignment, dominantKey, lineRight, paragraphText, styleKey, virtualSpaces } from './text-layout';
+import type { EditWarning } from './types';
+
+const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
+const MAX_NEW_LINES = 200;
+const fmt = (n: number): string => (Math.round(n * 1e6) / 1e6).toString();
+
+interface Style {
+  id: number;
+  font: TextFont;
+  resource: string;
+  size: number;
+  /** The colour as the operator that sets it: "1 0 0 rg". */
+  fill: string;
+}
+interface Char {
+  ch: string;
+  style: number;
+}
+
+const nameOf = (resource: string): string => '/' + resource.replace(/[^A-Za-z0-9_.+-]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
+function fillOperator(run: TextRun): string {
+  const [op, ...args] = (run.style.split('|')[2] ?? '').split(' ');
+  return `${args.join(' ')} ${op}`.trim();
+}
+
+/** For each character of `to`, the index in `from` it came from, or -1 when it is new (a plain longest-common-subsequence walk with a cap). */
+export function matchChars(from: string, to: string): number[] {
+  const out = new Array<number>(to.length).fill(-1);
+  let head = 0;
+  while (head < from.length && head < to.length && from[head] === to[head]) {
+    out[head] = head;
+    head++;
+  }
+  let tail = 0;
+  while (tail < from.length - head && tail < to.length - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) {
+    out[to.length - 1 - tail] = from.length - 1 - tail;
+    tail++;
+  }
+  const a = from.slice(head, from.length - tail);
+  const b = to.slice(head, to.length - tail);
+  if (a.length === 0 || b.length === 0) return out;
+  if (a.length * b.length > 4_000_000) return out; // too large to align exactly: the middle takes the style next to it
+  // Longest common subsequence of the middle parts.
+  const cols = b.length + 1;
+  const table = new Uint16Array((a.length + 1) * cols);
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      table[i * cols + j] = a[i] === b[j] ? (table[(i + 1) * cols + j + 1] as number) + 1 : Math.max(table[(i + 1) * cols + j] as number, table[i * cols + j + 1] as number);
+    }
+  }
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      out[head + j] = head + i;
+      i++;
+      j++;
+    } else if ((table[(i + 1) * cols + j] as number) >= (table[i * cols + j + 1] as number)) i++;
+    else j++;
+  }
+  return out;
+}
+
+export interface MixedRequest {
+  text: string;
+  mergeAt?: number;
+}
+
+export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRequest, session: TextEditSession, block: TextRun[][]): { warnings: EditWarning[] } {
+  const ctx = doc.context;
+  const page = session.page;
+  const streams = session.streams;
+  if (request.mergeAt !== undefined || /\n/.test(request.text)) throw refuse('this paragraph mixes fonts or colours, and splitting or joining such a paragraph is not supported yet');
+  const runs = block.flat();
+
+  // Styles: one per distinct typeface and colour.
+  const styles: Style[] = [];
+  const idOf = new Map<string, number>();
+  for (const r of runs) {
+    const key = styleKey(r);
+    if (idOf.has(key)) continue;
+    idOf.set(key, styles.length);
+    styles.push({ id: styles.length, font: r.font, resource: r.fontResource, size: r.fontSize, fill: fillOperator(r) });
+  }
+  const styleOf = (r: TextRun): number => idOf.get(styleKey(r)) as number;
+  const mainKey = dominantKey(runs) as string;
+  const reference = runs.find((r) => styleKey(r) === mainKey) as TextRun;
+  const scale = Math.abs(reference.matrix[0]);
+  const unit = reference.fontSize * scale;
+  const { tc, tw, tz } = reference.spacing;
+
+  // The paragraph as styled characters, in the same form paragraphText gives the editor.
+  const lineChars: Char[][] = block.map((line) => {
+    const spaces = virtualSpaces(line);
+    const out: Char[] = [];
+    let previous = -1;
+    line.forEach((r, i) => {
+      const st = styleOf(r);
+      if (spaces[i] && previous >= 0) out.push({ ch: ' ', style: previous });
+      for (const ch of Array.from(r.text)) out.push({ ch, style: st });
+      if (r.text.length > 0) previous = st;
+    });
+    return out;
+  });
+  const trimmed = lineChars.map((chars) => {
+    let a = 0;
+    let b = chars.length;
+    while (b > a && /\s/.test((chars[b - 1] as Char).ch)) b--;
+    return chars.slice(a, b);
+  });
+  const oldChars: Char[] = [];
+  trimmed.forEach((chars, i) => {
+    let line = chars;
+    if (i > 0) {
+      let a = 0;
+      while (a < line.length && /\s/.test((line[a] as Char).ch)) a++;
+      line = line.slice(a);
+      const out = oldChars.map((c) => c.ch).join('');
+      const joinDirect = /[a-z]-$/.test(out) && /^[a-z]/.test(line.map((c) => c.ch).join(''));
+      if (!joinDirect) oldChars.push({ ch: ' ', style: (oldChars[oldChars.length - 1] as Char | undefined)?.style ?? 0 });
+    }
+    oldChars.push(...line);
+  });
+  const oldText = oldChars.map((c) => c.ch).join('');
+  const oldLines = block.map((line) => paragraphText([lineStr(line)]));
+  function lineStr(line: TextRun[]): string {
+    const spaces = virtualSpaces(line);
+    return line.map((r, i) => (spaces[i] ? ' ' : '') + r.text).join('');
+  }
+  if (paragraphText(block.map(lineStr)) !== oldText) throw refuse('the paragraph could not be read character by character, so it cannot be changed safely');
+
+  const newText = request.text.replace(/\s+$/, '');
+  if (newText === oldText) throw refuse('the text is unchanged');
+  if (newText.trim().length === 0) throw refuse('the paragraph would be left empty; delete it with the object tools or leave some text');
+
+  // New characters keep the style of the character they came from; inserted ones take the style of what they replace or precede.
+  const source = matchChars(oldText, newText);
+  const newStyle: number[] = new Array<number>(newText.length).fill(-1);
+  newText.split('').forEach((_, j) => {
+    const from = source[j] as number;
+    if (from >= 0) newStyle[j] = (oldChars[from] as Char).style;
+  });
+  for (let j = 0; j < newText.length; j++) {
+    if (newStyle[j] !== -1) continue;
+    let k = j;
+    while (k < newText.length && newStyle[k] === -1) k++;
+    // The run [j, k) is new. Typed over old text: the style of the first old character it replaced; else the one before it, else after.
+    const before = j > 0 ? (newStyle[j - 1] as number) : -1;
+    const afterIdx = k < newText.length ? (source[k] as number) : -1;
+    const prevIdx = j > 0 ? (source[j - 1] as number) : -1;
+    let chosen = before;
+    if (prevIdx >= 0 && afterIdx > prevIdx + 1) chosen = (oldChars[prevIdx + 1] as Char).style; // replaced old characters sit between the neighbours
+    else if (chosen === -1 && afterIdx >= 0) chosen = (oldChars[afterIdx] as Char).style;
+    if (chosen === -1) chosen = styleOf(reference);
+    for (let m = j; m < k; m++) newStyle[m] = chosen;
+    j = k - 1;
+  }
+
+  // Characters: codes and widths in their own fonts.
+  const usedOf = new Map<TextFont, ReadonlySet<number>>();
+  const used = (font: TextFont): ReadonlySet<number> => {
+    let set = usedOf.get(font);
+    if (!set) usedOf.set(font, (set = session.used(font)));
+    return set;
+  };
+  const codeCache = new Map<string, number>();
+  const codeOf = (ch: string, st: Style): number => {
+    const key = `${st.id}|${ch}`;
+    const known = codeCache.get(key);
+    if (known !== undefined) return known;
+    const encoded = st.font.encode(ch, used(st.font));
+    if ('missing' in encoded) throw refuse(`the font “${st.font.baseFont || st.resource}” does not have the character “${ch}”${st.font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`);
+    if (encoded.codes.length !== 1) throw refuse(`the character “${ch}” is not written as one character in this font`);
+    codeCache.set(key, encoded.codes[0] as number);
+    return encoded.codes[0] as number;
+  };
+  const widthAt = (j: number): number => {
+    const st = styles[newStyle[j] as number] as Style;
+    const code = codeOf(newText[j] as string, st);
+    return (((st.font.width(code) / 1000) * st.size + tc + (st.font.bytesPerCode === 1 && code === 32 ? tw : 0)) * (tz / 100)) * scale;
+  };
+
+  // Geometry, as for an ordinary paragraph.
+  const first = block[0] as TextRun[];
+  const last = block[block.length - 1] as TextRun[];
+  const firstLeft = (first[0] as TextRun).matrix[4];
+  const bodyLeft = block.length > 1 ? (block[1] as TextRun[])[0]!.matrix[4] : firstLeft;
+  const lastBaseline = (last[0] as TextRun).matrix[5];
+  const leading = block.length > 1 ? (first[0] as TextRun).matrix[5] - (block[1] as TextRun[])[0]!.matrix[5] : 1.2 * unit;
+  const blockRight = Math.max(...block.map((l) => lineRight(l)));
+  const { crop } = visibleBox(ctx, leaf);
+  const ascent = (reference.font.ascent ?? 0.78) * unit;
+  const descent = (reference.font.descent ?? -0.22) * unit;
+  const inBlock = new Set(runs.map((r) => r.id));
+  const others = page.runs.filter((r) => !inBlock.has(r.id) && r.text.trim().length > 0 && !r.decorative);
+  let objects: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+  try {
+    const pageArea = (crop.x1 - crop.x0) * (crop.y1 - crop.y0);
+    objects = readPageObjects(ctx, leaf, streams)
+      .objects.filter((o) => (o.kind === 'image' || o.kind === 'inline-image') && (o.box.x1 - o.box.x0) * (o.box.y1 - o.box.y0) < 0.3 * pageArea)
+      .map((o) => o.box);
+  } catch {
+    // Pictures only keep new lines off them.
+  }
+  const obstacles = [...others.map((r) => r.box), ...objects];
+  const overlaps = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+
+  const align = blockAlignment(block, crop);
+  const leftMost = Math.min(...block.map((l) => (l[0] as TextRun).matrix[4]));
+  const centre = (leftMost + blockRight) / 2;
+  let right = blockRight;
+  let edge = bodyLeft;
+  if (align === 'center') {
+    const half = block.length === 1 ? Math.max((blockRight - leftMost) / 2, Math.min(centre - crop.x0 - 36, crop.x1 - 36 - centre)) : (blockRight - leftMost) / 2;
+    right = centre + half;
+    edge = centre - half;
+  } else if (align === 'right') {
+    edge = leftMost;
+  } else if (block.length === 1) {
+    const band = { x0: blockRight, x1: crop.x1, y0: lastBaseline + descent, y1: lastBaseline + ascent };
+    const hits = obstacles.filter((o) => overlaps(o, band)).map((o) => o.x0 - 0.5 * unit);
+    right = Math.max(blockRight, Math.min(crop.x1 - 36, ...(hits.length > 0 ? hits : [Infinity])));
+  }
+  const centred = align === 'center' || align === 'right';
+
+  // Wrap: words are runs of non-space characters; a space takes the width of its own character.
+  // Lines the page already has were set with the producer's own measures (kerning, rounding), so a line that fills the width may be a
+  // fraction of a point wider here than there: a small slack keeps such lines as they are.
+  const slack = 0.05 * unit;
+  const lineRanges: Array<[number, number]> = [];
+  {
+    let start = -1;
+    let end = -1;
+    let width = 0;
+    const limit = (): number => (lineRanges.length === 0 ? (centred ? right - edge : right - firstLeft) : right - (centred ? edge : bodyLeft));
+    const push = (): void => {
+      if (start >= 0) lineRanges.push([start, end]);
+      start = -1;
+      end = -1;
+      width = 0;
+    };
+    for (const m of newText.matchAll(/[^ ]+/g)) {
+      const s = m.index ?? 0;
+      const e = s + m[0].length;
+      let w = 0;
+      for (let j = s; j < e; j++) w += widthAt(j);
+      const gap = start >= 0 ? (() => { let g = 0; for (let j = end; j < s; j++) g += widthAt(j); return g; })() : 0;
+      if (start >= 0 && width + gap + w > limit() + slack) push();
+      if (start < 0 && w > limit() + slack) {
+        // A word wider than the line is broken between characters.
+        for (let j = s; j < e; j++) {
+          const cw = widthAt(j);
+          if (start >= 0 && width + cw > limit() + slack) push();
+          if (start < 0) start = j;
+          end = j + 1;
+          width += cw;
+        }
+        continue;
+      }
+      if (start < 0) {
+        start = s;
+        end = e;
+        width = w;
+      } else {
+        width += gap + w;
+        end = e;
+      }
+    }
+    push();
+  }
+  if (lineRanges.length > MAX_NEW_LINES) throw refuse('the new text needs too many lines');
+  const newLines = lineRanges.map(([s, e]) => newText.slice(s, e));
+  const lineWidth = ([s, e]: [number, number]): number => {
+    let w = 0;
+    for (let j = s; j < e; j++) w += widthAt(j);
+    return w;
+  };
+
+  const extra = Math.max(0, newLines.length - block.length);
+  const grid = (i: number): number => (i < block.length ? ((block[i] as TextRun[])[0] as TextRun).matrix[5] : lastBaseline - (i - block.length + 1) * leading);
+  const clear = (k: number): boolean => {
+    const base = lastBaseline - k * leading;
+    const box = { x0: centred ? edge : bodyLeft, x1: right, y0: base + descent, y1: base + ascent };
+    return !obstacles.some((o) => overlaps(o, box)) && box.y0 >= crop.y0;
+  };
+  for (let k = 1; k <= extra; k++) {
+    if (!clear(k)) throw refuse(`the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved`);
+  }
+  const lastRun = runs[runs.length - 1] as TextRun;
+  const inverse = invert(lastRun.ctm);
+  const refMatrix = (first[0] as TextRun).matrix;
+
+  /** Lines before the first one that differs (in text or in the style of any character) are not touched. */
+  const oldStyled = trimmed.map((chars) => chars.map((c) => `${c.style}${c.ch}`).join(''));
+  const newStyled = lineRanges.map(([s, e]) => {
+    let out = '';
+    for (let j = s; j < e; j++) out += `${newStyle[j]}${newText[j]}`;
+    return out;
+  });
+  let firstChanged = 0;
+  while (firstChanged < block.length && firstChanged < newLines.length && oldStyled[firstChanged] === newStyled[firstChanged]) firstChanged++;
+
+  let operations = 0;
+  const placed = (i: number): string => {
+    if (!inverse) throw refuse('the position of the text on the page cannot be worked out');
+    const range = lineRanges[i] as [number, number];
+    const w = lineWidth(range);
+    const x = align === 'center' ? centre - w / 2 : align === 'right' ? right - w : i === 0 ? firstLeft : bodyLeft;
+    const tm = multiply([refMatrix[0], refMatrix[1], refMatrix[2], refMatrix[3], x, grid(i)], inverse);
+    // A justified line (every one but the last) is spread over the full width by widening its spaces.
+    const spaces: number[] = [];
+    for (let j = range[0]; j < range[1]; j++) if (newText[j] === ' ') spaces.push(j);
+    let adjust = 0;
+    if (align === 'justify' && i < newLines.length - 1 && spaces.length > 0) {
+      const more = right - (i === 0 ? firstLeft : bodyLeft) - w;
+      if (more > 0.01) adjust = -((more / spaces.length) / (scale * reference.fontSize * (tz / 100))) * 1000;
+    }
+    const pieces: Array<{ style: number; from: number; to: number }> = [];
+    for (let j = range[0]; j < range[1]; j++) {
+      const p = pieces[pieces.length - 1];
+      if (p && p.style === newStyle[j]) p.to = j + 1;
+      else pieces.push({ style: newStyle[j] as number, from: j, to: j + 1 });
+    }
+    let fill = '';
+    const parts = pieces.map((p) => {
+      const st = styles[p.style] as Style;
+      let head = `${nameOf(st.resource)} ${fmt(st.size)} Tf`;
+      if (st.fill !== fill) {
+        head += ` ${st.fill}`;
+        fill = st.fill;
+      }
+      const codes: number[] = [];
+      const array: string[] = [];
+      for (let j = p.from; j < p.to; j++) {
+        codes.push(codeOf(newText[j] as string, st));
+        if (adjust !== 0 && newText[j] === ' ') {
+          array.push(hexString(bytesOf(codes.splice(0), st.font.bytesPerCode)), fmt(adjust));
+        }
+      }
+      operations++;
+      if (array.length > 0) {
+        if (codes.length > 0) array.push(hexString(bytesOf(codes, st.font.bytesPerCode)));
+        return `${head} [${array.join(' ')}] TJ`;
+      }
+      return `${head} ${hexString(bytesOf(codes, st.font.bytesPerCode))} Tj`;
+    });
+    return `\n${tm.map(fmt).join(' ')} Tm ${parts.join(' ')}`;
+  };
+
+  // Old lines from the first changed one are emptied; every line from there on is written again below the paragraph's last run.
+  const planned: Array<{ run: TextRun; text: string }> = [];
+  const edits: ByteEdit[] = [];
+  let insert = '';
+  block.forEach((line, i) => {
+    if (i < firstChanged) return;
+    line.forEach((run) => {
+      if (run.text === '') return;
+      const p = session.plan(run, '');
+      planned.push(p.planned);
+      edits.push(p.edit);
+    });
+  });
+  for (let i = firstChanged; i < newLines.length; i++) insert += placed(i);
+  if (insert !== '') {
+    const op = session.ops(lastRun.streamIndex)[lastRun.opIndex];
+    if (!op) throw refuse('the page changed while it was being edited');
+    // The text state and the fill colour are put back as they were after the paragraph.
+    insert += `\n${lastRun.tlmAfter.map(fmt).join(' ')} Tm ${nameOf(lastRun.fontResource)} ${fmt(lastRun.fontSize)} Tf ${fillOperator(lastRun)}`;
+    edits.push({ streamIndex: lastRun.streamIndex, s: op.e, e: op.e, text: insert });
+  }
+
+  const after = session.commit(planned, edits, operations);
+  const firstIndex = after.runs.findIndex((r) => r.streamIndex === (runs[0] as TextRun).streamIndex && r.opIndex === (runs[0] as TextRun).opIndex);
+  const lastIndex = after.runs.findIndex((r) => r.streamIndex === lastRun.streamIndex && r.opIndex === lastRun.opIndex);
+  if (firstIndex < 0 || lastIndex < firstIndex) throw refuse('the result did not read back as expected, so it was not applied');
+  const readBack = after.runs.slice(firstIndex, lastIndex + 1 + operations).filter((r) => r.text.length > 0);
+  const squash = (t: string): string => t.replace(/\s+/g, '');
+  if (squash(readBack.map((r) => r.text).join('')) !== squash(newLines.join(''))) throw refuse('the result did not read back as the new text, so it was not applied');
+  // Every character must also read back in the typeface and colour it was given.
+  const styledBack = readBack.flatMap((r) => Array.from(r.text).filter((c) => c.trim() !== '').map(() => styleOfKey(r)));
+  const wantedStyles: string[] = [];
+  for (let j = 0; j < newText.length; j++) if (newText[j] !== ' ') wantedStyles.push(keyOfStyle(newStyle[j] as number));
+  if (styledBack.length !== wantedStyles.length || styledBack.some((k, n) => k !== wantedStyles[n])) throw refuse('the result did not read back in the same fonts and colours, so it was not applied');
+  function styleOfKey(r: TextRun): string {
+    return `${r.font.ref ?? r.fontResource}|${r.style.split('|')[2]}`;
+  }
+  function keyOfStyle(id: number): string {
+    const st = styles[id] as Style;
+    const run = runs.find((r) => styleOf(r) === id) as TextRun;
+    void st;
+    return `${run.font.ref ?? run.fontResource}|${run.style.split('|')[2]}`;
+  }
+  void oldLines;
+  void groupLines;
+
+  const warnings: EditWarning[] = [];
+  if (extra > 0) warnings.push({ code: 'text-grew', message: `The paragraph now takes ${extra} more line${extra === 1 ? '' : 's'}. Nothing below it was moved.` });
+  if (newLines.length < block.length) warnings.push({ code: 'text-shrank', message: `The paragraph now takes ${block.length - newLines.length} fewer line${block.length - newLines.length === 1 ? '' : 's'}; the space it left was not filled.` });
+  return { warnings };
+}

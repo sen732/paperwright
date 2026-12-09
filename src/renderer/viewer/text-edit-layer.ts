@@ -178,6 +178,7 @@ export class TextEditLayer {
   private open(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, target: TextTarget, box: HTMLElement, click: MouseEvent): void {
     this.closeEditor();
     if (target.kind === 'line') this.options.note(`Editing this line only: ${target.reason}.`);
+    else if (target.block.mixedStyles) this.options.note('This paragraph mixes fonts or colours: the characters you leave alone keep their formatting, and new text takes the formatting beside it.');
     const doc = layer.ownerDocument;
     const pageRect = pageElement.getBoundingClientRect();
     // Points on the page -> CSS pixels. Taken from the page as it is drawn on screen, not from a rounded integer width.

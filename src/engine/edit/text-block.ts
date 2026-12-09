@@ -13,7 +13,8 @@ import { multiply, type Matrix, type TextRun } from '../content/text-runs';
 import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
 import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
-import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, paragraphText, smallCapsOf, wrapParagraph } from './text-layout';
+import { editMixedBlock } from './text-mixed';
+import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, paragraphText, smallCapsOf, styleKey, wrapParagraph } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -57,6 +58,10 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   if (issue) throw refuse(issue);
 
   const runs = block.flat();
+  // Typefaces or colours that differ inside the paragraph (a bold word): every character keeps its own style.
+  if (new Set(runs.map((r) => styleKey(r))).size > 1 && smallCapsOf(runs) === null) {
+    return editMixedBlock(doc, leaf, { text: request.text, ...(request.mergeAt !== undefined ? { mergeAt: request.mergeAt } : {}) }, session, block);
+  }
   // Small capitals: capitals at full size, the other letters as smaller capitals. The text is handled as typed (small letters in
   // lower case) and every character is written at the size it has on the page.
   const caps = smallCapsOf(runs);

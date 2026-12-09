@@ -11,7 +11,7 @@ import { pageContentStreams, readPageText, type ContentStream, type PageText, ty
 import type { TextFont } from '../content/fonts';
 import { writeContentStreams } from './content-write';
 import { visibleBox } from './page-boxes';
-import { blockAlignment, blockIssue, continues, isSmallCap, lineText, paragraphText, planBlocks, smallCapsOf, virtualSpaces, type Align } from './text-layout';
+import { blockAlignment, blockIssue, continues, dominantKey, isSmallCap, styleKey, lineText, paragraphText, planBlocks, smallCapsOf, virtualSpaces, type Align } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -61,6 +61,8 @@ export interface TextBlockInfo {
   align: Align;
   /** True for small capitals: the text is shown as typed (small letters in lower case) and drawn in small capitals. */
   smallCaps: boolean;
+  /** True when the paragraph mixes typefaces or colours (a bold word): each character keeps its own style when the text is edited. */
+  mixedStyles: boolean;
   fontFamily: string;
   bold: boolean;
   italic: boolean;
@@ -187,7 +189,10 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       const y0 = Math.min(...infos.map((l) => l.rect.y));
       const x1 = Math.max(...infos.map((l) => l.rect.x + l.rect.width));
       const y1 = Math.max(...infos.map((l) => l.rect.y + l.rect.height));
-      const ref = caps ? (block.flat().find((r) => !isSmallCap(r, caps)) as TextRun) : ((block[0] as TextRun[])[0] as TextRun);
+      // A paragraph that mixes typefaces or colours is shown in the style most of it has.
+      const mixedStyles = issue === null && caps === null && new Set(block.flat().map((r) => styleKey(r))).size > 1;
+      const mainKey = mixedStyles ? dominantKey(block.flat()) : null;
+      const ref = caps ? (block.flat().find((r) => !isSmallCap(r, caps)) as TextRun) : mixedStyles ? (block.flat().find((r) => styleKey(r) === mainKey) as TextRun) : ((block[0] as TextRun[])[0] as TextRun);
       const first0 = (block[0] as TextRun[])[0] as TextRun;
       const scale = Math.hypot(ref.matrix[0], ref.matrix[1]);
       const origin = (run: TextRun): [number, number] => toDisplay(visibleBox(doc.context, leaf).crop, rotation, run.matrix[4], run.matrix[5]);
@@ -210,6 +215,7 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
         italic: /italic|oblique/i.test(name) || ((ref.font?.flags ?? 0) & 64) !== 0,
         color: ref.color,
         smallCaps: caps !== null,
+        mixedStyles,
         reflowable: issue === null,
         reason: issue,
       };

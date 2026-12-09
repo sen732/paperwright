@@ -15,7 +15,7 @@ export function lineStyle(line: readonly TextRun[]): string | null {
 }
 
 /** A run's style without its size (the second field): runs of one typeface and colour at different sizes share it. */
-const styleKey = (r: TextRun): string => {
+export const styleKey = (r: TextRun): string => {
   const parts = r.style.split('|');
   parts.splice(1, 1);
   return parts.join('|');
@@ -27,6 +27,35 @@ function sharedKey(runs: readonly TextRun[]): string | null {
   if (!first) return null;
   const key = styleKey(first);
   return runs.every((r) => styleKey(r) === key) ? key : null;
+}
+
+/**
+ * Runs that can be one paragraph although they differ in typeface or colour (a bold word, a red word): one size, the same
+ * spacing, mode, rise and orientation, a device fill colour, and a typeface the document names. Anything else (a larger word,
+ * a pattern fill, a skewed word) is not mixed text we can write back safely.
+ */
+export function mixable(runs: readonly TextRun[]): boolean {
+  const first = runs[0];
+  if (!first) return false;
+  const fixed = (r: TextRun): string => {
+    const p = r.style.split('|');
+    return [p[3], p[4], p[5], p[6], p[7]].join('|');
+  };
+  const orientation = (r: TextRun): string => [r.matrix[0], r.matrix[1], r.matrix[2], r.matrix[3]].map((v) => v.toFixed(3)).join(',');
+  return runs.every((r) => {
+    const fill = r.style.split('|')[2] ?? '';
+    return fixed(r) === fixed(first) && orientation(r) === orientation(first) && Math.abs(r.fontSize - first.fontSize) <= 0.001 && r.font.ref !== null && /^(g|rg|k) [-\d. ]+$/.test(fill) && !r.decorative;
+  });
+}
+
+/** The style (typeface and colour) that most characters of the runs have. */
+export function dominantKey(runs: readonly TextRun[]): string | null {
+  const weight = new Map<string, number>();
+  for (const r of runs) weight.set(styleKey(r), (weight.get(styleKey(r)) ?? 0) + r.text.replace(/\s/g, '').length);
+  let best: string | null = null;
+  let most = -1;
+  for (const [key, n] of weight) if (n > most) ((best = key), (most = n));
+  return best;
 }
 
 /** Small capitals as word processors write them: capitals at full size and the rest as capitals about 70-85% as large. */
@@ -121,10 +150,14 @@ export function planBlocks(lines: readonly TextRun[][]): TextRun[][][] {
     if (current.length > 0) blocks.push(current);
     current = [];
   };
+  // The key of a line is its one style or, for a line that mixes typefaces or colours in one size, the style most of it has.
+  // A line joins the paragraph above only when that is the paragraph's own main style, so a bold heading above a regular
+  // paragraph stays a paragraph of its own while a paragraph with a bold word in it stays one.
+  const keyOf = (line: readonly TextRun[]): string | null => sharedKey(line) ?? (mixable(line) ? dominantKey(line) : null);
   for (const line of lines) {
-    const key = sharedKey(line);
+    const key = keyOf(line);
     const previous = current[current.length - 1];
-    if (!previous || key === null || sharedKey(previous) !== key) {
+    if (!previous || key === null || keyOf(current.flat()) !== key || !mixable([...current.flat(), ...line]) && sharedKey([...current.flat(), ...line]) === null) {
       flush();
       current.push(line);
       continue;
@@ -218,8 +251,8 @@ export function paragraphText(lines: readonly string[]): string {
 export function blockIssue(block: readonly TextRun[][], all: readonly TextRun[]): string | null {
   const runs = block.flat();
   if (runs.length === 0) return 'it has no text';
-  if (new Set(runs.map((r) => r.style)).size > 1 && !(sharedKey(runs) !== null && smallCapsOf(runs) !== null)) {
-    return 'it mixes fonts, sizes or colours (such as a bold word), so it can only be edited one line at a time';
+  if (new Set(runs.map((r) => r.style)).size > 1 && !(sharedKey(runs) !== null && smallCapsOf(runs) !== null) && !mixable(runs)) {
+    return 'it mixes fonts, sizes or colours in a way that cannot be written back safely (a word of another size, a pattern colour or a skewed word), so it can only be edited one line at a time';
   }
   const last = runs[runs.length - 1] as TextRun;
   const next = all[all.indexOf(last) + 1];
