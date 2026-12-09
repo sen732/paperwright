@@ -34,12 +34,17 @@ async function switchTab(page: Page, name: string): Promise<void> {
 }
 
 /** Waits until every page and thumbnail on screen has a drawing and nothing else changes for a moment. */
-async function settled(page: Page): Promise<void> {
+async function settled(page: Page, pages?: number): Promise<void> {
   await page.waitForFunction(
-    () => {
+    (expected) => {
       const host = document.querySelector('.pw-page-host:not([hidden])');
       const thumbs = document.querySelector('.pw-thumb-host:not([hidden])');
       if (!host || !thumbs) return false;
+      // An edit is applied to the view in a later step than the one in which the button reports it done (the new
+      // document is drawn off-screen first and swapped in afterwards). When the caller knows how many pages the document
+      // has after the edit, wait for the view and the thumbnail strip to show exactly that many: otherwise a slow machine
+      // lets this return while the swap is still pending, and it lands inside the NEXT measurement as a "new element".
+      if (expected !== undefined && (host.querySelectorAll('.pw-page').length !== expected || thumbs.querySelectorAll('.pw-thumb').length !== expected)) return false;
       const inView = (el: Element, within: Element): boolean => {
         const a = el.getBoundingClientRect();
         const b = within.getBoundingClientRect();
@@ -51,7 +56,7 @@ async function settled(page: Page): Promise<void> {
       const thumbsOk = [...thumbs.querySelectorAll('.pw-thumb')].filter((t) => inView(t, thumbScroller)).every((t) => (t.querySelector('canvas') as HTMLCanvasElement).width > 0);
       return pagesOk && thumbsOk;
     },
-    undefined,
+    pages,
     { timeout: 30_000 },
   );
   await page.waitForTimeout(250);
@@ -83,10 +88,10 @@ async function openBook(pages: number, name: string): Promise<{ app: Awaited<Ret
   return { app, page, bridge };
 }
 
-async function measure(page: Page, act: () => Promise<void>): Promise<ProbeReport> {
+async function measure(page: Page, act: () => Promise<void>, pagesAfter?: number): Promise<ProbeReport> {
   await resetProbe(page);
   await act();
-  await settled(page);
+  await settled(page, pagesAfter);
   return stopProbe(page);
 }
 
@@ -96,7 +101,7 @@ function assertStable(r: ProbeReport, label: string, newPages = 0, focusMayMove 
   assert.equal(r.emptyTextFrames, 0, `${label}: the text layer is never empty while the page is on screen`);
   assert.equal(r.viewerHostsCreated, 0, `${label}: the viewer is not rebuilt`);
   assert.equal(r.thumbHostsCreated, 0, `${label}: the thumbnail strip is not rebuilt`);
-  assert.ok(r.pageElementsCreated <= newPages, `${label}: only new pages get new elements (${r.pageElementsCreated} > ${newPages})`);
+  assert.ok(r.pageElementsCreated <= newPages, `${label}: only new pages get new elements (${r.pageElementsCreated} > ${newPages}; created: ${r.createdLog.join(', ')}; idle at start: ${r.idleAtReset})`);
   assert.ok(r.thumbElementsCreated <= newPages, `${label}: only new pages get new thumbnails (${r.thumbElementsCreated} > ${newPages})`);
   if (!focusMayMove) assert.equal(r.focusLost, false, `${label}: focus stays where it was`);
 }
@@ -107,21 +112,22 @@ for (const size of [8, 300]) {
       const { app, page } = await openBook(size, `stable-${size}.pdf`);
       try {
         await pickThumb(page, 3);
-        await settled(page);
-        assertStable(await measure(page, () => button(page, 'Rotate ⟳').click()), 'rotate');
-        assertStable(await measure(page, () => button(page, 'Duplicate').click()), 'duplicate', 1);
-        assertStable(await measure(page, () => button(page, 'Insert blank').click()), 'insert blank', 1);
+        await settled(page, size);
+        assertStable(await measure(page, () => button(page, 'Rotate ⟳').click(), size), 'rotate');
+        assertStable(await measure(page, () => button(page, 'Duplicate').click(), size + 1), 'duplicate', 1);
+        assertStable(await measure(page, () => button(page, 'Insert blank').click(), size + 2), 'insert blank', 1);
         await pickThumb(page, 2);
-        await settled(page);
-        assertStable(await measure(page, () => button(page, 'Delete').click()), 'delete', 0, true); // the focused thumbnail was the deleted page
+        await settled(page, size + 2);
+        assertStable(await measure(page, () => button(page, 'Delete').click(), size + 1), 'delete', 0, true); // the focused thumbnail was the deleted page
         await pickThumb(page, 2);
-        await settled(page);
-        assertStable(await measure(page, () => button(page, 'Move down').click()), 'move');
-        for (let i = 0; i < 5; i++) {
-          assertStable(await measure(page, () => button(page, 'Undo').click()), `undo ${i + 1}`, 1);
+        await settled(page, size + 1);
+        assertStable(await measure(page, () => button(page, 'Move down').click(), size + 1), 'move');
+        // Page counts after each undo (move, delete, insert blank, duplicate, rotate) and each redo (rotate, duplicate, insert blank, delete, move).
+        for (const [i, count] of [size + 1, size + 2, size + 1, size, size].entries()) {
+          assertStable(await measure(page, () => button(page, 'Undo').click(), count), `undo ${i + 1}`, 1);
         }
-        for (let i = 0; i < 5; i++) {
-          assertStable(await measure(page, () => button(page, 'Redo').click()), `redo ${i + 1}`, 1);
+        for (const [i, count] of [size, size + 1, size + 2, size + 1, size + 1].entries()) {
+          assertStable(await measure(page, () => button(page, 'Redo').click(), count), `redo ${i + 1}`, 1);
         }
       } finally {
         await app.close();
@@ -164,7 +170,9 @@ for (const size of [8, 300]) {
         await button(page, 'Undo').click();
         order.splice(1, 0, 2);
         await showsBook(order);
-        // The thumbnail strip agrees with the page strip.
+        // The thumbnail strip agrees with the page strip. The strip is updated in its own step after the page view, so
+        // wait (bounded) for it to have the final number of thumbnails before comparing their numbering.
+        await waitForThumbs(page, order.length);
         const labels = await page.evaluate(() => [...document.querySelectorAll('.pw-thumb-host:not([hidden]) .pw-thumb')].map((t) => (t as HTMLElement).dataset.page));
         assert.deepEqual(labels, order.map((_, i) => String(i + 1)));
       } finally {
@@ -242,6 +250,25 @@ describe('rapid and overlapping edits', () => {
       assert.equal(report.viewerHostsCreated + report.thumbHostsCreated, 0);
       // Playwright can lose a click on a button that becomes disabled the instant it is pressed, so the number of
       // edits that ran is not fixed. What must hold whatever ran: every view of the document agrees.
+      await settled(page);
+      // Queued edits are applied one after another, so the views reach their final page count a while after the last
+      // click. Wait (bounded) until the editing controls are idle and every count has stayed the same for a second; if
+      // that never happens the assertions below report what they see.
+      const snapshot = (): Promise<string> =>
+        page.evaluate(() => {
+          const thumbCount = document.querySelectorAll('.pw-thumb-host:not([hidden]) .pw-thumb').length;
+          const pageCount = document.querySelectorAll('.pw-page-host:not([hidden]) .pw-page').length;
+          const rotate = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Rotate'));
+          return `${thumbCount}/${pageCount}/${document.querySelector('.pw-page-total')?.textContent}/${rotate ? !rotate.disabled : 'none'}`;
+        });
+      let last = '';
+      let same = 0;
+      for (const start = Date.now(); same < 5 && Date.now() - start < 30_000; ) {
+        const now = await snapshot();
+        same = now === last && now.endsWith('/true') ? same + 1 : 0;
+        last = now;
+        await page.waitForTimeout(200);
+      }
       await settled(page);
       const thumbs = await page.locator('.pw-thumb-host:not([hidden]) .pw-thumb').count();
       const pageEls = await page.locator('.pw-page-host:not([hidden]) .pw-page').count();

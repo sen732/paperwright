@@ -16,7 +16,9 @@ import { ensureNativeHelper } from './helper-build-lib';
 import { nodeHelperDeps } from './helper-build-node';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dist = path.join(root, 'dist');
+// PAPERWRIGHT_DIST lets a caller build into a directory of its own (the browser-test harness does, so that test processes
+// running at the same time never delete each other's served files). Unset, it is the repository's dist/.
+const dist = process.env.PAPERWRIGHT_DIST ? path.resolve(process.env.PAPERWRIGHT_DIST) : path.join(root, 'dist');
 const require = createRequire(import.meta.url);
 const pdfjsDir = path.dirname(require.resolve('pdfjs-dist/package.json'));
 

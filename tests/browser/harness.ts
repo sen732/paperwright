@@ -9,7 +9,10 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { startStaticServer, type StaticServer } from '../support/static-server';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const distRenderer = path.join(root, 'dist', 'renderer');
+/** Private build output of this test process, so that test files running at the same time do not rebuild (delete) each other's served files. */
+const privateDist = fs.mkdtempSync(path.join(os.tmpdir(), 'paperwright-dist-'));
+export const distRenderer = path.join(privateDist, 'renderer');
+process.on('exit', () => fs.rmSync(privateDist, { recursive: true, force: true }));
 
 /**
  * Builds dist/ in a child process that is BOUNDED and does not block this process's event loop.
@@ -26,7 +29,7 @@ export function buildApp(): Promise<void> {
     execFile(
       process.execPath,
       ['--import', 'tsx', path.join(root, 'scripts', 'build.ts')],
-      { cwd: root, env: { ...process.env, PAPERWRIGHT_SKIP_HELPER_BUILD: '1' }, timeout: BUILD_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+      { cwd: root, env: { ...process.env, PAPERWRIGHT_SKIP_HELPER_BUILD: '1', PAPERWRIGHT_DIST: privateDist }, timeout: BUILD_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         if (!error) {
           resolve();

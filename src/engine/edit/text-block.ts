@@ -13,7 +13,7 @@ import { multiply, type Matrix, type TextRun } from '../content/text-runs';
 import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
 import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
-import { blockAlignment, blockIssue, lineRight, lineText, paragraphText, wrapParagraph } from './text-layout';
+import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, paragraphText, smallCapsOf, wrapParagraph } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -53,28 +53,46 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   if (issue) throw refuse(issue);
 
   const runs = block.flat();
-  const reference = runs[0] as TextRun;
+  // Small capitals: capitals at full size, the other letters as smaller capitals. The text is handled as typed (small letters in
+  // lower case) and every character is written at the size it has on the page.
+  const caps = smallCapsOf(runs);
+  const reference = (caps ? runs.find((r) => !isSmallCap(r, caps)) : runs[0]) as TextRun;
+  const smallRun = caps ? (runs.find((r) => isSmallCap(r, caps)) as TextRun) : reference;
   const font = reference.font;
   const scale = Math.abs(reference.matrix[0]);
   const unit = reference.fontSize * scale;
   const { tc, tw, tz } = reference.spacing;
   const used = session.used(font);
+  // Digits, punctuation and spaces take the size most of them have on the page now.
+  let neutralSmall = true;
+  if (caps) {
+    let small = 0;
+    let big = 0;
+    for (const r of runs) for (const ch of r.text) if (!/\p{L}/u.test(ch)) (isSmallCap(r, caps) ? small++ : big++);
+    neutralSmall = small >= big;
+  }
+  const kindOf = (ch: string): 'big' | 'small' => (!caps ? 'big' : /\p{Ll}/u.test(ch) ? 'small' : /\p{Lu}/u.test(ch) ? 'big' : neutralSmall ? 'small' : 'big');
+  const glyphOf = (ch: string): string => (caps && /\p{Ll}/u.test(ch) ? ch.toUpperCase() : ch);
+  const sizeOf = (ch: string): number => (kindOf(ch) === 'small' ? smallRun.fontSize : reference.fontSize);
   const widthCache = new Map<string, number>();
+  const codeOf = (ch: string): number => {
+    const encoded = font.encode(glyphOf(ch), used);
+    if ('missing' in encoded) throw refuse(`the font “${font.baseFont || reference.fontResource}” does not have the character “${glyphOf(ch)}”${font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`);
+    if (encoded.codes.length !== 1) throw refuse(`the character “${ch}” is not written as one character in this font`);
+    return encoded.codes[0] as number;
+  };
   const measure = {
     char(ch: string): number {
       const known = widthCache.get(ch);
       if (known !== undefined) return known;
-      const encoded = font.encode(ch, used);
-      if ('missing' in encoded) throw refuse(`the font “${font.baseFont || reference.fontResource}” does not have the character “${ch}”${font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`);
-      if (encoded.codes.length !== 1) throw refuse(`the character “${ch}” is not written as one character in this font`);
-      const code = encoded.codes[0] as number;
-      const w = (((font.width(code) / 1000) * reference.fontSize + tc + (font.bytesPerCode === 1 && code === 32 ? tw : 0)) * (tz / 100)) * scale;
+      const code = codeOf(ch);
+      const w = (((font.width(code) / 1000) * sizeOf(ch) + tc + (font.bytesPerCode === 1 && code === 32 ? tw : 0)) * (tz / 100)) * scale;
       widthCache.set(ch, w);
       return w;
     },
   };
 
-  const oldLines = block.map((line) => lineText(line));
+  const oldLines = block.map((line) => lineText(line, caps));
   const oldText = paragraphText(oldLines);
   const newText = request.text.replace(/\s+$/, '');
   if (newText === oldText) throw refuse('the text is unchanged');
@@ -109,6 +127,8 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
 
   // How the paragraph lines up decides where each line starts: on the left edge, or so that it stays centred / against the right edge.
   const align = blockAlignment(block, crop);
+  if (caps && align === 'justify') throw refuse('it is set in small capitals and justified, and spreading small capitals over the line is not supported yet, so it can only be edited one line at a time');
+  const placeAll = align !== 'left' || caps !== null;
   const leftMost = Math.min(...block.map((l) => (l[0] as TextRun).matrix[4]));
   const centre = (leftMost + blockRight) / 2;
   // Width available. A paragraph of several lines keeps its width; a single line may grow to the next obstacle or the margin.
@@ -147,6 +167,8 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
 
   // Lines written as new text operations: every line that changes in a centred, right-aligned or justified paragraph (its start
   // depends on its length), and the lines beyond the last one in any paragraph.
+  /** Text operations in the written lines: one per line, or one per stretch of one size in small capitals. */
+  let operations = 0;
   const placedLine = (text: string, i: number): string => {
     if (!inverse) throw refuse('the position of the text on the page cannot be worked out');
     const w = widthOf(text);
@@ -157,17 +179,34 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
       if ('missing' in encoded) throw refuse(`the font does not have the character “${encoded.missing[0]}”`);
       return hexString(bytesOf(encoded.codes, font.bytesPerCode));
     };
+    if (caps) {
+      // Written piece by piece, each stretch of characters at its own size, in the page's own font.
+      const name = '/' + reference.fontResource.replace(/[^A-Za-z0-9_.+-]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
+      const pieces: Array<{ kind: 'big' | 'small'; codes: number[] }> = [];
+      for (const ch of Array.from(text)) {
+        const kind = kindOf(ch);
+        const code = codeOf(ch);
+        const last = pieces[pieces.length - 1];
+        if (last && last.kind === kind) last.codes.push(code);
+        else pieces.push({ kind, codes: [code] });
+      }
+      const body = pieces.map((p) => `${name} ${fmt(p.kind === 'small' ? smallRun.fontSize : reference.fontSize)} Tf ${hexString(bytesOf(p.codes, font.bytesPerCode))} Tj`).join(' ');
+      operations += pieces.length;
+      return `\n${tm.map(fmt).join(' ')} Tm ${body}`;
+    }
     // A justified line (every one but the last) is spread over the full width by widening its spaces.
     const gaps = text.split(' ');
-    if (align === 'justify' && i < newLines.length - 1 && gaps.length > 1) {
+    if (align === 'justify' && !caps && i < newLines.length - 1 && gaps.length > 1) {
       const target = right - (i === 0 ? firstLeft : bodyLeft);
       const more = target - w;
       if (more > 0.01) {
         const adjust = -((more / (gaps.length - 1)) / (scale * reference.fontSize * (tz / 100))) * 1000;
         const parts = gaps.map((g, k) => (k < gaps.length - 1 ? `${encode(`${g} `)} ${fmt(adjust)}` : encode(g)));
+        operations++;
         return `\n${tm.map(fmt).join(' ')} Tm [${parts.join(' ')}] TJ`;
       }
     }
+    operations++;
     return `\n${tm.map(fmt).join(' ')} Tm ${encode(text)} Tj`;
   };
 
@@ -177,7 +216,6 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   const planned: Array<{ run: TextRun; text: string }> = [];
   const edits: ByteEdit[] = [];
   let insert = '';
-  let added = 0;
   // Written lines go after the old ones, so from the first changed line on, every line of such a paragraph is rewritten: the
   // order of the page's text stays top to bottom.
   const same = (i: number): boolean => i < newLines.length && (newLines[i] as string) === (oldLines[i] as string).replace(/\s+$/, '');
@@ -185,11 +223,10 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   while (firstChanged < block.length && same(firstChanged)) firstChanged++;
   block.forEach((line, i) => {
     const target = i < newLines.length ? (newLines[i] as string) : '';
-    if (same(i) && (align === 'left' || i < firstChanged)) return;
-    const place = align !== 'left' && target !== '';
+    if (same(i) && (!placeAll || i < firstChanged)) return;
+    const place = placeAll && target !== '';
     if (place) {
       insert += placedLine(target, i);
-      added++;
     }
     line.forEach((run, j) => {
       const text = j === 0 && !place ? target : '';
@@ -203,25 +240,26 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   // 2. Lines beyond the last one: new text operations just below it.
   for (let k = block.length; k < newLines.length; k++) {
     insert += placedLine(newLines[k] as string, k);
-    added++;
   }
   if (insert !== '') {
     const op = session.ops(lastRun.streamIndex)[lastRun.opIndex];
     if (!op) throw refuse('the page changed while it was being edited');
     // Then the text state is put back as it was.
     insert += `\n${lastRun.tlmAfter.map(fmt).join(' ')} Tm`;
+    if (caps) insert += ` /${lastRun.fontResource.replace(/[^A-Za-z0-9_.+-]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, '0')}`)} ${fmt(lastRun.fontSize)} Tf`;
     edits.push({ streamIndex: lastRun.streamIndex, s: op.e, e: op.e, text: insert });
   }
 
   // 3. Make all the changes together, read the page back: the paragraph's text, in order, must now be exactly the new lines.
-  const after = session.commit(planned, edits, added);
-  const firstIndex = after.runs.findIndex((r) => r.streamIndex === reference.streamIndex && r.opIndex === reference.opIndex);
+  const after = session.commit(planned, edits, operations);
+  const firstIndex = after.runs.findIndex((r) => r.streamIndex === (runs[0] as TextRun).streamIndex && r.opIndex === (runs[0] as TextRun).opIndex);
   const lastIndex = after.runs.findIndex((r) => r.streamIndex === lastRun.streamIndex && r.opIndex === lastRun.opIndex);
   if (firstIndex < 0 || lastIndex < firstIndex) throw refuse('the result did not read back as expected, so it was not applied');
-  const readBack = after.runs.slice(firstIndex, lastIndex + 1 + added).filter((r) => r.text.length > 0);
+  const readBack = after.runs.slice(firstIndex, lastIndex + 1 + operations).filter((r) => r.text.length > 0);
   const wanted = newLines.map((l) => l.replace(/\s+$/, ''));
-  const got = groupLines(readBack).map((l) => lineText(l).replace(/\s+$/, ''));
-  if (got.join('\n') !== wanted.join('\n') && readBack.map((r) => r.text).join('').replace(/\s+/g, '') !== wanted.join('').replace(/\s+/g, '')) {
+  const got = groupLines(readBack).map((l) => lineText(l, caps).replace(/\s+$/, ''));
+  const squash = (t: string): string => (caps ? t.toLowerCase() : t).replace(/\s+/g, '');
+  if (got.join('\n') !== wanted.join('\n') && squash(readBack.map((r) => r.text).join('')) !== squash(wanted.join(''))) {
     throw refuse('the result did not read back as the new text, so it was not applied');
   }
 

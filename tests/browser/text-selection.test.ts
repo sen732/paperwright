@@ -477,3 +477,126 @@ describe('selection after edits and under load', () => {
     }
   });
 });
+
+/**
+ * Small capitals set glyph by glyph (Windows report, Merged2.pdf: 1,400 one-character text operations at two sizes): the text
+ * layer is a span per glyph. A drag must still select exactly the lines the pointer reached, with no overshoot, at several
+ * display scales (the report mentions a selection/highlighting regression against f618997).
+ */
+describe('selection over text set glyph by glyph in two sizes', () => {
+  for (const dpr of [1, 1.5, 1.75]) {
+    it(`display scale ${dpr}: dragging within, between and past lines follows the pointer`, async () => {
+      const { smallCapsPdf, SENTENCE } = await import('../support/small-caps-fixture');
+      const file = h.writePdf(`sel-caps-${dpr}.pdf`, await smallCapsPdf({ text: `${SENTENCE} ${SENTENCE}` }));
+      const app = await openApp(h, { deviceScaleFactor: dpr });
+      try {
+        await openFiles(app, [file]);
+        await waitForPageRendered(app.page, 1);
+        await settle(app.page);
+        const page = app.page;
+        const lines = await lineBoxes(page);
+        assert.ok(lines.length >= 8, `the page's lines are found (${lines.length})`);
+        for (const [fromLine, toLine, across] of [[1, 1, 0], [1, 2, 0], [1, 3, 0], [2, 2, 12], [2, 2, -12], [1, 4, 6]] as const) {
+          const from = point('y', lines[fromLine] as LineBox, 40);
+          const to = point('y', lines[toLine] as LineBox, 200, across);
+          const result = await dragSelect(page, from, to, lines);
+          assertFollows(result, fromLine, `drag ${fromLine}->${toLine} (${across})`);
+          // The highlighted rectangles stay on the lines they belong to: none is taller than a line or reaches another line.
+          const boxes = await page.evaluate(() => {
+            const sel = window.getSelection();
+            if (!sel || sel.rangeCount === 0) return [];
+            return [...sel.getRangeAt(0).getClientRects()].map((r) => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right }));
+          });
+          const tallest = Math.max(...lines.map((l) => l.bottom - l.top));
+          for (const b of boxes) assert.ok(b.bottom - b.top <= tallest * 1.6, `a highlighted rectangle is ${(b.bottom - b.top).toFixed(1)}px tall, lines are ${tallest.toFixed(1)}px`);
+          await page.mouse.click(5, 5);
+        }
+      } finally {
+        await app.close();
+      }
+    });
+  }
+
+  it('after Edit text was used (editor opened and closed, mode left and entered again) selection is as exact as before', async () => {
+    const { smallCapsPdf, SENTENCE } = await import('../support/small-caps-fixture');
+    const { app, page, bridge } = await openEditorApp({ deviceScaleFactor: 1.5 });
+    try {
+      const file = writeDoc('sel-caps-after-edit.pdf', await smallCapsPdf({ text: `${SENTENCE} ${SENTENCE}` }));
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await settle(page);
+      await button(page, 'Edit text').click();
+      const box = page.locator('.pw-page-host:not([hidden]) .pw-editbox:not(.is-locked)').first();
+      await box.waitFor();
+      const b = (await box.boundingBox())!;
+      await page.mouse.click(b.x + b.width / 2, b.y + 6);
+      await page.getByLabel('Edit text').waitFor();
+      await page.keyboard.press('Escape');
+      await button(page, 'Edit text').click();
+      await settle(page);
+      const lines = await lineBoxes(page);
+      for (const [fromLine, toLine, across] of [[1, 1, 0], [1, 3, 0], [2, 2, 12]] as const) {
+        const result = await dragSelect(page, point('y', lines[fromLine] as LineBox, 40), point('y', lines[toLine] as LineBox, 200, across), lines);
+        assertFollows(result, fromLine, `after editing mode, drag ${fromLine}->${toLine}`);
+        await page.mouse.click(5, 5);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/**
+ * A diagonal watermark's text-layer span has a huge tilted bounding box. It is left out of pointer hit-testing (so it cannot
+ * take clicks from the lines it crosses), and it must be left out of the guard's nearest-text search as well: otherwise a
+ * drag ending in empty space over the watermark snaps the selection to the watermark's own text.
+ */
+describe('selection on a page with a diagonal watermark', () => {
+  const BODY = 'The quick brown fox jumps over the lazy dog while the committee reviews every clause of the agreement and nobody notices.';
+  async function watermarked(): Promise<Uint8Array> {
+    const context = await h.browser.newContext();
+    const p = await context.newPage();
+    const paras = Array.from({ length: 12 }, (_, i) => `<p style="text-align:${i % 3 === 0 ? 'justify' : i % 3 === 1 ? 'center' : 'left'}">${BODY} ${BODY} #${i}</p>`).join('');
+    await p.setContent(`<html><body style="margin:60px;font:12pt serif">${paras}<div style="position:fixed;top:300px;left:40px;font:bold 110pt sans-serif;color:rgba(200,0,0,.25);transform:rotate(-35deg)">DO NOT COPY</div></body></html>`);
+    const pdf = await p.pdf({ format: 'Letter' });
+    await context.close();
+    return new Uint8Array(pdf);
+  }
+
+  for (const dpr of [1, 1.75]) {
+    it(`display scale ${dpr}: drags that end over the watermark or the gaps between lines follow the pointer`, async () => {
+      const file = h.writePdf(`sel-wm-${dpr}.pdf`, await watermarked());
+      const app = await openApp(h, { deviceScaleFactor: dpr });
+      try {
+        await openFiles(app, [file]);
+        await waitForPageRendered(app.page, 1);
+        await settle(app.page);
+        const page = app.page;
+        const all = await lineBoxes(page);
+        // Only the body's lines: the watermark's tilted box is not a line of text.
+        const lines = all.filter((l) => !/DO NOT|COPY/.test(l.text)).map((l, index) => ({ ...l, index }));
+        assert.ok(lines.length >= 10, `the page's lines are found (${lines.length})`);
+        const mid = Math.floor(lines.length / 2);
+        for (const [fromLine, toLine, across, along] of [[mid - 3, mid, 0, 150], [mid - 3, mid, 0, 330], [mid - 2, mid + 1, 6, 300], [mid - 1, mid - 1, 0, 300], [mid - 3, mid + 2, -6, 200]] as const) {
+          const result = await dragSelect(page, point('y', lines[fromLine] as LineBox, 40), point('y', lines[toLine] as LineBox, along, across), lines);
+          assertFollows(result, fromLine, `drag ${fromLine}->${toLine} at ${along} (${across})`);
+          await page.mouse.click(5, 5);
+        }
+        // The pointer ends in the empty space between two lines, at several places across the page (some over the watermark).
+        for (const along of [120, 250, 380, 510]) {
+          for (const toLine of [mid, mid + 2]) {
+            const a = lines[toLine] as LineBox;
+            const b = lines[toLine + 1] as LineBox;
+            const to = { x: a.left + along, y: (a.bottom + b.top) / 2 };
+            const result = await dragSelect(page, point('y', lines[toLine - 3] as LineBox, 40), to, lines);
+            assertFollows(result, toLine - 3, `drag ${toLine - 3}->gap below ${toLine} at ${along}`);
+            assert.ok(!/DO NOT COPY|\bCOPY\b/.test(result.selected), `the selection did not run onto the watermark's text: …${result.selected.slice(-30)}`);
+            await page.mouse.click(5, 5);
+          }
+        }
+      } finally {
+        await app.close();
+      }
+    });
+  }
+});

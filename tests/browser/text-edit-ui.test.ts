@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import type { Page } from 'playwright';
 import { createNodePdfEngine } from '../../src/engine/node/node-engine';
 import { startHarness, waitForPageRendered, type Harness } from './harness';
+import { SENTENCE as CAPS_TEXT, smallCapsPdf } from '../support/small-caps-fixture';
 import { button, expectDirty, onDisk, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
 import { installProbe, resetProbe, stopProbe } from './stability-probe';
 import { assertValidPdf } from '../support/edit-assertions';
@@ -524,7 +525,7 @@ describe('the editor draws the paragraph where the PDF does', () => {
       const origin = pageEl.getBoundingClientRect();
       const mirror = document.createElement('div');
       const cs = getComputedStyle(area);
-      for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textAlign', 'textIndent', 'whiteSpace', 'overflowWrap', 'fontKerning', 'width'] as const) (mirror.style as any)[k] = cs[k];
+      for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariantCaps', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textAlign', 'textIndent', 'whiteSpace', 'overflowWrap', 'fontKerning', 'width'] as const) (mirror.style as any)[k] = cs[k];
       Object.assign(mirror.style, { position: 'absolute', left: cs.left, top: cs.top, margin: '0', padding: '0', border: '0', visibility: 'hidden', boxSizing: 'content-box' });
       mirror.append(document.createTextNode(area.value));
       area.parentElement!.append(mirror);
@@ -560,6 +561,61 @@ describe('the editor draws the paragraph where the PDF does', () => {
         editorRect: { x: ar.left - origin.left, y: ar.top - origin.top, width: ar.width, height: ar.height },
         boxRect: { x: g.block.rectCss.x, y: g.block.rectCss.y, width: g.block.rectCss.width, height: g.block.rectCss.height },
       };
+    });
+  }
+
+  for (const [dpr, zoomIns] of [[1, 0], [1.75, 2]] as const) {
+    it(`small capitals set glyph by glyph (Merged2.pdf structure), display scale ${dpr}${zoomIns ? ', zoomed in' : ''}: one paragraph, spaces not tabs, editor on the page's lines, edit, undo, save, reopen`, async () => {
+      const { app, page, bridge } = await openEditorApp({ deviceScaleFactor: dpr });
+      try {
+        const file = writeDoc(`small-caps-${dpr}.pdf`, await smallCapsPdf({ text: CAPS_TEXT }));
+        await openOnDisk(page, bridge, [file], 1);
+        await waitForPageRendered(page, 1);
+        for (let i = 0; i < zoomIns; i++) await page.getByTitle('Zoom in (Ctrl++)').click();
+        await waitForPageRendered(page, 1);
+        await enterMode(page);
+        assert.equal(await boxes(page).count(), 1, 'one editable paragraph, not a box for every letter or word');
+        const b = (await boxes(page).first().boundingBox())!;
+        await page.mouse.click(b.x + b.width / 2, b.y + 6);
+        const area = page.getByLabel('Edit text');
+        await area.waitFor();
+        const value = await area.inputValue();
+        assert.equal(value, CAPS_TEXT, 'the text as typed');
+        assert.ok(!value.includes('\t'));
+        const r = await measure(page);
+        const css = await area.evaluate((el) => getComputedStyle(el).fontVariantCaps);
+        assert.equal(css, 'small-caps');
+        const em = r.fontSize;
+        assert.equal(r.editorLines.length, r.pdfLines.length, `the editor breaks the paragraph into the page's lines (editor: ${r.editorLines.map((l) => l.text.slice(0, 20)).join(' | ')})`);
+        r.pdfLines.forEach((p, i) => {
+          const e = r.editorLines[i]!;
+          assert.equal(e.text.slice(0, 12), p.text.slice(0, 12), `line ${i} starts with the same words`);
+          assert.ok(Math.abs(e.left - p.x * r.scale) <= 0.7 * em, `line ${i} starts at ${e.left.toFixed(1)}px, the PDF has ${(p.x * r.scale).toFixed(1)}px`);
+          assert.ok(Math.abs(e.right - (p.x + p.width) * r.scale) <= 0.8 * em, `line ${i} ends at ${e.right.toFixed(1)}px, the PDF has ${((p.x + p.width) * r.scale).toFixed(1)}px`);
+        });
+        assert.ok(r.editorRect.height <= r.boxRect.height + 0.8 * em, `the editor (${r.editorRect.height.toFixed(0)}px) does not run over the next paragraph (${r.boxRect.height.toFixed(0)}px)`);
+        assert.ok(Math.abs(r.editorRect.width - r.boxRect.width) <= 0.8 * em + 2);
+        await area.press('Control+Home');
+        await page.keyboard.type('So it is. ');
+        await page.keyboard.press('Enter');
+        await expectDirty(page, true);
+        await boxes(page).first().click();
+        assert.match(await page.getByLabel('Edit text').inputValue(), /^So it is\. It is the 41st Millennium\./);
+        await page.keyboard.press('Escape');
+        await button(page, 'Undo').click();
+        await boxes(page).first().click();
+        assert.equal(await page.getByLabel('Edit text').inputValue(), CAPS_TEXT, 'undo restores the original paragraph');
+        await page.keyboard.press('Escape');
+        await button(page, 'Redo').click();
+        await button(page, 'Save').click();
+        await expectDirty(page, false);
+        const saved = await onDisk(file);
+        await assertValidPdf(saved, 1, 'small capitals edited in the app');
+        assert.match((await textOf(saved)).replace(/\s+/g, ' '), /SO IT IS\. IT IS THE 41ST MILLENNIUM/);
+        assert.deepEqual(app.problems, []);
+      } finally {
+        await app.close();
+      }
     });
   }
 

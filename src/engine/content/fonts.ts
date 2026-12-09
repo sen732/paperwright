@@ -198,7 +198,14 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
     const descriptor = dictOf(ctx, descendant.get(N('FontDescriptor')));
     const embedded = !!descriptor && (descriptor.has(N('FontFile')) || descriptor.has(N('FontFile2')) || descriptor.has(N('FontFile3')));
     const { dw, w } = widthsOfType0(ctx, descendant);
+    // The PDF has no tab: a glyph whose map says "tab" (or another blank control character) is the font's blank glyph, drawn as
+    // an ordinary space between words. It is read as a space (not as a tab stop that would show eight characters wide).
+    const blank = (text: string): boolean => /^[\t\u000b\u000c]$/.test(text);
+    const originallyBlank = new Set<number>();
+    if (toUni) for (const [code, text] of toUni) if (blank(text)) { originallyBlank.add(code); toUni.set(code, ' '); }
     const reverse = new Map<string, number>();
+    // A code that really is a space is preferred over one that was read as a space.
+    if (toUni) for (const [code, text] of toUni) if (text.length > 0 && !reverse.has(text) && !originallyBlank.has(code)) reverse.set(text, code);
     if (toUni) for (const [code, text] of toUni) if (text.length > 0 && !reverse.has(text)) reverse.set(text, code);
     const longest = Math.max(1, ...[...reverse.keys()].map((k) => k.length));
     return {

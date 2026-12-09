@@ -208,12 +208,16 @@ export class TextEditLayer {
     s.fontStyle = style.italic ? 'italic' : 'normal';
     s.color = style.color ?? '#000';
     s.textAlign = align === 'justify' ? 'justify' : align;
+    s.tabSize = '1';
+    const smallCaps = block?.smallCaps === true;
+    if (smallCaps) s.fontVariantCaps = 'small-caps';
     if (block && !lined && block.firstLeft !== block.bodyLeft) s.textIndent = `${(block.firstLeft - block.bodyLeft) * scale}px`;
     const measure = doc.createElement('canvas').getContext('2d');
     const setFont = (): void => {
       if (!measure) return;
       measure.font = `${style.italic ? 'italic ' : ''}${style.bold ? '700 ' : ''}${fontSize}px ${family}`;
       (measure as unknown as { fontKerning: string }).fontKerning = 'none';
+      (measure as unknown as { fontVariantCaps: string }).fontVariantCaps = smallCaps ? 'small-caps' : 'normal';
       (measure as unknown as { letterSpacing: string }).letterSpacing = '0px';
     };
     setFont();
@@ -287,9 +291,9 @@ export class TextEditLayer {
     area.addEventListener('paste', (event) => {
       // A pasted line break would end the paragraph: keep the words, drop the breaks.
       const data = event.clipboardData?.getData('text/plain');
-      if (data && /[\r\n]/.test(data)) {
+      if (data && /[\r\n\t]/.test(data)) {
         event.preventDefault();
-        area.setRangeText(data.replace(/\s*[\r\n]+\s*/g, ' '), area.selectionStart, area.selectionEnd, 'end');
+        area.setRangeText(data.replace(/\s*[\r\n]+\s*/g, ' ').replace(/\t/g, ' '), area.selectionStart, area.selectionEnd, 'end');
         fit();
       }
     });

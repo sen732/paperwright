@@ -11,7 +11,7 @@ import { pageContentStreams, readPageText, type ContentStream, type PageText, ty
 import type { TextFont } from '../content/fonts';
 import { writeContentStreams } from './content-write';
 import { visibleBox } from './page-boxes';
-import { blockAlignment, blockIssue, continues, lineText, paragraphText, planBlocks, virtualSpaces, type Align } from './text-layout';
+import { blockAlignment, blockIssue, continues, isSmallCap, lineText, paragraphText, planBlocks, smallCapsOf, virtualSpaces, type Align } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -59,6 +59,8 @@ export interface TextBlockInfo {
   bodyLeft: number;
   /** How the lines line up: on a left edge, a right edge, a centre, or both edges (justified). */
   align: Align;
+  /** True for small capitals: the text is shown as typed (small letters in lower case) and drawn in small capitals. */
+  smallCaps: boolean;
   fontFamily: string;
   bold: boolean;
   italic: boolean;
@@ -109,6 +111,23 @@ export function displayRect(ctx: PDFContext, page: PDFDict, rotation: number, ru
   return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
+/**
+ * Text that continues on from protected text (a letter tagged with replacement text, as small capitals are written by some
+ * programs) is protected too: editing a fragment of such a line would leave the rest of it out of step and look editable
+ * when it cannot be edited as the line it belongs to.
+ */
+export function markProtectedNeighbours(runs: readonly TextRun[]): void {
+  const locked = runs.filter((r) => !r.editable && !r.decorative && r.text.trim().length > 0 && /replacement text/.test(r.reason ?? ''));
+  if (locked.length === 0) return;
+  for (const r of runs) {
+    if (!r.editable) continue;
+    if (locked.some((l) => continues(r, l) || continues(l, r))) {
+      r.editable = false;
+      r.reason = 'it is part of a line that also holds protected text (text tagged with replacement text), and editing a piece of such a line would leave the rest out of step';
+    }
+  }
+}
+
 /** Groups consecutive editable runs that continue one another. A run that cannot be edited ends a line. */
 export function groupLines(runs: readonly TextRun[]): TextRun[][] {
   const groups: TextRun[][] = [];
@@ -148,30 +167,34 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
   const pageHeight = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
   try {
     const text = readPageText(doc.context, leaf, pageContentStreams(doc.context, leaf));
+    markProtectedNeighbours(text.runs);
     const lineGroups = groupLines(text.runs);
     const blocks = planBlocks(lineGroups);
-    const lineInfo = (group: TextRun[]): TextLineInfo => {
+    const lineInfo = (group: TextRun[], caps: ReturnType<typeof smallCapsOf> = null): TextLineInfo => {
       const rects = group.map((r) => displayRect(doc.context, leaf, rotation, r));
       const x0 = Math.min(...rects.map((r) => r.x));
       const y0 = Math.min(...rects.map((r) => r.y));
       const x1 = Math.max(...rects.map((r) => r.x + r.width));
       const y1 = Math.max(...rects.map((r) => r.y + r.height));
-      return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: lineText(group), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } };
+      return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: lineText(group, caps), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } };
     };
     const blockInfo = (block: TextRun[][]): TextBlockInfo => {
-      const infos = block.map((g) => lineInfo(g));
+      const issue = blockIssue(block, text.runs);
+      // Small capitals are shown as the text they were typed as: the small letters in lower case.
+      const caps = issue === null ? smallCapsOf(block.flat()) : null;
+      const infos = block.map((g) => lineInfo(g, caps));
       const x0 = Math.min(...infos.map((l) => l.rect.x));
       const y0 = Math.min(...infos.map((l) => l.rect.y));
       const x1 = Math.max(...infos.map((l) => l.rect.x + l.rect.width));
       const y1 = Math.max(...infos.map((l) => l.rect.y + l.rect.height));
-      const ref = (block[0] as TextRun[])[0] as TextRun;
+      const ref = caps ? (block.flat().find((r) => !isSmallCap(r, caps)) as TextRun) : ((block[0] as TextRun[])[0] as TextRun);
+      const first0 = (block[0] as TextRun[])[0] as TextRun;
       const scale = Math.hypot(ref.matrix[0], ref.matrix[1]);
       const origin = (run: TextRun): [number, number] => toDisplay(visibleBox(doc.context, leaf).crop, rotation, run.matrix[4], run.matrix[5]);
       const secondLine = block[1] as TextRun[] | undefined;
-      const baseline = origin(ref)[1];
+      const baseline = origin(first0)[1];
       const leading = secondLine ? Math.abs(origin(secondLine[0] as TextRun)[1] - baseline) : 1.2 * ref.fontSize * scale;
       const name = ref.font?.baseFont || ref.fontResource || '';
-      const issue = blockIssue(block, text.runs);
       return {
         lines: infos,
         text: paragraphText(infos.map((l) => l.text)),
@@ -179,13 +202,14 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
         fontSize: ref.fontSize * scale,
         leading,
         baseline,
-        firstLeft: origin(ref)[0],
-        bodyLeft: origin(secondLine ? (secondLine[0] as TextRun) : ref)[0],
+        firstLeft: origin(first0)[0],
+        bodyLeft: origin(secondLine ? (secondLine[0] as TextRun) : first0)[0],
         align: blockAlignment(block, visibleBox(doc.context, leaf).crop),
         fontFamily: familyFor(name, ref.font?.flags ?? 0),
         bold: /bold|black|heavy|semibold/i.test(name) || ((ref.font?.flags ?? 0) & 262144) !== 0,
         italic: /italic|oblique/i.test(name) || ((ref.font?.flags ?? 0) & 64) !== 0,
         color: ref.color,
+        smallCaps: caps !== null,
         reflowable: issue === null,
         reason: issue,
       };
@@ -306,6 +330,7 @@ export class TextEditSession {
     this.streams = pageContentStreams(doc.context, leaf);
     try {
       this.page = readPageText(doc.context, leaf, this.streams);
+      markProtectedNeighbours(this.page.runs);
     } catch (error) {
       if (error instanceof ContentSyntaxError) throw refuse(`the page's drawing instructions could not be read safely (${error.message})`);
       throw error;

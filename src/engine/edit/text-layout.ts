@@ -14,6 +14,53 @@ export function lineStyle(line: readonly TextRun[]): string | null {
   return line.every((r) => r.style === first.style) ? first.style : null;
 }
 
+/** A run's style without its size (the second field): runs of one typeface and colour at different sizes share it. */
+const styleKey = (r: TextRun): string => {
+  const parts = r.style.split('|');
+  parts.splice(1, 1);
+  return parts.join('|');
+};
+
+/** The one style, size aside, shared by every run of the lines, or null. */
+function sharedKey(runs: readonly TextRun[]): string | null {
+  const first = runs[0];
+  if (!first) return null;
+  const key = styleKey(first);
+  return runs.every((r) => styleKey(r) === key) ? key : null;
+}
+
+/** Small capitals as word processors write them: capitals at full size and the rest as capitals about 70-85% as large. */
+export interface SmallCaps {
+  /** Size (font size times scale) of the full capitals. */
+  big: number;
+  small: number;
+}
+const MIN_RATIO = 0.6;
+const MAX_RATIO = 0.95;
+
+/** Whether two sizes could be the two sizes of small capitals. */
+const pairable = (small: number, big: number): boolean => small < big && small / big >= MIN_RATIO && small / big <= MAX_RATIO;
+
+/**
+ * Small capitals, when the runs show them: one typeface at exactly two sizes, no lower-case letters anywhere (the small letters
+ * are capitals), at least one full-size capital and a few small ones. Otherwise null.
+ */
+export function smallCapsOf(runs: readonly TextRun[]): SmallCaps | null {
+  if (runs.length < 2 || sharedKey(runs) === null) return null;
+  const sizes = [...new Set(runs.map((r) => Math.round(em(r) * 20) / 20))].sort((a, b) => a - b);
+  if (sizes.length !== 2) return null;
+  const [small, big] = sizes as [number, number];
+  if (!pairable(small, big)) return null;
+  if (runs.some((r) => /\p{Ll}/u.test(r.text))) return null;
+  const isSmall = (r: TextRun): boolean => Math.abs(em(r) - small) < 0.026;
+  const smallLetters = runs.filter(isSmall).reduce((n, r) => n + (r.text.match(/\p{Lu}/gu)?.length ?? 0), 0);
+  const bigCapital = runs.some((r) => !isSmall(r) && /\p{Lu}/u.test(r.text));
+  return smallLetters >= 3 && bigCapital ? { big, small } : null;
+}
+
+/** True for a run drawn at the small size of small capitals. */
+export const isSmallCap = (r: TextRun, sc: SmallCaps): boolean => Math.abs(em(r) - sc.small) < 0.026;
+
 const lineLeft = (line: readonly TextRun[]): number => (line[0] as TextRun).matrix[4];
 const lineBaseline = (line: readonly TextRun[]): number => (line[0] as TextRun).matrix[5];
 export const lineRight = (line: readonly TextRun[]): number => Math.max(...line.map((r) => r.matrix[4] + r.advance));
@@ -75,16 +122,25 @@ export function planBlocks(lines: readonly TextRun[][]): TextRun[][][] {
     current = [];
   };
   for (const line of lines) {
-    const style = lineStyle(line);
+    const key = sharedKey(line);
     const previous = current[current.length - 1];
-    if (!previous || style === null || lineStyle(previous) !== style) {
+    if (!previous || key === null || sharedKey(previous) !== key) {
       flush();
       current.push(line);
       continue;
     }
-    const unit = em(line[0] as TextRun);
+    // The same typeface and colour at one size, or at the two sizes of small capitals.
+    const joined = [...current.flat(), ...line];
+    const sizes = new Set(joined.map((r) => Math.round(em(r) * 20) / 20));
+    const oneSize = sizes.size === 1;
+    if (!oneSize && smallCapsOf(joined) === null) {
+      flush();
+      current.push(line);
+      continue;
+    }
+    const unit = Math.min(...joined.map(em));
     const step = lineBaseline(previous) - lineBaseline(line);
-    let ok = step >= 0.9 * unit && step <= 2.5 * unit;
+    let ok = step >= 0.9 * unit && step <= 2.5 * unit * (oneSize ? 1 : 1.4);
     if (ok && current.length >= 2) {
       const first = current[0] as TextRun[];
       const second = current[1] as TextRun[];
@@ -109,9 +165,14 @@ export const WORD_GAP = 0.8;
 export function continues(a: TextRun, b: TextRun): boolean {
   const ea = em(a);
   const eb = em(b);
-  if (!(ea > 0) || Math.abs(ea - eb) > 0.1 * ea) return false;
-  if (Math.abs(a.matrix[5] - b.matrix[5]) > 0.15 * ea) return false;
-  const gap = (b.matrix[4] - (a.matrix[4] + a.advance)) / ea;
+  if (!(ea > 0) || !(eb > 0)) return false;
+  // Small capitals put full-size and smaller capitals of one typeface on one baseline.
+  const sameSize = Math.abs(ea - eb) <= 0.1 * ea;
+  const mixed = !sameSize && a.font.ref !== null && a.font.ref === b.font.ref && styleKey(a) === styleKey(b) && pairable(Math.min(ea, eb), Math.max(ea, eb));
+  if (!sameSize && !mixed) return false;
+  const small = Math.min(ea, eb);
+  if (Math.abs(a.matrix[5] - b.matrix[5]) > 0.15 * small) return false;
+  const gap = (b.matrix[4] - (a.matrix[4] + a.advance)) / small;
   return gap >= -0.35 && gap <= WORD_GAP;
 }
 
@@ -126,7 +187,7 @@ export function virtualSpaces(line: readonly TextRun[]): boolean[] {
     let space = false;
     if (run.text.length > 0) {
       if (previous) {
-        const gap = (run.matrix[4] - (previous.matrix[4] + previous.advance)) / em(previous);
+        const gap = (run.matrix[4] - (previous.matrix[4] + previous.advance)) / Math.min(em(previous), em(run));
         space = gap > TOUCH_GAP && !/\s$/.test(previous.text) && !/^\s/.test(run.text);
       }
       previous = run;
@@ -137,9 +198,9 @@ export function virtualSpaces(line: readonly TextRun[]): boolean[] {
 }
 
 /** The text of a line, with a space wherever one is implied. */
-export function lineText(line: readonly TextRun[]): string {
+export function lineText(line: readonly TextRun[], sc: SmallCaps | null = null): string {
   const spaces = virtualSpaces(line);
-  return line.map((r, i) => (spaces[i] ? ' ' : '') + r.text).join('');
+  return line.map((r, i) => (spaces[i] ? ' ' : '') + (sc && isSmallCap(r, sc) ? r.text.toLowerCase() : r.text)).join('');
 }
 
 /** The paragraph's text: lines joined by a space, or directly after a hyphen that ends a line before a lower-case letter. */
@@ -157,7 +218,7 @@ export function paragraphText(lines: readonly string[]): string {
 export function blockIssue(block: readonly TextRun[][], all: readonly TextRun[]): string | null {
   const runs = block.flat();
   if (runs.length === 0) return 'it has no text';
-  if (block.some((line) => lineStyle(line) === null) || new Set(runs.map((r) => r.style)).size > 1) {
+  if (new Set(runs.map((r) => r.style)).size > 1 && !(sharedKey(runs) !== null && smallCapsOf(runs) !== null)) {
     return 'it mixes fonts, sizes or colours (such as a bold word), so it can only be edited one line at a time';
   }
   const last = runs[runs.length - 1] as TextRun;

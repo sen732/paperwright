@@ -207,7 +207,9 @@ export function nearestTextPosition(layer: Element, x: number, y: number, pageRe
 
   const pieces: Piece[] = [];
   for (const span of layer.querySelectorAll('span')) {
-    if (span.firstElementChild || span.classList.contains('markedContent')) continue;
+    // Diagonal text (`pw-oblique`, a watermark) has a tilted box as large as the area it crosses: as a "line" it would claim
+    // every point of that area and pull the selection onto the watermark's own text, so it is never a candidate here.
+    if (span.firstElementChild || span.classList.contains('markedContent') || span.classList.contains('pw-oblique')) continue;
     const node = span.firstChild;
     if (!node || node.nodeType !== 3 || (node.textContent ?? '') === '') continue;
     const rect = span.getBoundingClientRect();

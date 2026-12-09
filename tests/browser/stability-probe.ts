@@ -24,6 +24,10 @@ export interface ProbeReport {
   /** `.pw-page` elements created after the reset (pages rebuilt from scratch). */
   pageElementsCreated: number;
   thumbElementsCreated: number;
+  /** Which page and thumbnail elements were created after the reset, and when (ms after reset): "page 4 @312ms". */
+  createdLog: string[];
+  /** Whether every on-screen page and thumbnail already had a drawing when the probe was reset (late work from an earlier step is a different cause from a rebuild). */
+  idleAtReset: boolean;
   /** What the first blank page looked like (for diagnosing a failure). */
   firstBlank: string;
   /** Largest scrollTop change between two frames (px). */
@@ -69,6 +73,9 @@ export async function installProbe(page: Page): Promise<void> {
       focusLost: false,
       raf: 0,
       firstBlank: '',
+      log: [] as string[],
+      startedAt: 0,
+      idleAtReset: true,
     };
     const visibleHost = (cls: string): HTMLElement | null => document.querySelector(`${cls}:not([hidden])`);
     const onScreen = (el: Element, within: Element): boolean => {
@@ -93,8 +100,13 @@ export async function installProbe(page: Page): Promise<void> {
           };
           state.hosts += count('.pw-page-host');
           state.thumbHosts += count('.pw-thumb-host');
+          const before = state.pages + state.thumbs;
           state.pages += count('.pw-page');
           state.thumbs += count('.pw-thumb');
+          if (state.pages + state.thumbs > before) {
+            const what = n.classList.contains('pw-thumb') ? 'thumb' : 'page';
+            state.log.push(`${what} ${n.dataset.page ?? n.dataset.index ?? '?'} @${Math.round(performance.now() - state.startedAt)}ms frame ${state.frames}`);
+          }
         });
       }
     });
@@ -150,10 +162,20 @@ export async function installProbe(page: Page): Promise<void> {
     window.__pwProbe = {
       reset() {
         cancelAnimationFrame(state.raf);
+        const idle = (cls: string, item: string): boolean => {
+          const host = visibleHost(cls);
+          if (!host) return true;
+          return [...host.querySelectorAll<HTMLElement>(item)].every((el) => {
+            const c = el.querySelector('canvas');
+            return !!c && c.width > 0;
+          });
+        };
         document.querySelectorAll<HTMLElement>('.pw-page-host, .pw-thumb-host, .pw-page, .pw-thumb').forEach((el) => {
           el.dataset.pwSeen = '1';
         });
-        Object.assign(state, { firstBlank: '', running: true, frames: 0, blankPage: 0, blankThumb: 0, emptyText: 0, hosts: 0, thumbHosts: 0, pages: 0, thumbs: 0, maxJump: 0, anchorChanges: 0, anchorPage: 0, lastScroll: -1, lastFrame: 0, longest: 0, focusLost: false, focus: document.activeElement });
+        state.startedAt = performance.now();
+        state.idleAtReset = idle('.pw-page-host', '.pw-page') && idle('.pw-thumb-host', '.pw-thumb');
+        Object.assign(state, { firstBlank: '', log: [], running: true, frames: 0, blankPage: 0, blankThumb: 0, emptyText: 0, hosts: 0, thumbHosts: 0, pages: 0, thumbs: 0, maxJump: 0, anchorChanges: 0, anchorPage: 0, lastScroll: -1, lastFrame: 0, longest: 0, focusLost: false, focus: document.activeElement });
         // Pages that are blank because they have never been drawn yet are not a flash: only count once the view was complete.
         state.raf = requestAnimationFrame(tick);
       },
@@ -165,6 +187,8 @@ export async function installProbe(page: Page): Promise<void> {
           frames: state.frames,
           blankPageFrames: state.blankPage,
           firstBlank: state.firstBlank,
+          createdLog: state.log,
+          idleAtReset: state.idleAtReset,
           blankThumbFrames: state.blankThumb,
           emptyTextFrames: state.emptyText,
           viewerHostsCreated: state.hosts,
