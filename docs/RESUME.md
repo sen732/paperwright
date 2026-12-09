@@ -35,6 +35,9 @@ Signature fields, number/percent/date/time formats, range checks and calculation
 ## Checkpoint: signature property distinctions (Linux only)
 Each signature report keeps apart: cryptographic validity, certificate-chain trust, revocation (always "not checked", offline), timestamp validity vs timestamp-authority trust, changes after signing, and DocMDP permissions (levels 1-3, respected/violated/not evaluated). No screen calls a signature simply "verified"; the best verdict reads "intact and signer trusted (revocation not checked)". New tests: signature-timestamp (8, OpenSSL-made tokens, checked by `openssl ts -verify`) and signature-docmdp (7). DocMDP evaluation is Paperwright's own (no independent tool); no LTV/DSS; revocation never checked; Windows unverified.
 
+## Checkpoint: redaction adversarial set 2 (Linux only)
+20 new cases (nested forms, shared resources, hidden content, revision history) and a raw-stream carving attack in the recovery helper. Fixed a real leak: zero-size text under a marked area was kept. Redaction remains NOT claimed secure; see PHASE-2-EDITING.md.
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
 

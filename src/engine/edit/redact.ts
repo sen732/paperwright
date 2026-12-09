@@ -64,7 +64,12 @@ const apply = (m: Matrix, x: number, y: number): [number, number] => [m[0] * x +
 const overlap = (a: Box, b: Box): number => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
 const area = (b: Box): number => Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
 const inside = (inner: Box, outer: Box, slack: number): boolean => inner.x0 >= outer.x0 - slack && inner.y0 >= outer.y0 - slack && inner.x1 <= outer.x1 + slack && inner.y1 <= outer.y1 + slack;
-const touches = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+/**
+ * Whether two boxes share any area. A box with no width or no height (text of size zero, a hairline) has no area to share, so it
+ * counts as touching when it lies inside or on the edge of the other: text that cannot be seen must still be removed.
+ */
+const reaches = (a0: number, a1: number, b0: number, b1: number): boolean => (a1 > a0 && b1 > b0 ? a0 < b1 && a1 > b0 : a0 <= b1 && a1 >= b0);
+const touches = (a: Box, b: Box): boolean => reaches(a.x0, a.x1, b.x0, b.x1) && reaches(a.y0, a.y1, b.y0, b.y1);
 
 export interface Glyph {
   code: number;
