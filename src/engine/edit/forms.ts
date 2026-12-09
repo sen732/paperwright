@@ -4,13 +4,15 @@
  * field's appearance. `flattenForm` draws the fields into the pages and removes the form. Scripts in a form are never run.
  */
 
-import { StandardFonts, TextAlignment, rgb, PDFHexString, type PDFField, type PDFFont, PDFCheckBox, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFTextField, type PDFContext, type PDFObject } from 'pdf-lib';
+import { StandardFonts, TextAlignment, rgb, PDFHexString, type PDFField, type PDFFont, PDFCheckBox, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFTextField, type PDFContext, type PDFObject, type PDFPage, type PDFArray } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { visibleBox } from './page-boxes';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, resolve, textOf } from './pdf-objects';
 import type { DisplayRect } from './redact';
 import { toDisplay } from './text-find';
 import type { EditWarning } from './types';
+import { applyLogic, calculationOrder, calculateScript, compute, parseNumber, readFieldLogic, writeCalculationOrder, writeFieldLogic, type FieldCalculation, type FieldFormat, type FieldLogic, type FieldValidation, type Shown } from './forms-logic';
+export type { FieldCalculation, FieldFormat, FieldLogic, FieldValidation } from './forms-logic';
 
 export type FormValue = string | boolean | string[];
 export type FormFieldType = 'text' | 'checkbox' | 'radio' | 'dropdown' | 'list' | 'button' | 'signature';
@@ -33,6 +35,8 @@ export interface FormFieldInfo {
   multiline: boolean;
   password: boolean;
   maxLength: number | null;
+  /** Format, range check and calculation (the scripts Paperwright understands; others are kept but never run). */
+  logic: FieldLogic;
   widgets: FormWidgetInfo[];
 }
 
@@ -137,6 +141,7 @@ export function listFormFields(doc: PDFDocument): FormFieldInfo[] {
       multiline: (meta.ff & FF_MULTILINE) !== 0,
       password: (meta.ff & FF_PASSWORD) !== 0,
       maxLength: meta.maxLen ?? null,
+      logic: readFieldLogic(ctx, node),
       widgets: [],
     };
     let labelOf = (state: string): string => state;
@@ -221,9 +226,16 @@ export function fillForm(doc: PDFDocument, values: Record<string, FormValue>, wa
       const field = form.getField(name);
       if (field instanceof PDFTextField) {
         if (typeof value !== 'string') throw fail('needs text');
+        if (info.logic.calculation) throw fail('is calculated from other fields and cannot be typed into');
         if (info.maxLength !== null && value.length > info.maxLength) throw fail(`is limited to ${info.maxLength} characters`);
+        const shown = applyLogic(value, info.logic);
         if (value === '') field.setText(undefined);
-        else field.setText(value);
+        else if (shown.text === shown.stored && !shown.red) field.setText(shown.stored);
+        else {
+          drawShown(field, shown, font());
+          changed++;
+          continue;
+        }
       } else if (field instanceof PDFCheckBox) {
         if (typeof value !== 'boolean') throw fail('needs checked or unchecked');
         if (value) field.check();
@@ -251,7 +263,65 @@ export function fillForm(doc: PDFDocument, values: Record<string, FormValue>, wa
     }
   }
   if (changed === 0) throw fail(problems.length > 0 ? problems.join('; ') : 'there is nothing to fill in');
+  recalculate(doc, font());
   if (problems.length > 0) warnings.push({ code: 'form-fields-skipped', message: `Some fields were not filled in: ${problems.join('; ')}.` });
+  return changed;
+}
+
+
+/** Shows `shown.text` on the page while the field's value stays `shown.stored`. */
+function drawShown(field: PDFTextField, shown: Shown, font: PDFFont): void {
+  const acro = field.acroField;
+  const dict = acro.dict;
+  const originalDa = acro.getDefaultAppearance();
+  if (shown.red && originalDa !== undefined) {
+    // The appearance takes its colour from the default appearance string: use red for this drawing only.
+    const red = /(?:[\d.]+ ){1,3}(?:rg|g)\b/.test(originalDa) ? originalDa.replace(/(?:-?[\d.]+ ){1,3}(?:rg|g)\b/, '1 0 0 rg') : `${originalDa} 1 0 0 rg`;
+    acro.setDefaultAppearance(red);
+  }
+  dict.set(N('V'), PDFHexString.fromText(shown.text));
+  field.updateAppearances(font);
+  dict.set(N('V'), PDFHexString.fromText(shown.stored));
+  if (originalDa !== undefined) acro.setDefaultAppearance(originalDa);
+}
+
+/** Recomputes every calculated field from the others, in calculation order. Returns how many values changed. */
+export function recalculate(doc: PDFDocument, font?: PDFFont): number {
+  const infos = listFormFields(doc);
+  const byName = new Map(infos.map((i) => [i.name, i]));
+  const calcs = new Map<string, FieldCalculation>();
+  for (const i of infos) if (i.logic.calculation) calcs.set(i.name, i.logic.calculation);
+  if (calcs.size === 0) return 0;
+  const form = doc.getForm();
+  const f = font ?? doc.embedStandardFont(StandardFonts.Helvetica);
+  let changed = 0;
+  for (const name of calculationOrder(calcs)) {
+    const calc = calcs.get(name) as FieldCalculation;
+    const target = form.getFieldMaybe(name);
+    if (!(target instanceof PDFTextField)) continue;
+    const numbers: number[] = [];
+    for (const src of calc.fields) {
+      const info = byName.get(src);
+      const field = form.getFieldMaybe(src);
+      if (!info || !(field instanceof PDFTextField)) continue;
+      const text = field.getText() ?? '';
+      if (text === '') continue;
+      const fmt = info.logic.format;
+      const n = parseNumber(text, fmt.kind === 'number' || fmt.kind === 'percent' ? fmt.separator : 'comma-dot');
+      if (n !== null) numbers.push(n);
+    }
+    const result = compute(calc.op, numbers);
+    const own = byName.get(name) as FormFieldInfo;
+    const raw = String(Number(result.toFixed(10)));
+    let shown: Shown;
+    try {
+      shown = applyLogic(raw, { format: own.logic.format, validation: null });
+    } catch {
+      shown = { stored: raw, text: raw, red: false };
+    }
+    if ((target.getText() ?? '') !== shown.stored) changed++;
+    drawShown(target, shown, f);
+  }
   return changed;
 }
 
@@ -282,7 +352,7 @@ void PDFName;
 // Creating, changing and removing fields
 // ---------------------------------------------------------------------------
 
-export type NewFieldType = 'text' | 'multiline' | 'checkbox' | 'radio' | 'dropdown' | 'list';
+export type NewFieldType = 'text' | 'multiline' | 'checkbox' | 'radio' | 'dropdown' | 'list' | 'signature';
 export interface NewField {
   type: NewFieldType;
   name: string;
@@ -302,6 +372,10 @@ export interface NewField {
   backgroundColor?: { r: number; g: number; b: number } | null;
   borderColor?: { r: number; g: number; b: number } | null;
   borderWidth?: number;
+  /** Text fields: how the value is shown, its allowed range, and a calculation from other fields. */
+  format?: FieldFormat;
+  validation?: FieldValidation;
+  calculation?: FieldCalculation;
 }
 export interface FieldChanges {
   name?: string;
@@ -314,6 +388,12 @@ export interface FieldChanges {
   options?: string[];
   fontSize?: number;
   alignment?: 'left' | 'center' | 'right';
+  /** { kind: 'none' } removes the format. */
+  format?: FieldFormat;
+  /** null removes the range check. */
+  validation?: FieldValidation | null;
+  /** null removes the calculation. */
+  calculation?: FieldCalculation | null;
 }
 
 const NAME_MAX = 128;
@@ -402,14 +482,104 @@ export function addFormField(doc: PDFDocument, pageIndex: number, spec: NewField
       field = f;
       break;
     }
+    case 'signature': {
+      field = addSignatureField(doc, page, name, box, spec);
+      break;
+    }
     default:
       throw fail('that kind of field cannot be added');
+  }
+  if (spec.format !== undefined || spec.validation !== undefined || spec.calculation !== undefined) {
+    if (!(field instanceof PDFTextField)) throw fail('only text fields can have a format, a range or a calculation');
+    applyLogicChanges(doc, field, name, { format: spec.format, validation: spec.validation, calculation: spec.calculation });
   }
   if (spec.required) field.enableRequired();
   if (spec.readOnly) field.enableReadOnly();
   if (spec.tooltip) field.acroField.dict.set(N('TU'), PDFHexString.fromText(spec.tooltip));
   const font = doc.embedStandardFont(StandardFonts.Helvetica);
   if (field instanceof PDFTextField || field instanceof PDFDropdown || field instanceof PDFOptionList) field.updateAppearances(font);
+  if (field instanceof PDFTextField) recalculate(doc, font);
+}
+
+
+type LogicChange = { format?: FieldFormat | undefined; validation?: FieldValidation | null | undefined; calculation?: FieldCalculation | null | undefined };
+
+/** Writes format / range / calculation and keeps /AcroForm /CO in step. Refuses unknown source fields and circles. */
+function applyLogicChanges(doc: PDFDocument, field: PDFTextField, name: string, change: LogicChange): void {
+  const clean: Parameters<typeof writeFieldLogic>[3] = {};
+  if (change.format !== undefined) clean.format = change.format;
+  if (change.validation !== undefined) clean.validation = change.validation;
+  if (change.calculation !== undefined) clean.calculation = change.calculation;
+  if (change.calculation) {
+    const known = new Set(listFormFields(doc).map((f) => f.name));
+    for (const src of change.calculation.fields) if (!known.has(src)) throw fail(`the calculation reads "${src}", which is not a field of this form`);
+    calculateScript(change.calculation);
+  }
+  const before = field.acroField.dict.get(N('AA'));
+  writeFieldLogic(doc, field.acroField.dict, name, clean);
+  try {
+    syncCalculationOrder(doc);
+  } catch (e) {
+    // Put back what was there: a refused calculation must not leave half of it behind.
+    if (before) field.acroField.dict.set(N('AA'), before);
+    else field.acroField.dict.delete(N('AA'));
+    throw e;
+  }
+}
+
+function syncCalculationOrder(doc: PDFDocument): void {
+  const infos = listFormFields(doc);
+  const calcs = new Map<string, FieldCalculation>();
+  for (const i of infos) if (i.logic.calculation) calcs.set(i.name, i.logic.calculation);
+  const order = calculationOrder(calcs);
+  const form = doc.getForm();
+  writeCalculationOrder(doc, order.map((n) => form.getField(n).ref));
+}
+
+/** Re-draws a field's current value under its (possibly new) format; a value the new format cannot take is refused. */
+function reshow(doc: PDFDocument, field: PDFTextField, font: PDFFont): void {
+  const info = listFormFields(doc).find((f) => f.name === field.getName());
+  if (!info || info.logic.calculation) return;
+  const text = field.getText() ?? '';
+  if (text === '') return;
+  const shown = applyLogic(text, info.logic);
+  drawShown(field, shown, font);
+}
+
+const SIG_BORDER = [0.2, 0.35, 0.8];
+/** An empty signature field: a widget with a light box that Paperwright (or any reader) can sign later. */
+function addSignatureField(doc: PDFDocument, page: PDFPage, name: string, box: { x: number; y: number; width: number; height: number }, spec: NewField): PDFField {
+  const ctx = doc.context;
+  const form = doc.getForm();
+  const [bx, by, bw, bh] = [box.x, box.y, box.width, box.height];
+  const bg = colorOf(spec.backgroundColor === null ? undefined : spec.backgroundColor) ?? rgb(0.93, 0.95, 1);
+  const stroke = colorOf(spec.borderColor === null ? undefined : spec.borderColor) ?? rgb(SIG_BORDER[0]!, SIG_BORDER[1]!, SIG_BORDER[2]!);
+  const content = `q ${bg.red} ${bg.green} ${bg.blue} rg 0 0 ${bw} ${bh} re f ${stroke.red} ${stroke.green} ${stroke.blue} RG 1 w 0.5 0.5 ${bw - 1} ${bh - 1} re S Q`;
+  const ap = ctx.register(ctx.stream(content, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, bw, bh] }));
+  const widget = ctx.obj({
+    Type: 'Annot',
+    Subtype: 'Widget',
+    FT: 'Sig',
+    T: PDFHexString.fromText(name),
+    Rect: [bx, by, bx + bw, by + bh],
+    F: 4,
+    P: page.ref,
+    AP: { N: ap },
+  }) as unknown as PDFDict;
+  const ref = ctx.register(widget);
+  const annots = page.node.Annots() ?? ctx.obj([]);
+  if (!page.node.has(N('Annots'))) page.node.set(N('Annots'), annots);
+  (annots as unknown as { push(r: unknown): void }).push(ref);
+  const acro = form.acroForm.dict;
+  let fields = arrayOf(ctx, acro.get(N('Fields')));
+  if (!fields) {
+    fields = ctx.obj([]) as unknown as PDFArray;
+    acro.set(N('Fields'), fields);
+  }
+  fields.push(ref);
+  const created = form.getFieldMaybe(name);
+  if (!created) throw fail('the signature field could not be created');
+  return created;
 }
 
 export function editFormField(doc: PDFDocument, name: string, changes: FieldChanges): void {
@@ -451,6 +621,10 @@ export function editFormField(doc: PDFDocument, name: string, changes: FieldChan
     if (!(field instanceof PDFTextField)) throw fail('only text fields can be aligned');
     field.setAlignment(changes.alignment === 'center' ? TextAlignment.Center : changes.alignment === 'right' ? TextAlignment.Right : TextAlignment.Left);
   }
+  if (changes.format !== undefined || changes.validation !== undefined || changes.calculation !== undefined) {
+    if (!(field instanceof PDFTextField)) throw fail('only text fields can have a format, a range or a calculation');
+    applyLogicChanges(doc, field, name, { format: changes.format, validation: changes.validation, calculation: changes.calculation });
+  }
   if (changes.name !== undefined) {
     const next = checkName(changes.name);
     if (next !== name) {
@@ -459,6 +633,8 @@ export function editFormField(doc: PDFDocument, name: string, changes: FieldChan
     }
   }
   if (field instanceof PDFTextField || field instanceof PDFDropdown || field instanceof PDFOptionList) field.updateAppearances(font);
+  if (field instanceof PDFTextField) reshow(doc, field, font);
+  recalculate(doc, font);
 }
 
 export function removeFormField(doc: PDFDocument, name: string): void {

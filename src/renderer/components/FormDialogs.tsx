@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FieldChanges, FormDataFormat, FormFieldInfo, NewField, NewFieldType } from '../../engine/edit';
+import type { CalcOp, FieldChanges, FieldFormat, FormDataFormat, FormFieldInfo, NewField, NewFieldType } from '../../engine/edit';
 import { Dialog } from './Dialog';
 
 export const FIELD_TYPES: Array<{ type: NewFieldType; label: string }> = [
@@ -9,6 +9,7 @@ export const FIELD_TYPES: Array<{ type: NewFieldType; label: string }> = [
   { type: 'radio', label: 'Radio button' },
   { type: 'dropdown', label: 'Drop-down' },
   { type: 'list', label: 'List box' },
+  { type: 'signature', label: 'Signature field' },
 ];
 
 const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter((l) => l !== '');
@@ -121,12 +122,12 @@ export function FieldsDialog(props: {
   const fields = props.fields ?? [];
   const [selected, setSelected] = useState('');
   const field = fields.find((f) => f.name === selected) ?? fields[0];
-  const [state, setState] = useState({ name: '', required: false, readOnly: false, tooltip: '', maxLength: '', options: '', fontSize: '' });
+  const [state, setState] = useState<LogicState & { name: string; required: boolean; readOnly: boolean; tooltip: string; maxLength: string; options: string; fontSize: string }>({ name: '', required: false, readOnly: false, tooltip: '', maxLength: '', options: '', fontSize: '', ...logicState(undefined) });
   const loaded = useRef('');
   useEffect(() => {
     if (field && loaded.current !== field.name) {
       loaded.current = field.name;
-      setState({ name: field.name, required: field.required, readOnly: field.readOnly, tooltip: '', maxLength: field.maxLength ? String(field.maxLength) : '', options: field.options.join('\n'), fontSize: '' });
+      setState({ name: field.name, required: field.required, readOnly: field.readOnly, tooltip: '', maxLength: field.maxLength ? String(field.maxLength) : '', options: field.options.join('\n'), fontSize: '', ...logicState(field) });
     }
   }, [field]);
   const hasChoices = field?.type === 'dropdown' || field?.type === 'list';
@@ -135,7 +136,7 @@ export function FieldsDialog(props: {
     state.name !== field?.name && fields.some((f) => f.name === state.name) ? 'Another field has that name.' :
     state.maxLength !== '' && !(Number.isInteger(Number(state.maxLength)) && Number(state.maxLength) > 0) ? 'The length limit must be a whole number above zero.' :
     state.fontSize !== '' && !(Number(state.fontSize) >= 0 && Number(state.fontSize) <= 200) ? 'The font size must be between 0 and 200.' :
-    hasChoices && lines(state.options).length === 0 ? 'Keep at least one choice.' : null;
+    hasChoices && lines(state.options).length === 0 ? 'Keep at least one choice.' : logicProblem(state);
   return (
     <Dialog
       title="Form fields"
@@ -155,6 +156,7 @@ export function FieldsDialog(props: {
               if (field.type === 'text') changes.maxLength = state.maxLength === '' ? null : Number(state.maxLength);
               if (hasChoices) changes.options = lines(state.options);
               if (state.fontSize !== '' && field.type !== 'checkbox' && field.type !== 'radio') changes.fontSize = Number(state.fontSize);
+              if (field.type === 'text') Object.assign(changes, logicChanges(state));
               props.onChange(field.name, changes);
             }}
           >
@@ -203,6 +205,7 @@ export function FieldsDialog(props: {
               <input aria-label="Font size" value={state.fontSize} onChange={(e) => setState({ ...state, fontSize: e.target.value })} />
             </label>
           )}
+          {field.type === 'text' && <LogicEditor state={state} others={fields.filter((f) => f.type === 'text' && f.name !== field.name).map((f) => f.name)} onChange={(next) => setState({ ...state, ...next })} />}
           <label>
             <input type="checkbox" checked={state.required} onChange={(e) => setState({ ...state, required: e.target.checked })} /> Required
           </label>
@@ -304,5 +307,148 @@ export function FormDataDialog(props: { load(format: FormDataFormat): Promise<st
       </label>
       {error && <p className="pw-error">{error}</p>}
     </Dialog>
+  );
+}
+
+
+interface LogicState {
+  fmtKind: FieldFormat['kind'];
+  decimals: string;
+  separator: 'comma-dot' | 'none-dot' | 'dot-comma' | 'none-comma';
+  negative: 'minus' | 'red' | 'parens' | 'parens-red';
+  currency: string;
+  datePattern: string;
+  timePattern: string;
+  min: string;
+  max: string;
+  calcOp: CalcOp | '';
+  calcFields: string[];
+}
+function logicState(field: FormFieldInfo | undefined): LogicState {
+  const f = field?.logic.format;
+  const base: LogicState = { fmtKind: 'none', decimals: '2', separator: 'comma-dot', negative: 'minus', currency: '', datePattern: 'yyyy-mm-dd', timePattern: 'HH:MM', min: '', max: '', calcOp: '', calcFields: [] };
+  if (f?.kind === 'number') Object.assign(base, { fmtKind: 'number', decimals: String(f.decimals), separator: f.separator, negative: f.negative, currency: f.currency ?? '' });
+  else if (f?.kind === 'percent') Object.assign(base, { fmtKind: 'percent', decimals: String(f.decimals), separator: f.separator });
+  else if (f?.kind === 'date') Object.assign(base, { fmtKind: 'date', datePattern: f.pattern });
+  else if (f?.kind === 'time') Object.assign(base, { fmtKind: 'time', timePattern: f.pattern });
+  const v = field?.logic.validation;
+  if (v?.min !== undefined) base.min = String(v.min);
+  if (v?.max !== undefined) base.max = String(v.max);
+  const c = field?.logic.calculation;
+  if (c) Object.assign(base, { calcOp: c.op, calcFields: [...c.fields] });
+  return base;
+}
+function logicProblem(s: LogicState): string | null {
+  if ((s.fmtKind === 'number' || s.fmtKind === 'percent') && !(Number.isInteger(Number(s.decimals)) && Number(s.decimals) >= 0 && Number(s.decimals) <= 10)) return 'Decimal places must be a whole number from 0 to 10.';
+  if (s.min !== '' && !Number.isFinite(Number(s.min))) return 'The smallest value must be a number.';
+  if (s.max !== '' && !Number.isFinite(Number(s.max))) return 'The largest value must be a number.';
+  if (s.min !== '' && s.max !== '' && Number(s.min) > Number(s.max)) return 'The smallest value is larger than the largest.';
+  if (s.calcOp !== '' && s.calcFields.length === 0) return 'Choose the fields to calculate from.';
+  return null;
+}
+function logicChanges(s: LogicState): Pick<FieldChanges, 'format' | 'validation' | 'calculation'> {
+  const format: FieldFormat =
+    s.fmtKind === 'number' ? { kind: 'number', decimals: Number(s.decimals), separator: s.separator, negative: s.negative, ...(s.currency ? { currency: s.currency } : {}) } :
+    s.fmtKind === 'percent' ? { kind: 'percent', decimals: Number(s.decimals), separator: s.separator } :
+    s.fmtKind === 'date' ? { kind: 'date', pattern: s.datePattern as never } :
+    s.fmtKind === 'time' ? { kind: 'time', pattern: s.timePattern as never } : { kind: 'none' };
+  const validation = s.min === '' && s.max === '' ? null : { ...(s.min !== '' ? { min: Number(s.min) } : {}), ...(s.max !== '' ? { max: Number(s.max) } : {}) };
+  return { format, validation, calculation: s.calcOp === '' ? null : { op: s.calcOp, fields: s.calcFields } };
+}
+
+/** Format, range and calculation of a text field. The settings are stored as the standard Acrobat scripts; Paperwright never runs scripts. */
+function LogicEditor(props: { state: LogicState; others: string[]; onChange(next: Partial<LogicState>): void }) {
+  const { state, others, onChange } = props;
+  return (
+    <fieldset>
+      <legend>Format, range and calculation</legend>
+      <label>
+        Show the value as
+        <select aria-label="Format" value={state.fmtKind} onChange={(e) => onChange({ fmtKind: e.target.value as LogicState['fmtKind'] })}>
+          <option value="none">Plain text</option>
+          <option value="number">Number</option>
+          <option value="percent">Percentage</option>
+          <option value="date">Date</option>
+          <option value="time">Time</option>
+        </select>
+      </label>
+      {(state.fmtKind === 'number' || state.fmtKind === 'percent') && (
+        <>
+          <label>
+            Decimal places
+            <input aria-label="Decimal places" value={state.decimals} onChange={(e) => onChange({ decimals: e.target.value })} />
+          </label>
+          <label>
+            Separators
+            <select aria-label="Separators" value={state.separator} onChange={(e) => onChange({ separator: e.target.value as LogicState['separator'] })}>
+              <option value="comma-dot">1,234.56</option>
+              <option value="none-dot">1234.56</option>
+              <option value="dot-comma">1.234,56</option>
+              <option value="none-comma">1234,56</option>
+            </select>
+          </label>
+        </>
+      )}
+      {state.fmtKind === 'number' && (
+        <>
+          <label>
+            Currency symbol (optional)
+            <input aria-label="Currency symbol" value={state.currency} onChange={(e) => onChange({ currency: e.target.value })} />
+          </label>
+          <label>
+            Negative numbers
+            <select aria-label="Negative numbers" value={state.negative} onChange={(e) => onChange({ negative: e.target.value as LogicState['negative'] })}>
+              <option value="minus">-12</option>
+              <option value="red">-12 in red</option>
+              <option value="parens">(12)</option>
+              <option value="parens-red">(12) in red</option>
+            </select>
+          </label>
+        </>
+      )}
+      {state.fmtKind === 'date' && (
+        <label>
+          Date format
+          <select aria-label="Date format" value={state.datePattern} onChange={(e) => onChange({ datePattern: e.target.value })}>
+            {['yyyy-mm-dd', 'dd/mm/yyyy', 'mm/dd/yyyy', 'dd.mm.yyyy', 'd mmm yyyy', 'mmmm d, yyyy'].map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </label>
+      )}
+      {state.fmtKind === 'time' && (
+        <label>
+          Time format
+          <select aria-label="Time format" value={state.timePattern} onChange={(e) => onChange({ timePattern: e.target.value })}>
+            {['HH:MM', 'h:MM tt', 'HH:MM:ss'].map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </label>
+      )}
+      <label>
+        Smallest value allowed (empty = none)
+        <input aria-label="Smallest value" value={state.min} onChange={(e) => onChange({ min: e.target.value })} />
+      </label>
+      <label>
+        Largest value allowed (empty = none)
+        <input aria-label="Largest value" value={state.max} onChange={(e) => onChange({ max: e.target.value })} />
+      </label>
+      <label>
+        Calculate this field
+        <select aria-label="Calculation" value={state.calcOp} onChange={(e) => onChange({ calcOp: e.target.value as LogicState['calcOp'] })}>
+          <option value="">Not calculated</option>
+          <option value="sum">Sum of</option>
+          <option value="product">Product of</option>
+          <option value="average">Average of</option>
+          <option value="min">Smallest of</option>
+          <option value="max">Largest of</option>
+        </select>
+      </label>
+      {state.calcOp !== '' && (
+        <label>
+          Fields to calculate from
+          <select aria-label="Calculation fields" multiple size={Math.min(6, Math.max(2, others.length))} value={state.calcFields} onChange={(e) => onChange({ calcFields: Array.from(e.target.selectedOptions, (o) => o.value) })}>
+            {others.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      )}
+    </fieldset>
   );
 }

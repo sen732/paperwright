@@ -954,6 +954,7 @@ export function App() {
           pageCount={activeDoc.info?.pageCount ?? 1}
           page={signBox?.page ?? Math.max(1, viewerState?.currentPage ?? 1)}
           rect={signBox !== null}
+          emptyFields={(activeDoc.signatures ?? []).filter((x) => x.verdict === 'unsigned').map((x) => x.fieldName)}
           canCertify={(activeDoc.signatures ?? []).every((x) => x.verdict === 'unsigned')}
           onCancel={() => {
             setModal(null);

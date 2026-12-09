@@ -13,20 +13,29 @@ import type { DocumentStore } from './document-store';
 import { verifySignatures } from '../../engine/signature/inspect';
 import { loadTrusted } from './trust-store';
 
-/** Whether the bytes mention a signature at all (a quick scan, so ordinary files cost nothing). */
+/**
+ * Whether the bytes mention a signature at all (a quick scan, so ordinary files cost nothing): a /ByteRange, or a signature
+ * field type (/Sig). A field kept inside a compressed object stream is not seen by this scan.
+ */
 export function mentionsSignature(bytes: Uint8Array): boolean {
-  const needle = [0x2f, 0x42, 0x79, 0x74, 0x65, 0x52, 0x61, 0x6e, 0x67, 0x65]; // /ByteRange
-  outer: for (let i = 0; i + needle.length <= bytes.length; i++) {
+  const byteRange = [0x2f, 0x42, 0x79, 0x74, 0x65, 0x52, 0x61, 0x6e, 0x67, 0x65]; // /ByteRange
+  const sig = [0x2f, 0x53, 0x69, 0x67]; // /Sig
+  const isNameChar = (c: number | undefined): boolean => c !== undefined && ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x2e || c === 0x5f || c === 0x2d);
+  for (let i = 0; i < bytes.length; i++) {
     if (bytes[i] !== 0x2f) continue;
-    for (let k = 1; k < needle.length; k++) if (bytes[i + k] !== needle[k]) continue outer;
-    return true;
+    if (i + byteRange.length <= bytes.length && byteRange.every((v, k) => bytes[i + k] === v)) return true;
+    if (i + sig.length <= bytes.length && sig.every((v, k) => bytes[i + k] === v) && !isNameChar(bytes[i + sig.length])) return true;
   }
   return false;
 }
 
+const SCAN_ALL_BYTES = 8 * 1024 * 1024;
+
 /** Checks the signatures of `bytes` (offline) and records the result on the open document. */
 export async function scanSignatures(store: DocumentStore, id: string, bytes: Uint8Array): Promise<void> {
-  if (!mentionsSignature(bytes)) {
+  // A signature dictionary is never inside a compressed object stream, but an empty signature field can be: files up to
+  // SCAN_ALL_BYTES are therefore always read properly; larger ones only when the quick scan sees a signature.
+  if (bytes.length > SCAN_ALL_BYTES && !mentionsSignature(bytes)) {
     store.patch(id, { signatures: [] });
     return;
   }

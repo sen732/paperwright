@@ -5,7 +5,7 @@ import type { TrustedInfo } from '../state/trust-store';
 import { Dialog } from './Dialog';
 
 const VERDICT_LABEL: Record<Verdict, string> = {
-  valid: 'Valid',
+  valid: 'Intact and signer trusted (revocation not checked)',
   'valid-untrusted': 'Intact, but the signer is not trusted',
   modified: 'Document changed after signing',
   invalid: 'Not valid',
@@ -62,6 +62,17 @@ export function SignaturesDialog(props: {
                 {r.certificationLevel && (<><dt>Certification</dt><dd>{r.certificationLevel === 1 ? 'No changes allowed' : r.certificationLevel === 2 ? 'Form filling and signing allowed' : 'Form filling, signing and comments allowed'}</dd></>)}
                 <dt>Trust</dt>
                 <dd>{TRUST_LABEL[r.trust] ?? r.trust}{r.chain.length > 0 ? `: ${r.chain.join(' → ')}` : ''}</dd>
+                <dt>Checks, each on its own</dt>
+                <dd>
+                  <ul className="pw-sigchecks" data-testid="signature-checks">
+                    <li>Cryptographic signature: {r.integrity ? 'correct for the bytes it covers' : 'does not match the bytes it covers'}</li>
+                    <li>Certificate chain: {TRUST_LABEL[r.trust] ?? r.trust}</li>
+                    <li>Revocation: not checked (offline), so a revoked certificate would not be noticed</li>
+                    <li>Timestamp: {r.timestamp ? (r.timestamp.valid ? `trusted timestamp token valid (${when(r.timestamp.time)})` : `timestamp token not valid${r.timestamp.problem ? `: ${r.timestamp.problem}` : ''}`) : 'none; the signing time is only what the signer\'s computer stated'}</li>
+                    <li>Changes after signing: {r.coversWholeFile ? 'none' : r.laterChanges === 'signatures-only' ? 'only other signatures were added' : r.laterChanges === 'other' ? 'the document was changed or extended' : 'the signature does not cover the whole file'}</li>
+                    <li>Document permissions (DocMDP): {r.certificationLevel ? `certifying signature, level ${r.certificationLevel}; whether later changes respect it is not evaluated` : 'not a certifying signature'}</li>
+                  </ul>
+                </dd>
                 <dt>Fingerprint</dt>
                 <dd><code>{r.signer.fingerprintSha256}</code></dd>
               </dl>
@@ -109,6 +120,8 @@ export function SignDialog(props: {
   page: number;
   rect: boolean;
   canCertify: boolean;
+  /** Empty signature fields of the document that can be signed in place. */
+  emptyFields: string[];
   onSubmit(request: SignRequest): Promise<string | null>;
   onCancel(): void;
 }) {
@@ -121,6 +134,7 @@ export function SignDialog(props: {
   const [cades, setCades] = useState(false);
   const [hash, setHash] = useState<'SHA-256' | 'SHA-384' | 'SHA-512'>('SHA-256');
   const [page, setPage] = useState(props.page);
+  const [fieldName, setFieldName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => setError(null), [files, password]);
@@ -132,6 +146,7 @@ export function SignDialog(props: {
         files: bytes,
         password,
         page,
+        ...(fieldName ? { fieldName } : {}),
         ...(reason ? { reason } : {}),
         ...(location ? { location } : {}),
         ...(contact ? { contact } : {}),
@@ -159,7 +174,16 @@ export function SignDialog(props: {
       }
     >
       <p>{props.rect ? `The signature box is on page ${props.page}.` : 'An invisible signature: it appears in the signature list, not on the page.'} The signed copy is saved as a new file; the original is not changed.</p>
-      {!props.rect && (
+      {!props.rect && props.emptyFields.length > 0 && (
+        <label>
+          Sign in the signature field
+          <select aria-label="Signature field" value={fieldName} onChange={(e) => setFieldName(e.target.value)}>
+            <option value="">None: sign without a visible box</option>
+            {props.emptyFields.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      )}
+      {!props.rect && fieldName === '' && (
         <label>
           Page
           <input aria-label="Signature page" type="number" min={1} max={props.pageCount} value={page} onChange={(e) => setPage(Math.max(1, Math.min(props.pageCount, Number(e.target.value) || 1)))} />

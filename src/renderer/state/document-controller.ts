@@ -64,6 +64,8 @@ export interface SignRequest {
   password: string;
   page?: number;
   displayRect?: { x: number; y: number; width: number; height: number };
+  /** Sign this existing empty signature field instead of adding one. */
+  fieldName?: string;
   reason?: string;
   location?: string;
   contact?: string;
@@ -450,6 +452,7 @@ export class DocumentController {
         credentials,
         pageIndex: (request.page ?? 1) - 1,
         ...(request.displayRect ? { displayRect: request.displayRect } : {}),
+        ...(request.fieldName ? { fieldName: request.fieldName } : {}),
         ...(request.reason ? { reason: request.reason } : {}),
         ...(request.location ? { location: request.location } : {}),
         ...(request.contact ? { contact: request.contact } : {}),
