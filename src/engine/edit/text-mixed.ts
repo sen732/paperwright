@@ -8,10 +8,10 @@
  * Not supported here yet (refused, file untouched): paragraph breaks and joins, justified small capitals, words of another size.
  */
 
-import { type PDFDict, type PDFDocument } from 'pdf-lib';
+import { PDFDict, PDFName, PDFRef, type PDFDocument } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { invert, readPageObjects } from '../content/objects';
-import type { TextFont } from '../content/fonts';
+import { loadFont, type TextFont } from '../content/fonts';
 import { multiply, type TextRun } from '../content/text-runs';
 import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
@@ -30,6 +30,8 @@ interface Style {
   size: number;
   /** The colour as the operator that sets it: "1 0 0 rg". */
   fill: string;
+  /** What a run in this style reads back as: the font object (or resource) and the colour. */
+  key: string;
 }
 interface Char {
   ch: string;
@@ -80,16 +82,82 @@ export function matchChars(from: string, to: string): number[] {
   return out;
 }
 
+/** A change of formatting for the characters [from, to) of a paragraph's text (the text itself stays as it is). */
+export interface FormatChange {
+  from: number;
+  to: number;
+  color?: { r: number; g: number; b: number };
+  bold?: boolean;
+  italic?: boolean;
+}
+
 export interface MixedRequest {
   text: string;
   mergeAt?: number;
+  format?: FormatChange;
+}
+
+/** The typeface family of a font name, without its weight or slant: "ABCDEF+Arial-BoldMT" and "Arial" are both "arial". */
+const familyOf = (baseFont: string): string =>
+  baseFont
+    .replace(/^[A-Z]{6}\+/, '')
+    .replace(/(BoldItalic|BoldOblique|Bold|Italic|Oblique|Regular|Roman|Semibold|Demi|Black|Heavy|MT|PS)/gi, '')
+    .replace(/[-,_ ]/g, '')
+    .toLowerCase();
+const isBoldFont = (f: TextFont): boolean => /bold|black|heavy|demi/i.test(f.baseFont) || (f.flags & 262144) !== 0;
+const isItalicFont = (f: TextFont): boolean => /italic|oblique/i.test(f.baseFont) || (f.flags & 64) !== 0;
+const STANDARD: Array<{ test: RegExp; names: [string, string, string, string] }> = [
+  { test: /^(helvetica|arial)/, names: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'] },
+  { test: /^times/, names: ['Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'] },
+  { test: /^courier/, names: ['Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'] },
+];
+
+/**
+ * The typeface with the weight and slant asked for, in the same family as `base`: one the page already has, or (for the
+ * standard fonts that are not embedded) the standard font itself, added to the page. Refuses when there is none.
+ */
+function variantFont(doc: PDFDocument, leaf: PDFDict, base: TextFont, baseResource: string, bold: boolean, italic: boolean): { font: TextFont; resource: string } {
+  if (isBoldFont(base) === bold && isItalicFont(base) === italic) return { font: base, resource: baseResource };
+  const ctx = doc.context;
+  const family = familyOf(base.baseFont);
+  const resources = ctx.lookup(leaf.get(PDFName.of('Resources')));
+  const fonts = resources instanceof PDFDict ? ctx.lookup(resources.get(PDFName.of('Font'))) : undefined;
+  if (fonts instanceof PDFDict) {
+    for (const [name, entry] of fonts.entries()) {
+      const resource = name.decodeText();
+      let font: TextFont;
+      try {
+        font = loadFont(ctx, entry);
+      } catch {
+        continue;
+      }
+      if (font.ref !== null && font.readOnlyReason === null && familyOf(font.baseFont) === family && isBoldFont(font) === bold && isItalicFont(font) === italic) return { font, resource };
+    }
+  }
+  const wanted = (bold ? 1 : 0) + (italic ? 2 : 0);
+  const standard = base.standardUnembedded ? STANDARD.find((e) => e.test.test(family)) : undefined;
+  if (standard && resources instanceof PDFDict) {
+    const baseName = standard.names[wanted] as string;
+    const dict = ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: baseName, ...(/^(Symbol|ZapfDingbats)$/.test(baseName) ? {} : { Encoding: 'WinAnsiEncoding' }) });
+    const ref: PDFRef = ctx.register(dict);
+    let target = ctx.lookup(resources.get(PDFName.of('Font')));
+    if (!(target instanceof PDFDict)) {
+      target = ctx.obj({});
+      resources.set(PDFName.of('Font'), target);
+    }
+    let n = 1;
+    while ((target as PDFDict).has(PDFName.of(`PWT${n}`))) n++;
+    (target as PDFDict).set(PDFName.of(`PWT${n}`), ref);
+    return { font: loadFont(ctx, ref), resource: `PWT${n}` };
+  }
+  throw refuse(`the document has no ${bold ? 'bold ' : ''}${italic ? 'italic ' : ''}${bold || italic ? 'version' : 'regular version'} of the font “${base.baseFont}” to use (a font that is only partly included in the file cannot be styled)`);
 }
 
 export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRequest, session: TextEditSession, block: TextRun[][]): { warnings: EditWarning[] } {
   const ctx = doc.context;
   const page = session.page;
   const streams = session.streams;
-  if (request.mergeAt !== undefined || /\n/.test(request.text)) throw refuse('this paragraph mixes fonts or colours, and splitting or joining such a paragraph is not supported yet');
+  if (!request.format && (request.mergeAt !== undefined || /\n/.test(request.text))) throw refuse('this paragraph mixes fonts or colours, and splitting or joining such a paragraph is not supported yet');
   const runs = block.flat();
 
   // Styles: one per distinct typeface and colour.
@@ -99,7 +167,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     const key = styleKey(r);
     if (idOf.has(key)) continue;
     idOf.set(key, styles.length);
-    styles.push({ id: styles.length, font: r.font, resource: r.fontResource, size: r.fontSize, fill: fillOperator(r) });
+    styles.push({ id: styles.length, font: r.font, resource: r.fontResource, size: r.fontSize, fill: fillOperator(r), key: `${r.font.ref ?? r.fontResource}|${r.style.split('|')[2]}` });
   }
   const styleOf = (r: TextRun): number => idOf.get(styleKey(r)) as number;
   const mainKey = dominantKey(runs) as string;
@@ -148,8 +216,8 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   }
   if (paragraphText(block.map(lineStr)) !== oldText) throw refuse('the paragraph could not be read character by character, so it cannot be changed safely');
 
-  const newText = request.text.replace(/\s+$/, '');
-  if (newText === oldText) throw refuse('the text is unchanged');
+  const newText = request.format ? oldText : request.text.replace(/\s+$/, '');
+  if (newText === oldText && !request.format) throw refuse('the text is unchanged');
   if (newText.trim().length === 0) throw refuse('the paragraph would be left empty; delete it with the object tools or leave some text');
 
   // New characters keep the style of the character they came from; inserted ones take the style of what they replace or precede.
@@ -173,6 +241,42 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     if (chosen === -1) chosen = styleOf(reference);
     for (let m = j; m < k; m++) newStyle[m] = chosen;
     j = k - 1;
+  }
+
+  // A change of formatting: the characters in the range get a new colour and/or the bold or italic version of their typeface.
+  const change = request.format;
+  if (change) {
+    if (!(change.from >= 0 && change.to > change.from && change.to <= newText.length)) throw refuse('nothing is selected to format');
+    if (change.color === undefined && change.bold === undefined && change.italic === undefined) throw refuse('no formatting was asked for');
+    const channel = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+    const derived = new Map<string, number>();
+    const derive = (id: number): number => {
+      const base = styles[id] as Style;
+      const cacheKey = String(id);
+      const known = derived.get(cacheKey);
+      if (known !== undefined) return known;
+      let font = base.font;
+      let resource = base.resource;
+      if (change.bold !== undefined || change.italic !== undefined) {
+        ({ font, resource } = variantFont(doc, leaf, base.font, base.resource, change.bold ?? isBoldFont(base.font), change.italic ?? isItalicFont(base.font)));
+      }
+      const fillWords = change.color ? ['rg', fmt(channel(change.color.r)), fmt(channel(change.color.g)), fmt(channel(change.color.b))] : null;
+      const fill = fillWords ? `${fillWords.slice(1).join(' ')} rg` : base.fill;
+      const colourKey = fillWords ? fillWords.join(' ') : base.key.slice(base.key.indexOf('|') + 1);
+      const next: Style = { id: styles.length, font, resource, size: base.size, fill, key: `${font.ref ?? resource}|${colourKey}` };
+      const same = styles.find((x) => x.key === next.key && x.resource === next.resource && x.fill === next.fill);
+      if (same) {
+        derived.set(cacheKey, same.id);
+        return same.id;
+      }
+      styles.push(next);
+      derived.set(cacheKey, next.id);
+      return next.id;
+    };
+    for (let j = change.from; j < change.to; j++) {
+      if (newText[j] === ' ') continue;
+      newStyle[j] = derive(newStyle[j] as number);
+    }
   }
 
   // Characters: codes and widths in their own fonts.
@@ -404,10 +508,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     return `${r.font.ref ?? r.fontResource}|${r.style.split('|')[2]}`;
   }
   function keyOfStyle(id: number): string {
-    const st = styles[id] as Style;
-    const run = runs.find((r) => styleOf(r) === id) as TextRun;
-    void st;
-    return `${run.font.ref ?? run.fontResource}|${run.style.split('|')[2]}`;
+    return (styles[id] as Style).key;
   }
   void oldLines;
   void groupLines;

@@ -173,5 +173,12 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 /* Paragraph editor: laid out like the page text it replaces, opaque so the old text beneath does not show through. */
 .pw-edittext { position: absolute; z-index: 5; box-sizing: content-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: #fff; white-space: pre-wrap; overflow-wrap: break-word; font-kerning: none; letter-spacing: 0; outline: none; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.55); pointer-events: auto; caret-color: #1d4ed8; }
 
+/* Format bar over the paragraph editor */
+.pw-formatbar { position: absolute; z-index: 6; display: flex; gap: 4px; align-items: center; padding: 3px 4px; background: #fff; border: 1px solid #c7cdd6; border-radius: 6px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); pointer-events: auto; }
+.pw-formatbar button { min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid #c7cdd6; border-radius: 4px; background: #f6f7f9; cursor: pointer; font: 600 13px system-ui, sans-serif; }
+.pw-formatbar button.pw-fmt-italic { font-style: italic; font-weight: 400; }
+.pw-formatbar button.pw-fmt-swatch { min-width: 20px; width: 20px; padding: 0; border-radius: 50%; }
+.pw-formatbar button:hover { border-color: #3b82f6; }
+
 /* Add text mode: empty page takes the click that places a new line of text */
 .pw-editlayer.is-adding { pointer-events: auto; cursor: text; }

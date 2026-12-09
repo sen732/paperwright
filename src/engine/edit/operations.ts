@@ -12,7 +12,7 @@ import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
 import { writeBookmarks } from './bookmarks';
 import { editLineText, editRunText } from './text-edit';
-import { editBlockText } from './text-block';
+import { editBlockText, formatBlockText } from './text-block';
 import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
@@ -103,6 +103,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Edit text';
     case 'replace-text':
       return 'Replace text';
+    case 'format-block':
+      return 'Format text';
     case 'object':
       return op.action.type === 'delete' ? 'Delete object' : op.action.type === 'replace-image' ? 'Replace image' : 'Move or resize object';
     case 'stamp':
@@ -319,6 +321,15 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const leaf = pages[i]?.node;
       if (!leaf) throw makeError('edit-failed');
       const outcome = editBlockText(doc, leaf, { page: i, lines: op.lines, text: op.text, ...(op.mergeAt !== undefined ? { mergeAt: op.mergeAt } : {}) });
+      warnings.push(...outcome.warnings);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'format-block': {
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      if (!leaf) throw makeError('edit-failed');
+      const outcome = formatBlockText(doc, leaf, { lines: op.lines, from: op.from, to: op.to, ...(op.color ? { color: op.color } : {}), ...(op.bold !== undefined ? { bold: op.bold } : {}), ...(op.italic !== undefined ? { italic: op.italic } : {}) });
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }

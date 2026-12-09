@@ -239,6 +239,11 @@ export function App() {
         } else if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => currentPage);
         else void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: target.line.runs, expected: target.line.texts, text }, () => currentPage);
       },
+      format: (page, block, from, to, change) => {
+        const { activeId: id, currentPage } = textCtx.current;
+        if (!id) return;
+        void controller.edit(id, { kind: 'format-block', page: page - 1, lines: block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), from, to, ...change }, () => currentPage);
+      },
       add: (page, x, y, text) => {
         const { activeId: id, currentPage } = textCtx.current;
         if (!id) return;

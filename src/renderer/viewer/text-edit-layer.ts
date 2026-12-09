@@ -14,6 +14,23 @@ export interface TextMerge {
   position: 'before' | 'after';
 }
 
+export interface TextFormat {
+  color?: { r: number; g: number; b: number };
+  bold?: boolean;
+  italic?: boolean;
+}
+
+/** The colours offered by the editor's format bar. */
+export const FORMAT_COLORS: Array<{ name: string; value: { r: number; g: number; b: number } }> = [
+  { name: 'Black', value: { r: 0, g: 0, b: 0 } },
+  { name: 'Dark grey', value: { r: 0.35, g: 0.35, b: 0.35 } },
+  { name: 'Red', value: { r: 0.8, g: 0, b: 0 } },
+  { name: 'Orange', value: { r: 0.9, g: 0.45, b: 0 } },
+  { name: 'Green', value: { r: 0, g: 0.5, b: 0.15 } },
+  { name: 'Blue', value: { r: 0, g: 0.2, b: 0.8 } },
+  { name: 'Purple', value: { r: 0.45, g: 0.1, b: 0.6 } },
+];
+
 export interface TextEditLayerOptions {
   /** The element that holds the viewers (one per open document). */
   host: HTMLElement;
@@ -23,6 +40,8 @@ export interface TextEditLayerOptions {
   commit(page: number, target: TextTarget, text: string, merge?: TextMerge): void;
   /** Adds a new line of text at a point (points on the page as shown, from its top left). */
   add(page: number, x: number, y: number, text: string): void;
+  /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text, leaving the text as it is. */
+  format(page: number, block: TextBlockInfo, from: number, to: number, change: TextFormat): void;
   /** Tells the reader something (why a piece of text cannot be edited). */
   note(message: string): void;
 }
@@ -40,6 +59,7 @@ export class TextEditLayer {
   private requested = new Set<string>();
   private on = false;
   private editor: HTMLTextAreaElement | null = null;
+  private bar: HTMLElement | null = null;
   private generation = 0;
   private lastKey = '';
   private adding = false;
@@ -342,6 +362,62 @@ export class TextEditLayer {
     });
     layer.append(area);
     this.editor = area;
+    // Format bar: bold, italic and colour for the selected characters (the whole paragraph when nothing is selected). It acts on the
+    // text as it is on the page, so a change typed but not yet applied has to be applied (Enter) first.
+    if (block) {
+      const apply = (change: TextFormat): void => {
+        if (done) return;
+        if (area.value !== text) {
+          this.options.note('Press Enter to apply your text change first; then format the text.');
+          area.focus({ preventScroll: true });
+          return;
+        }
+        const from = area.selectionStart === area.selectionEnd ? 0 : area.selectionStart;
+        const to = area.selectionStart === area.selectionEnd ? text.length : area.selectionEnd;
+        done = true;
+        this.closeEditor();
+        this.options.format(page, block, from, to, change);
+      };
+      const bar = doc.createElement('div');
+      bar.className = 'pw-formatbar';
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', 'Text formatting');
+      const wholeBold = block.bold && !block.mixedStyles;
+      const wholeItalic = block.italic && !block.mixedStyles;
+      const make = (label: string, title: string, change: () => TextFormat, extra = ''): HTMLButtonElement => {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.title = title;
+        b.setAttribute('aria-label', title);
+        if (extra) b.className = extra;
+        // Keep the focus (and the selection) in the editor: a click on the bar must not end the edit.
+        b.addEventListener('mousedown', (event) => event.preventDefault());
+        b.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          apply(change());
+        });
+        return b;
+      };
+      bar.append(make('B', 'Bold (Ctrl+B)', () => ({ bold: !wholeBold }), 'pw-fmt-bold'), make('I', 'Italic (Ctrl+I)', () => ({ italic: !wholeItalic }), 'pw-fmt-italic'));
+      for (const c of FORMAT_COLORS) {
+        const b = make('', `Colour: ${c.name}`, () => ({ color: c.value }), 'pw-fmt-swatch');
+        b.style.background = `rgb(${Math.round(c.value.r * 255)}, ${Math.round(c.value.g * 255)}, ${Math.round(c.value.b * 255)})`;
+        bar.append(b);
+      }
+      bar.style.left = s.left;
+      const barTop = parseFloat(s.top) - 34;
+      bar.style.top = `${barTop >= 0 ? barTop : parseFloat(s.top) + parseFloat(s.height || '0') + 6}px`;
+      layer.append(bar);
+      this.bar = bar;
+      area.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'b' || event.key === 'i')) {
+          event.preventDefault();
+          apply(event.key === 'b' ? { bold: !wholeBold } : { italic: !wholeItalic });
+        }
+      });
+    }
     fit();
     // The paragraph must break into the lines it has on the page, at the same words. The text is laid out in a hidden copy of the
     // editor at slightly different letter spacings, a measured step at a time within the same limit, and the spacing whose
@@ -515,6 +591,8 @@ export class TextEditLayer {
     const input = this.editor;
     this.editor = null;
     input?.remove();
+    this.bar?.remove();
+    this.bar = null;
   }
 
   private clear(): void {

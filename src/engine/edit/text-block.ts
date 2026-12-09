@@ -14,7 +14,7 @@ import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
 import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
 import { editMixedBlock } from './text-mixed';
-import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, paragraphText, smallCapsOf, styleKey, wrapParagraph } from './text-layout';
+import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, mixable, paragraphText, smallCapsOf, styleKey, wrapParagraph } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -33,6 +33,41 @@ export interface BlockEditRequest {
 }
 
 const fmt = (n: number): string => (Math.round(n * 1e6) / 1e6).toString();
+
+export interface FormatRequest {
+  lines: BlockEditRequest['lines'];
+  /** The characters of the paragraph's text (as the editor shows it) to change. */
+  from: number;
+  to: number;
+  color?: { r: number; g: number; b: number };
+  bold?: boolean;
+  italic?: boolean;
+}
+
+/** Changes the colour, weight or slant of part of a paragraph, keeping its text and everything around it. */
+export function formatBlockText(doc: PDFDocument, leaf: PDFDict, request: FormatRequest): { warnings: EditWarning[] } {
+  if (!Array.isArray(request.lines) || request.lines.length === 0) throw refuse('the paragraph is not described correctly');
+  const session = new TextEditSession(doc, leaf);
+  const byId = new Map(session.page.runs.map((r) => [r.id, r] as const));
+  const block: TextRun[][] = request.lines.map((line) => {
+    if (line.runs.length === 0 || line.runs.length !== line.texts.length) throw refuse('the paragraph is not described correctly');
+    return line.runs.map((id, i) => {
+      const run = byId.get(id);
+      if (!run) throw refuse('that text is no longer on the page');
+      if (run.text !== line.texts[i]) throw refuse('the text on the page is not what you were editing; it has changed');
+      if (!run.editable) throw refuse(run.reason ?? 'it is not editable');
+      return run;
+    });
+  });
+  const issue = blockIssue(block, session.page.runs);
+  if (issue) throw refuse(issue);
+  const runs = block.flat();
+  if (smallCapsOf(runs) !== null) throw refuse('small capitals cannot be restyled yet');
+  if (!mixable(runs) && new Set(runs.map((r) => styleKey(r))).size > 1) throw refuse('the paragraph mixes sizes or colour kinds that cannot be restyled safely');
+  if (!mixable(runs)) throw refuse('its text uses a font defined inside the page or a colour that is not a plain RGB, grey or CMYK colour, so it cannot be restyled safely');
+  const { from, to, color, bold, italic } = request;
+  return editMixedBlock(doc, leaf, { text: '', format: { from, to, ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}) } }, session, block);
+}
 
 export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEditRequest): { warnings: EditWarning[] } {
   const ctx = doc.context;
