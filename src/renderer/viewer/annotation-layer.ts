@@ -1,0 +1,326 @@
+/**
+ * The comment tools: over each rendered page a transparent layer takes drags and clicks and turns them into annotations.
+ * Text markup (highlight, underline, strikethrough, squiggly) follows the lines of text under the drag; the note and the text box
+ * ask for their text on the page; shapes, lines, arrows and freehand follow the pointer. Everything is measured in points on the
+ * page as displayed, from its top-left, which is what the engine takes.
+ */
+
+import type { AnnotationKind, AnnotationSpec, TextRunListing } from '../../engine/edit';
+
+export type AnnotationTool = AnnotationKind;
+
+export interface AnnotationStyle {
+  color: { r: number; g: number; b: number };
+  opacity: number;
+  author: string;
+}
+
+export interface AnnotationLayerOptions {
+  host: HTMLElement;
+  /** The text of pages (1-based), used to find the lines a text markup drag covers and the size of the page. */
+  list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
+  style(): AnnotationStyle;
+  create(page: number, spec: AnnotationSpec): void;
+  note(message: string): void;
+}
+
+interface PageLayer {
+  element: HTMLElement;
+  key: string;
+}
+type Pt = { x: number; y: number };
+const MARKUP: ReadonlySet<AnnotationKind> = new Set(['highlight', 'underline', 'strikeout', 'squiggly']);
+const SVG = 'http://www.w3.org/2000/svg';
+
+export class AnnotationLayer {
+  private readonly layers = new Map<HTMLElement, PageLayer>();
+  private readonly listings = new Map<string, TextRunListing>();
+  private requested = new Set<string>();
+  private tool: AnnotationTool | null = null;
+  private generation = 0;
+  private lastKey = '';
+  private editor: HTMLElement | null = null;
+  private busy = false;
+
+  constructor(private readonly options: AnnotationLayerOptions) {}
+
+  sync(params: { tool: AnnotationTool | null; key: string; pages: number[]; rotated: boolean; busy: boolean }): void {
+    const { tool, key, pages, rotated, busy } = params;
+    this.busy = busy;
+    if (tool === null || rotated) {
+      this.clear();
+      this.tool = null;
+      return;
+    }
+    this.tool = tool;
+    if (key !== this.lastKey) {
+      this.listings.clear();
+      this.requested.clear();
+      this.closeEditor();
+      // A layer from the previous state of the document must not take a gesture meant for the new one.
+      for (const layer of this.layers.values()) layer.element.remove();
+      this.layers.clear();
+      this.lastKey = key;
+      this.generation++;
+    }
+    const missing = pages.filter((p) => {
+      const id = `${key}#${p}`;
+      if (this.listings.has(id) || this.requested.has(id)) return false;
+      this.requested.add(id);
+      return true;
+    });
+    if (missing.length > 0) {
+      const generation = this.generation;
+      this.options
+        .list(missing, key)
+        .then((results) => {
+          if (generation !== this.generation) return;
+          for (const { page, listing } of results) this.listings.set(`${key}#${page + 1}`, listing);
+          this.paint(key, pages, busy);
+        })
+        .catch(() => {
+          for (const p of missing) this.requested.delete(`${key}#${p}`);
+        });
+    }
+    this.paint(key, pages, busy);
+  }
+
+  destroy(): void {
+    this.clear();
+  }
+
+  private paint(key: string, pages: number[], busy: boolean): void {
+    if (this.tool === null || key !== this.lastKey) return;
+    const host = this.options.host.querySelector<HTMLElement>('.pw-page-host:not([hidden])');
+    if (!host) return;
+    const wanted = new Set<HTMLElement>();
+    for (const page of pages) {
+      const element = host.querySelector<HTMLElement>(`.pw-page[data-page="${page}"]`);
+      const listing = this.listings.get(`${key}#${page}`);
+      if (!element || !listing) continue;
+      wanted.add(element);
+      const existing = this.layers.get(element);
+      if (existing && existing.key === key && existing.element.isConnected) {
+        existing.element.dataset.tool = this.tool;
+        existing.element.classList.toggle('is-busy', busy);
+        continue;
+      }
+      existing?.element.remove();
+      this.layers.set(element, this.build(element, page, listing, key, busy));
+    }
+    for (const [element, layer] of this.layers) {
+      if (!wanted.has(element) || !element.isConnected) {
+        layer.element.remove();
+        this.layers.delete(element);
+      }
+    }
+  }
+
+  private build(pageElement: HTMLElement, page: number, listing: TextRunListing, key: string, busy: boolean): PageLayer {
+    const doc = pageElement.ownerDocument;
+    const layer = doc.createElement('div');
+    layer.className = 'pw-annotlayer';
+    layer.dataset.page = String(page);
+    layer.dataset.tool = this.tool ?? '';
+    layer.classList.toggle('is-busy', busy);
+    const preview = doc.createElementNS(SVG, 'svg');
+    preview.setAttribute('class', 'pw-annot-preview');
+    layer.append(preview);
+
+    let start: Pt | null = null;
+    let points: Pt[] = [];
+    const scaleOf = (): number => pageElement.getBoundingClientRect().width / listing.pageWidth;
+    /** Pointer position in points on the page as displayed. */
+    const at = (event: PointerEvent): Pt => {
+      const r = pageElement.getBoundingClientRect();
+      const s = r.width / listing.pageWidth;
+      return { x: (event.clientX - r.left) / s, y: (event.clientY - r.top) / s };
+    };
+    const draw = (kind: AnnotationKind, a: Pt, b: Pt, path: Pt[]): void => {
+      const r = pageElement.getBoundingClientRect();
+      const s = scaleOf();
+      preview.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+      preview.replaceChildren();
+      const color = this.options.style().color;
+      const css = `rgb(${Math.round(color.r * 255)}, ${Math.round(color.g * 255)}, ${Math.round(color.b * 255)})`;
+      const add = (tag: string, attrs: Record<string, string>): void => {
+        const el = doc.createElementNS(SVG, tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        el.setAttribute('stroke', css);
+        el.setAttribute('fill', 'none');
+        el.setAttribute('stroke-width', '2');
+        preview.append(el);
+      };
+      const x = Math.min(a.x, b.x) * s;
+      const y = Math.min(a.y, b.y) * s;
+      const w = Math.abs(a.x - b.x) * s;
+      const h = Math.abs(a.y - b.y) * s;
+      if (kind === 'ink') add('polyline', { points: path.map((p) => `${p.x * s},${p.y * s}`).join(' ') });
+      else if (kind === 'line' || kind === 'arrow') add('line', { x1: String(a.x * s), y1: String(a.y * s), x2: String(b.x * s), y2: String(b.y * s) });
+      else if (kind === 'circle') add('ellipse', { cx: String(x + w / 2), cy: String(y + h / 2), rx: String(w / 2), ry: String(h / 2) });
+      else add('rect', { x: String(x), y: String(y), width: String(w), height: String(h), 'stroke-dasharray': MARKUP.has(kind) ? '4 3' : '0' });
+    };
+
+    layer.addEventListener('pointerdown', (event) => {
+      if (this.tool === null || this.busy || event.button !== 0) return;
+      if ((event.target as HTMLElement).closest('.pw-annot-editor')) return;
+      this.closeEditor();
+      event.preventDefault();
+      layer.setPointerCapture(event.pointerId);
+      start = at(event);
+      points = [start];
+    });
+    layer.addEventListener('pointermove', (event) => {
+      if (!start || this.tool === null) return;
+      const here = at(event);
+      if (this.tool === 'ink') points.push(here);
+      else points = [start, here];
+      draw(this.tool, start, here, points);
+    });
+    const finish = (event: PointerEvent): void => {
+      if (!start || this.tool === null) return;
+      const tool = this.tool;
+      const a = start;
+      const b = at(event);
+      start = null;
+      preview.replaceChildren();
+      if (layer.hasPointerCapture(event.pointerId)) layer.releasePointerCapture(event.pointerId);
+      const moved = Math.hypot(b.x - a.x, b.y - a.y) * scaleOf() >= 4;
+      this.finishGesture(layer, pageElement, page, listing, tool, a, b, moved, tool === 'ink' ? points : [a, b]);
+      points = [];
+    };
+    layer.addEventListener('pointerup', finish);
+    layer.addEventListener('pointercancel', () => {
+      start = null;
+      points = [];
+      preview.replaceChildren();
+    });
+    pageElement.append(layer);
+    return { element: layer, key };
+  }
+
+  private finishGesture(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, tool: AnnotationKind, a: Pt, b: Pt, moved: boolean, path: Pt[]): void {
+    const style = this.options.style();
+    const common = { kind: tool, color: style.color, opacity: style.opacity, author: style.author, contents: '' };
+    const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+    if (MARKUP.has(tool)) {
+      if (!moved) {
+        this.options.note('Drag across the text you want to mark.');
+        return;
+      }
+      const rects = markupRects(listing, a, b);
+      if (rects.length === 0) {
+        this.options.note('There is no text there to mark. Drag across some text.');
+        return;
+      }
+      this.options.create(page, { ...common, rects });
+      return;
+    }
+    switch (tool) {
+      case 'note':
+        this.ask(layer, pageElement, listing, { x: a.x, y: a.y, width: 20, height: 20 }, 'Comment', (text) => this.options.create(page, { ...common, contents: text, rects: [{ x: a.x, y: a.y, width: 20, height: 20 }] }), { x: a.x, y: a.y + 24 });
+        return;
+      case 'freetext': {
+        const r = moved && box.width >= 20 && box.height >= 14 ? box : { x: a.x, y: a.y, width: 200, height: 50 };
+        this.ask(layer, pageElement, listing, r, 'Text', (text) => this.options.create(page, { ...common, contents: text, rects: [r], fontSize: 12 }), { x: r.x, y: r.y }, true);
+        return;
+      }
+      case 'square':
+      case 'circle':
+        if (!moved || box.width < 3 || box.height < 3) return this.options.note('Drag to draw the shape.');
+        this.options.create(page, { ...common, rects: [box], width: 2 });
+        return;
+      case 'line':
+      case 'arrow':
+        if (!moved) return this.options.note('Drag to draw the line.');
+        this.options.create(page, { ...common, points: [a, b], width: 2 });
+        return;
+      case 'ink': {
+        if (path.length < 2 || !moved) return;
+        // Thin out the points: a point every couple of screen pixels is plenty.
+        const thin = path.filter((p, i) => i === 0 || i === path.length - 1 || Math.hypot(p.x - (path[i - 1] as Pt).x, p.y - (path[i - 1] as Pt).y) * (pageElement.getBoundingClientRect().width / listing.pageWidth) >= 1.5);
+        this.options.create(page, { ...common, strokes: [thin.length >= 2 ? thin : path], width: 2 });
+        return;
+      }
+    }
+  }
+
+  /** A small text box on the page for the comment (or the text of a text box); Enter keeps it, Escape drops it. */
+  private ask(layer: HTMLElement, pageElement: HTMLElement, listing: TextRunListing, where: { x: number; y: number; width: number; height: number }, label: string, done: (text: string) => void, at: Pt, fill = false): void {
+    this.closeEditor();
+    const doc = layer.ownerDocument;
+    const s = pageElement.getBoundingClientRect().width / listing.pageWidth;
+    const area = doc.createElement('textarea');
+    area.className = 'pw-annot-editor';
+    area.setAttribute('aria-label', label);
+    area.placeholder = label === 'Comment' ? 'Type your comment, then press Enter' : 'Type the text, then press Enter';
+    const st = area.style;
+    st.left = `${at.x * s}px`;
+    st.top = `${at.y * s}px`;
+    st.width = `${(fill ? where.width : 220) * s}px`;
+    st.height = `${(fill ? where.height : 64) * s}px`;
+    if (fill) st.fontSize = `${12 * s}px`;
+    let finished = false;
+    const end = (keep: boolean): void => {
+      if (finished) return;
+      finished = true;
+      const text = area.value.trim();
+      this.closeEditor();
+      if (keep && text.length > 0) done(text);
+    };
+    area.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) (event.preventDefault(), end(true));
+      else if (event.key === 'Escape') (event.preventDefault(), end(false));
+    });
+    area.addEventListener('blur', () => end(true));
+    area.addEventListener('pointerdown', (event) => event.stopPropagation());
+    layer.append(area);
+    this.editor = area;
+    area.focus({ preventScroll: true });
+  }
+
+  private closeEditor(): void {
+    const e = this.editor;
+    this.editor = null;
+    e?.remove();
+  }
+
+  private clear(): void {
+    this.closeEditor();
+    for (const layer of this.layers.values()) layer.element.remove();
+    this.layers.clear();
+    this.lastKey = '';
+    this.listings.clear();
+    this.requested.clear();
+    this.generation++;
+  }
+}
+
+/** The part of each line of text that a drag from `a` to `b` covers (boxes in points on the displayed page). */
+export function markupRects(listing: TextRunListing, a: Pt, b: Pt): Array<{ x: number; y: number; width: number; height: number }> {
+  const top = a.y <= b.y ? a : b;
+  const bottom = a.y <= b.y ? b : a;
+  const covered = listing.lines
+    .filter((l) => l.text.trim() !== '' && l.rect.width > 0)
+    .filter((l) => {
+      const overlap = Math.min(l.rect.y + l.rect.height, bottom.y) - Math.max(l.rect.y, top.y);
+      // A drag no taller than a line (along the text) marks the line it touches; a taller one marks the lines it mostly covers.
+      return overlap > 0 && (bottom.y - top.y < l.rect.height || overlap > 0.4 * l.rect.height);
+    })
+    .sort((p, q) => p.rect.y - q.rect.y || p.rect.x - q.rect.x);
+  const out: Array<{ x: number; y: number; width: number; height: number }> = [];
+  covered.forEach((l, i) => {
+    const left = l.rect.x;
+    const right = l.rect.x + l.rect.width;
+    let x0 = left;
+    let x1 = right;
+    if (covered.length === 1) {
+      x0 = Math.max(left, Math.min(a.x, b.x));
+      x1 = Math.min(right, Math.max(a.x, b.x));
+    } else if (i === 0) x0 = Math.max(left, top.x);
+    else if (i === covered.length - 1) x1 = Math.min(right, bottom.x);
+    if (x1 - x0 >= 1) out.push({ x: x0, y: l.rect.y, width: x1 - x0, height: l.rect.height });
+  });
+  return out;
+}

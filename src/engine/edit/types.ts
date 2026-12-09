@@ -62,6 +62,28 @@ export interface CropMargins {
   left: number;
 }
 
+export type AnnotationKind = 'highlight' | 'underline' | 'strikeout' | 'squiggly' | 'note' | 'freetext' | 'square' | 'circle' | 'line' | 'arrow' | 'ink';
+
+/** A comment or mark to put on a page. Coordinates are points on the page as displayed, from its top-left corner. */
+export interface AnnotationSpec {
+  kind: AnnotationKind;
+  color: { r: number; g: number; b: number };
+  /** 0 < opacity <= 1. */
+  opacity: number;
+  contents: string;
+  author: string;
+  /** Text markup: one box per line of text. Note: its first box's top-left is where the icon goes. Text box, square, circle: the first box. */
+  rects?: Array<{ x: number; y: number; width: number; height: number }>;
+  /** Line and arrow: the two end points (an arrow points at the second). */
+  points?: Array<{ x: number; y: number }>;
+  /** Freehand drawing: one list of points per stroke. */
+  strokes?: Array<Array<{ x: number; y: number }>>;
+  /** Stroke width in points (lines, shapes, freehand, underline); default 1.5. */
+  width?: number;
+  /** Text box: size of the text in points; default 12. */
+  fontSize?: number;
+}
+
 export type EditOperation =
   | { kind: 'rotate'; pages: number[]; /** Clockwise degrees; a multiple of 90. */ degrees: number }
   | { kind: 'delete'; pages: number[] }
@@ -88,6 +110,13 @@ export type EditOperation =
   /** Replaces every occurrence of `find` in the editable text of the pages (all pages when `pages` is left out). */
   | { kind: 'replace-text'; find: string; replace: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { kind: 'stamp'; pages: number[]; specs: StampSpec[] }
+  /** Adds annotations (comments, highlights, shapes) to a page, each with an appearance every PDF reader draws. */
+  | { kind: 'annotate'; page: number; specs: AnnotationSpec[] }
+  /** Changes the text, colour or opacity of an annotation (identified by `id` from the annotation list). */
+  | { kind: 'edit-annotation'; page: number; id: string; contents?: string; color?: { r: number; g: number; b: number }; opacity?: number }
+  | { kind: 'delete-annotation'; page: number; ids: string[] }
+  /** Draws annotations into the page content and removes them as annotations (pages: all when left out). */
+  | { kind: 'flatten-annotations'; pages?: number[] }
   | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean };
 
 export interface EditResult {

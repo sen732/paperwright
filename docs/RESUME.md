@@ -24,7 +24,7 @@ Historical resume text (2026-12-02 and before) is in git history; `docs/STATUS.m
 
 ## Next exact task
 Formatting controls and remaining text-editing scope: (1) size control and words of another size inside a paragraph (`mixable` currently requires one size); (2) paragraph split/merge inside mixed paragraphs; (3) text inside form XObjects. Then continue with MASTER-VISION areas not yet started (annotations, forms, redaction, OCR, conversions, signatures, ...) in that order of editing value.
-Done on the dev branch: paragraph split (Shift+Enter) and merge (Backspace/Delete); mixed typefaces/colours inside a paragraph; Add text (new text boxes); Replace text across the document; format bar (colour/bold/italic, `format-block`) (see PHASE-2-EDITING.md).
+Done on the dev branch: paragraph split (Shift+Enter) and merge (Backspace/Delete); mixed typefaces/colours inside a paragraph; Add text (new text boxes); Replace text across the document; format bar (colour/bold/italic, `format-block`); annotations engine + comment tools + Comments panel (see PHASE-2-EDITING.md).
 
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.

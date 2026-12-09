@@ -1,3 +1,28 @@
+import type { AnnotationKind } from '../../engine/edit';
+
+export const ANNOTATION_TOOLS: Array<{ kind: AnnotationKind; label: string; hint: string }> = [
+  { kind: 'highlight', label: 'Highlight', hint: 'Drag across text to highlight it' },
+  { kind: 'underline', label: 'Underline', hint: 'Drag across text to underline it' },
+  { kind: 'strikeout', label: 'Strikethrough', hint: 'Drag across text to strike it through' },
+  { kind: 'squiggly', label: 'Squiggly', hint: 'Drag across text to mark it with a wavy underline' },
+  { kind: 'note', label: 'Note', hint: 'Click where the sticky note goes, then type the comment' },
+  { kind: 'freetext', label: 'Text box', hint: 'Drag a box and type text into it' },
+  { kind: 'square', label: 'Rectangle', hint: 'Drag to draw a rectangle' },
+  { kind: 'circle', label: 'Ellipse', hint: 'Drag to draw an ellipse' },
+  { kind: 'line', label: 'Line', hint: 'Drag to draw a line' },
+  { kind: 'arrow', label: 'Arrow', hint: 'Drag to draw an arrow' },
+  { kind: 'ink', label: 'Draw', hint: 'Draw freehand with the pointer' },
+];
+export const ANNOTATION_COLORS: Array<{ name: string; value: { r: number; g: number; b: number } }> = [
+  { name: 'Yellow', value: { r: 1, g: 0.9, b: 0 } },
+  { name: 'Red', value: { r: 0.85, g: 0.05, b: 0.05 } },
+  { name: 'Green', value: { r: 0.1, g: 0.65, b: 0.2 } },
+  { name: 'Blue', value: { r: 0.1, g: 0.3, b: 0.9 } },
+  { name: 'Orange', value: { r: 1, g: 0.55, b: 0 } },
+  { name: 'Purple', value: { r: 0.5, g: 0.15, b: 0.7 } },
+  { name: 'Black', value: { r: 0, g: 0, b: 0 } },
+];
+
 export interface PageToolbarProps {
   enabled: boolean;
   /** Why editing is unavailable, shown as a tooltip and banner. */
@@ -37,12 +62,23 @@ export interface PageToolbarProps {
   onToggleAddText(): void;
   editingObjects: boolean;
   onToggleEditObjects(): void;
+  commentBar: boolean;
+  onToggleCommentBar(): void;
+  annotTool: AnnotationKind | null;
+  onAnnotTool(tool: AnnotationKind | null): void;
+  annotColor: string;
+  onAnnotColor(name: string): void;
+  annotOpacity: number;
+  onAnnotOpacity(opacity: number): void;
+  onShowComments(): void;
+  onFlattenComments(): void;
 }
 
 export function PageToolbar(p: PageToolbarProps) {
   const off = !p.enabled || p.busy;
   const noPages = off || !p.hasSelection;
   return (
+    <>
     <div className="pw-toolbar pw-pagebar" role="toolbar" aria-label="Page editing toolbar">
       <div className="pw-group" role="group" aria-label="File">
         <button type="button" disabled={!p.enabled || p.busy || !p.dirty} onClick={p.onSave} title="Save (Ctrl+S)">
@@ -111,6 +147,9 @@ export function PageToolbar(p: PageToolbarProps) {
         <button type="button" disabled={off || !p.editingText} aria-pressed={p.addingText} onClick={p.onToggleAddText} title="Click an empty place on the page to type a new line of text there (Edit text must be on)">
           Add text
         </button>
+        <button type="button" disabled={!p.enabled} aria-pressed={p.commentBar} onClick={p.onToggleCommentBar} title="Show the comment and mark-up tools">
+          Comment
+        </button>
         <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
           Edit objects
         </button>
@@ -133,5 +172,35 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
       </div>
     </div>
+    {p.commentBar && (
+      <div className="pw-toolbar pw-pagebar pw-commentbar" role="toolbar" aria-label="Comment and mark-up tools" data-testid="comment-bar">
+        {ANNOTATION_TOOLS.map((t) => (
+          <button key={t.kind} type="button" disabled={off} aria-pressed={p.annotTool === t.kind} onClick={() => p.onAnnotTool(p.annotTool === t.kind ? null : t.kind)} title={t.hint}>
+            {t.label}
+          </button>
+        ))}
+        <select aria-label="Comment colour" value={p.annotColor} onChange={(e) => p.onAnnotColor(e.target.value)} disabled={off}>
+          {ANNOTATION_COLORS.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Comment opacity" value={String(p.annotOpacity)} onChange={(e) => p.onAnnotOpacity(Number(e.target.value))} disabled={off}>
+          {[1, 0.75, 0.5, 0.25].map((o) => (
+            <option key={o} value={String(o)}>
+              {Math.round(o * 100)}%
+            </option>
+          ))}
+        </select>
+        <button type="button" disabled={!p.enabled} onClick={p.onShowComments} title="Show the list of comments">
+          Comments
+        </button>
+        <button type="button" disabled={off} onClick={p.onFlattenComments} title="Draw all comments and marks into the pages so they can no longer be changed or removed">
+          Flatten comments
+        </button>
+      </div>
+    )}
+    </>
   );
 }

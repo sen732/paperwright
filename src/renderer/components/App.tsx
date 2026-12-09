@@ -6,14 +6,16 @@ import { DocumentStore } from '../state/document-store';
 import { openFiles, readBrowserFiles, type OpenFileInput } from '../state/open-files';
 import { ViewRegistry } from '../state/view-registry';
 import { InfoPanel } from './InfoPanel';
-import { PageToolbar } from './PageToolbar';
+import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { HeaderFooterDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
-import { defaultEditRunner, type StampSpec } from '../../engine/edit';
+import { AnnotationLayer } from '../viewer/annotation-layer';
+import { CommentsPanel } from './CommentsPanel';
+import { defaultEditRunner, type AnnotationKind, type StampSpec } from '../../engine/edit';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -59,7 +61,21 @@ export function App() {
   const [editText, setEditText] = useState(false);
   const [addText, setAddText] = useState(false);
   const [editObjects, setEditObjects] = useState(false);
-  const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks'>('pages');
+  const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks' | 'comments'>('pages');
+  const [commentBar, setCommentBar] = useState(false);
+  const [annotTool, setAnnotTool] = useState<AnnotationKind | null>(null);
+  const [annotColor, setAnnotColor] = useState('Yellow');
+  const [annotOpacity, setAnnotOpacity] = useState(1);
+  const [author, setAuthor] = useState(() => {
+    try {
+      return window.localStorage.getItem('pw.author') ?? 'Reviewer';
+    } catch {
+      return 'Reviewer';
+    }
+  });
+  const colorTouched = useRef(false);
+  const annotStyle = useRef({ color: ANNOTATION_COLORS[0]!.value, opacity: 1, author: 'Reviewer' });
+  annotStyle.current = { color: (ANNOTATION_COLORS.find((c) => c.name === annotColor) ?? ANNOTATION_COLORS[0]!).value, opacity: annotOpacity, author: author.trim() || 'Reviewer' };
 
   // Create the registry once the host elements exist.
   useEffect(() => {
@@ -263,6 +279,30 @@ export function App() {
       textLayerRef.current = null;
     };
   }, [controller, store]);
+  const annotLayerRef = useRef<AnnotationLayer | null>(null);
+  useEffect(() => {
+    const host = pageParentRef.current;
+    if (!host) return undefined;
+    const layer = new AnnotationLayer({
+      host,
+      list: async (pages, key) => {
+        const bytes = textCtx.current.activeDoc?.edit?.bytes;
+        if (!bytes) return [];
+        return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
+      },
+      style: () => annotStyle.current,
+      create: (page, spec) => {
+        const { activeId: id, currentPage } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => currentPage);
+      },
+      note: (message) => store.setNotice(message),
+    });
+    annotLayerRef.current = layer;
+    return () => {
+      layer.destroy();
+      annotLayerRef.current = null;
+    };
+  }, [controller, store]);
   const objectLayerRef = useRef<ObjectEditLayer | null>(null);
   useEffect(() => {
     const host = pageParentRef.current;
@@ -287,6 +327,16 @@ export function App() {
     };
   }, [controller, store]);
   const renderedKey = (viewerState?.renderedPages ?? []).join(',');
+  useEffect(() => {
+    annotLayerRef.current?.sync({
+      tool: editable && activeId !== null ? annotTool : null,
+      key: `${activeId}:${editState?.revision ?? 0}`,
+      pages: viewerState?.renderedPages ?? [],
+      rotated: (viewerState?.rotation ?? 0) !== 0,
+      busy,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annotTool, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
   useEffect(() => {
     objectLayerRef.current?.sync({
       enabled: editObjects && editable && activeId !== null,
@@ -469,14 +519,45 @@ export function App() {
         addingText={addText && editText}
         onToggleAddText={() => setAddText((v) => !v)}
         onToggleEditText={() => {
+          setAnnotTool(null);
           setAddText(false);
           setEditText((v) => !v);
           setEditObjects(false);
         }}
+        commentBar={commentBar}
+        onToggleCommentBar={() => {
+          if (commentBar) setAnnotTool(null);
+          setCommentBar((v) => !v);
+        }}
+        annotTool={annotTool}
+        onAnnotTool={(tool) => {
+          setAnnotTool(tool);
+          if (tool) {
+            setCommentBar(true);
+            setEditText(false);
+            setAddText(false);
+            setEditObjects(false);
+            // Highlighters are yellow, everything else red, until the reader picks a colour.
+            if (!colorTouched.current) setAnnotColor(tool === 'highlight' ? 'Yellow' : 'Red');
+          }
+        }}
+        annotColor={annotColor}
+        onAnnotColor={(name) => {
+          colorTouched.current = true;
+          setAnnotColor(name);
+        }}
+        annotOpacity={annotOpacity}
+        onAnnotOpacity={setAnnotOpacity}
+        onShowComments={() => {
+          setShowThumbs(true);
+          setSidebarTab('comments');
+        }}
+        onFlattenComments={() => runEdit({ kind: 'flatten-annotations' })}
         editingObjects={editObjects}
         onToggleEditObjects={() => {
           setEditObjects((v) => !v);
           setEditText(false);
+          setAnnotTool(null);
         }}
       />
       {readOnlyReason && (
@@ -499,7 +580,7 @@ export function App() {
         </div>
       )}
       <div className="pw-body">
-        <aside className={`pw-sidebar${sidebarTab === 'bookmarks' ? ' pw-sidebar-wide' : ''}`} hidden={!showThumbs || snapshot.documents.length === 0}>
+        <aside className={`pw-sidebar${sidebarTab !== 'pages' ? ' pw-sidebar-wide' : ''}`} hidden={!showThumbs || snapshot.documents.length === 0}>
           <div className="pw-sidebar-tabs" role="group" aria-label="Sidebar view">
             <button type="button" aria-pressed={sidebarTab === 'pages'} onClick={() => setSidebarTab('pages')}>
               Pages
@@ -507,8 +588,33 @@ export function App() {
             <button type="button" aria-pressed={sidebarTab === 'bookmarks'} onClick={() => setSidebarTab('bookmarks')}>
               Bookmarks
             </button>
+            <button type="button" aria-pressed={sidebarTab === 'comments'} onClick={() => setSidebarTab('comments')}>
+              Comments
+            </button>
           </div>
           <div ref={thumbParentRef} className="pw-thumb-parent" hidden={sidebarTab !== 'pages'} />
+          {sidebarTab === 'comments' && activeDoc && activeId && (
+            <CommentsPanel
+              docId={activeId}
+              documentKey={`${activeId}:${editState?.revision ?? 0}`}
+              getBytes={() => activeDoc.edit?.bytes ?? null}
+              editable={editable}
+              busy={busy}
+              author={author}
+              onAuthor={(name) => {
+                setAuthor(name);
+                try {
+                  window.localStorage.setItem('pw.author', name);
+                } catch {
+                  /* not remembered */
+                }
+              }}
+              onGoTo={(page) => view?.viewer.goToPage(page)}
+              onChange={(page, id, contents) => runEdit({ kind: 'edit-annotation', page, id, contents })}
+              onDelete={(page, id) => runEdit({ kind: 'delete-annotation', page, ids: [id] })}
+              onFlatten={() => runEdit({ kind: 'flatten-annotations' })}
+            />
+          )}
           {sidebarTab === 'bookmarks' && activeDoc && activeId && (
             <BookmarksPanel
               docId={activeId}

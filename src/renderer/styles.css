@@ -182,3 +182,19 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 
 /* Add text mode: empty page takes the click that places a new line of text */
 .pw-editlayer.is-adding { pointer-events: auto; cursor: text; }
+
+/* Comment tools */
+.pw-annotlayer { position: absolute; inset: 0; z-index: 7; cursor: crosshair; touch-action: none; }
+.pw-annotlayer.is-busy { cursor: progress; }
+.pw-annot-preview { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pw-annot-editor { position: absolute; z-index: 8; box-sizing: border-box; resize: none; padding: 4px; font: 12px/1.2 Helvetica, Arial, sans-serif; background: #fffde7; border: 1px solid #d4a800; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+.pw-comments { padding: 8px; overflow: auto; flex: 1 1 auto; min-height: 0; }
+.pw-comments-author { display: block; font-size: 12px; margin-bottom: 8px; }
+.pw-comments-author input { width: 100%; box-sizing: border-box; margin-top: 2px; }
+.pw-comment-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.pw-comment { border: 1px solid var(--border); border-radius: 6px; padding: 6px; margin-bottom: 6px; background: var(--bg); }
+.pw-comment-head { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 0; cursor: pointer; font-size: 12px; }
+.pw-comment-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; border: 1px solid rgba(0, 0, 0, 0.3); }
+.pw-comment-text { margin: 4px 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pw-comment-actions { display: flex; gap: 6px; margin-top: 4px; }
+.pw-comment textarea { width: 100%; box-sizing: border-box; }

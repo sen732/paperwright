@@ -19,6 +19,7 @@ import type { DocumentAnalysis } from '../../engine/edit/analyze';
 import type { BookmarkTree } from '../../engine/edit/bookmarks';
 import type { TextRunListing } from '../../engine/edit/text-edit';
 import type { ObjectListing } from '../../engine/edit/object-edit';
+import type { AnnotationInfo } from '../../engine/edit/annotations';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
 import { PaperwrightError, USER_MESSAGES, makeError, type PaperwrightErrorCode } from '../../shared/errors';
@@ -79,6 +80,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'text-runs', bytes, pages, key }, options) as Promise<Array<{ page: number; listing: TextRunListing }>>;
   }
 
+  listAnnotations(bytes: Uint8Array, options: RunOptions = {}): Promise<AnnotationInfo[]> {
+    return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
+  }
+
   readBookmarks(bytes: Uint8Array, options: RunOptions = {}): Promise<BookmarkTree> {
     return this.submit({ type: 'bookmarks', bytes }, options) as Promise<BookmarkTree>;
   }
@@ -125,6 +130,8 @@ export class WorkerEditRunner implements EditRunner {
     switch (task.type) {
       case 'analyze':
         return inline.analyze(task.bytes, options);
+      case 'annotation-list':
+        return inline.listAnnotations(task.bytes, options);
       case 'bookmarks':
         return inline.readBookmarks(task.bytes, options);
       case 'text-runs':

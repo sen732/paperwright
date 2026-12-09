@@ -16,6 +16,7 @@ import { editBlockText, formatBlockText } from './text-block';
 import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
+import { addAnnotation, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
 import { createBlankLeaf, rebuildPageTree } from './page-tree';
 import { clearDeadStructureLinks, repairStructureTree } from './repair';
@@ -103,6 +104,14 @@ export function describeOperation(op: EditOperation): string {
       return 'Edit text';
     case 'replace-text':
       return 'Replace text';
+    case 'annotate':
+      return op.specs.length === 1 ? 'Add comment' : `Add ${op.specs.length} comments`;
+    case 'edit-annotation':
+      return 'Edit comment';
+    case 'delete-annotation':
+      return op.ids.length === 1 ? 'Delete comment' : `Delete ${op.ids.length} comments`;
+    case 'flatten-annotations':
+      return 'Flatten comments';
     case 'format-block':
       return 'Format text';
     case 'object':
@@ -351,6 +360,42 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
     case 'bookmarks': {
       writeBookmarks(doc, op.tree);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'annotate': {
+      if (!Array.isArray(op.specs) || op.specs.length === 0 || op.specs.length > 200) throw invalidSelection('between 1 and 200 annotations can be added at once');
+      op.specs.forEach(validateAnnotation);
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      const leafRef = refs[i];
+      if (!leaf || !leafRef) throw makeError('edit-failed');
+      for (const spec of op.specs) await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'edit-annotation': {
+      const selection = normalizeSelection([op.page], n);
+      const leaf = pages[selection[0] as number]?.node;
+      if (!leaf) throw makeError('edit-failed');
+      await updateAnnotation(doc, leaf, op.id, { ...(op.contents !== undefined ? { contents: op.contents } : {}), ...(op.color ? { color: op.color } : {}), ...(op.opacity !== undefined ? { opacity: op.opacity } : {}) });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'delete-annotation': {
+      const selection = normalizeSelection([op.page], n);
+      const leaf = pages[selection[0] as number]?.node;
+      if (!leaf) throw makeError('edit-failed');
+      deleteAnnotations(doc, leaf, op.ids);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'flatten-annotations': {
+      const selection = op.pages ? normalizeSelection(op.pages, n) : identity;
+      const changed: number[] = [];
+      for (const i of selection) {
+        const leaf = pages[i]?.node;
+        if (!leaf) throw makeError('edit-failed');
+        if (flattenAnnotations(doc, leaf, warnings) > 0) changed.push(i);
+      }
+      if (changed.length === 0) throw invalidSelection('there are no comments or marks to flatten on these pages');
+      return { leaves: refs, pageMap: identity, inPlace: true, changed, warnings };
     }
     case 'stamp': {
       if (!Array.isArray(op.specs) || op.specs.length === 0 || op.specs.length > 12) throw invalidSelection('between 1 and 12 pieces of text can be added at once');
