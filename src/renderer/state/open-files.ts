@@ -7,7 +7,8 @@ import { EditSession } from '../../engine/edit';
 import type { PdfEngine } from '../../engine/pdf/engine';
 import { PaperwrightError, classifyPdfError, USER_MESSAGES } from '../../shared/errors';
 import { assertPdfBytes } from '../../shared/pdf-bytes';
-import { decryptBytes, markProtected } from '../../engine/security/document';
+import { decryptBytes, isEncrypted, markProtected, type Decrypted, type ProtectionState } from '../../engine/security/document';
+import type { Access } from '../../engine/security/permissions';
 import type { DocumentStore } from './document-store';
 
 /** Asked for the password of a protected file; resolves to null when the reader gives up. */
@@ -38,27 +39,28 @@ export async function openFileBytes(
   engine: PdfEngine,
   store: DocumentStore,
   file: OpenFileInput,
-  extra: { passwords?: { user: string; owner: string }; viewOnly?: boolean } = {},
+  extra: { protection?: ProtectionState; access?: Access; method?: string } = {},
 ): Promise<OpenFailure | null> {
   try {
     assertPdfBytes(file.data);
+    if (!extra.protection && askPassword && (await isEncrypted(file.data))) return await openProtected(engine, store, file);
     let session;
     try {
       session = await engine.open(file.data);
     } catch (error) {
       const code = (error instanceof PaperwrightError ? error : classifyPdfError(error)).code;
       if ((code !== 'password-required' && code !== 'incorrect-password') || !askPassword) throw error;
-      return await openProtected(engine, store, file, code === 'incorrect-password');
+      return await openProtected(engine, store, file);
     }
     try {
       const info = await session.getInfo();
       let edit: EditSession | null = null;
       try {
-        edit = extra.viewOnly ? null : await EditSession.open(file.data);
+        edit = await EditSession.open(file.data);
       } catch {
         edit = null; // viewing still works; editing is simply unavailable
       }
-      store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info, fileId: file.fileId ?? null, edit, ...(extra.passwords ? { passwords: extra.passwords } : {}) });
+      store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info, fileId: file.fileId ?? null, edit, ...(extra.protection ? { protection: extra.protection, savesProtected: true } : {}), ...(extra.access ? { access: extra.access } : {}), ...(extra.method ? { encryptionMethod: extra.method } : {}) });
     } catch (error) {
       await session.destroy();
       throw error;
@@ -70,31 +72,55 @@ export async function openFileBytes(
   }
 }
 
-/** Asks for the password, unlocks the file in memory and opens it; saving writes it protected again (with the same password) unless the reader removes the protection. */
-async function openProtected(engine: PdfEngine, store: DocumentStore, file: OpenFileInput, wrong: boolean): Promise<OpenFailure | null> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const password = await askPassword!(file.name, wrong || attempt > 0);
-    if (password === null) return { name: file.name, message: 'The password was not entered, so the file was not opened.' };
+/**
+ * Unlocks a protected file: the empty password first (many files only restrict permissions), then the reader's
+ * password, up to five tries. Returns the failure message when the reader gives up or the file cannot be unlocked.
+ */
+export async function unlockWithPrompts(name: string, data: Uint8Array): Promise<Decrypted | OpenFailure> {
+  let wrong = false;
+  let password = '';
+  for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      const unlocked = await decryptBytes(file.data, password);
-      const canEdit = unlocked.openedAs === 'owner' || unlocked.permissions.modify;
-      const marked = await markProtected(unlocked.bytes, unlocked.permissions, 'aes256');
-      const failure = await openFileBytes(engine, store, { ...file, data: marked }, { passwords: { user: password, owner: password }, viewOnly: !canEdit });
-      if (!failure) {
-        store.setNotice(
-          canEdit
-            ? 'This document is password protected. It is open unlocked; saving keeps it protected with the password you entered (as both the opening and the permissions password). Use Protect… in the Comment row to change that.'
-            : 'This document is password protected and its permissions do not allow editing, so it is open for viewing only. Open it with the owner password to edit it.',
-        );
-      }
-      return failure;
+      return await decryptBytes(data, password);
     } catch (error) {
       const e = error instanceof PaperwrightError ? error : classifyPdfError(error);
-      if (e.code === 'incorrect-password' || e.code === 'password-required') continue;
-      return { name: file.name, message: e.userMessage || USER_MESSAGES[e.code] };
+      if (e.code !== 'incorrect-password' && e.code !== 'password-required') return { name, message: e.userMessage || USER_MESSAGES[e.code] };
     }
+    if (!askPassword) return { name, message: USER_MESSAGES['password-required'] };
+    if (attempt > 0) wrong = true;
+    const typed = await askPassword(name, wrong);
+    password = '';
+    if (typed === null) return { name, message: 'The password was not entered, so the file was not opened.' };
+    password = typed;
   }
-  return { name: file.name, message: USER_MESSAGES['incorrect-password'] };
+  return { name, message: USER_MESSAGES['incorrect-password'] };
+}
+
+export function isFailure(x: Decrypted | OpenFailure): x is OpenFailure {
+  return 'message' in x;
+}
+
+const WEAK_CIPHERS = /^RC4/;
+
+/** Opens a protected file unlocked in memory; saving writes it back with its own encryption (same passwords and permissions). */
+async function openProtected(engine: PdfEngine, store: DocumentStore, file: OpenFileInput): Promise<OpenFailure | null> {
+  const unlocked = await unlockWithPrompts(file.name, file.data);
+  if (isFailure(unlocked)) return unlocked;
+  const access: Access = { openedAs: unlocked.openedAs, permissions: unlocked.permissions };
+  const marked = await markProtected(unlocked.bytes, 'original', unlocked.permissions, 'aes256');
+  const failure = await openFileBytes(engine, store, { ...file, data: marked }, { protection: { original: unlocked.encryption }, access, method: unlocked.method });
+  if (!failure) {
+    const lines = [
+      `This document is password protected (${unlocked.method}). It was opened with the ${unlocked.openedAs === 'owner' ? 'owner' : 'opening'} password and is held unlocked in memory; saving writes it protected again with its own passwords and permissions.`,
+    ];
+    if (unlocked.openedAs === 'user') {
+      const denied = Object.entries(unlocked.permissions).filter(([, ok]) => !ok).length;
+      if (denied > 0) lines.push('Some actions are restricted by the document\'s permissions; open it with the owner password to lift that.');
+    }
+    if (WEAK_CIPHERS.test(unlocked.method)) lines.push(`${unlocked.method} is an old, weak cipher. It is kept as it is; the owner can choose Protect… to re-protect the document with AES-256.`);
+    store.setNotice(lines.join('\n'));
+  }
+  return failure;
 }
 
 export async function openFiles(

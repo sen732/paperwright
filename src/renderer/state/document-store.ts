@@ -6,6 +6,8 @@
 
 import type { EditSession, SessionSnapshot } from '../../engine/edit';
 import type { PdfDocumentSession, PdfDocumentInfo } from '../../engine/pdf/engine';
+import { wipeProtection, type ProtectionState } from '../../engine/security/document';
+import type { Access } from '../../engine/security/permissions';
 
 export interface OpenDocument {
   id: string;
@@ -27,8 +29,14 @@ export interface OpenDocument {
   conflict?: boolean;
   /** True while a save or export is in progress. */
   saving?: boolean;
-  /** Passwords this document is saved with (kept in memory only, never written anywhere). Null or absent: saved without a password. */
-  passwords?: { user: string; owner: string } | null;
+  /** The keys and passwords needed to write this document protected (memory only, never written anywhere, wiped on close). */
+  protection?: ProtectionState | null;
+  /** What the person who opened the document may do with it (absent: everything). */
+  access?: Access | null;
+  /** True when saving writes this document password protected (kept in step with undo and redo). */
+  savesProtected?: boolean;
+  /** The cipher of the file as it was opened, e.g. "AES-256" (absent: it was not protected). */
+  encryptionMethod?: string;
 }
 
 export interface StoreSnapshot {
@@ -152,6 +160,7 @@ export class DocumentStore {
     this.set({ ...this.snapshot, documents, activeId });
     this.editUnsubscribers.get(id)?.();
     this.editUnsubscribers.delete(id);
+    wipeProtection(closing?.protection);
     closing?.edit?.dispose(); // anything still running for this document is stopped and can never finish into it
     await closing?.session.destroy();
   }
@@ -162,7 +171,10 @@ export class DocumentStore {
     this.set({ documents: [], activeId: null, notice: null });
     for (const unsubscribe of this.editUnsubscribers.values()) unsubscribe();
     this.editUnsubscribers.clear();
-    for (const d of all) d.edit?.dispose();
+    for (const d of all) {
+      wipeProtection(d.protection);
+      d.edit?.dispose();
+    }
     await Promise.all(all.map((d) => d.session.destroy()));
   }
 

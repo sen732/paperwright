@@ -74,6 +74,8 @@ export interface PageToolbarProps {
   onFields(): void;
   onFormData(): void;
   protectedWithPassword: boolean;
+  /** Why the protection cannot be changed (the document was opened with the password for reading), or null. */
+  protectionLocked: string | null;
   onProtect(): void;
   onUnprotect(): void;
   fillingForm: boolean;
@@ -252,11 +254,11 @@ export function PageToolbar(p: PageToolbarProps) {
           Hidden data…
         </button>
         <span className="pw-bar-sep" aria-hidden="true">|</span>
-        <button type="button" disabled={off} onClick={p.onProtect} title="Save this document with a password to open it and permissions that limit printing, copying and changing">
+        <button type="button" disabled={off || p.protectionLocked !== null} onClick={p.onProtect} title={p.protectionLocked ?? 'Save this document with a password to open it and permissions that limit printing, copying and changing'}>
           Protect…
         </button>
         {p.protectedWithPassword && (
-          <button type="button" disabled={off} onClick={p.onUnprotect} title="Save this document without a password">
+          <button type="button" disabled={off || p.protectionLocked !== null} onClick={p.onUnprotect} title={p.protectionLocked ?? 'Save this document without a password'}>
             Remove password
           </button>
         )}

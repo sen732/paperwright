@@ -17,7 +17,9 @@ import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
 import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampSpec } from '../../engine/edit';
-import { PasswordDialog, ProtectDialog } from './SecurityDialogs';
+import { ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
+import { protectionDenial, textCopyDenial } from '../../engine/security/permissions';
+import type { OutputChoice } from '../state/document-controller';
 import { setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
 import { TabBar } from './TabBar';
@@ -51,8 +53,18 @@ export function App() {
   });
   const keepBackupRef = useRef(keepBackup);
   keepBackupRef.current = keepBackup;
+  const [outputAsk, setOutputAsk] = useState<{ message: string; resolve(value: OutputChoice | null): void } | null>(null);
+  const [confirmAsk, setConfirmAsk] = useState<{ message: string; okLabel: string; resolve(value: boolean): void } | null>(null);
   const controller = useMemo(
-    () => new DocumentController({ engine: getBrowserPdfEngine(), store, api: () => window.paperwright, keepBackup: () => keepBackupRef.current }),
+    () =>
+      new DocumentController({
+        engine: getBrowserPdfEngine(),
+        store,
+        api: () => window.paperwright,
+        keepBackup: () => keepBackupRef.current,
+        askOutputProtection: (message) => new Promise<OutputChoice | null>((resolve) => setOutputAsk({ message, resolve })),
+        confirm: (message, okLabel) => new Promise<boolean>((resolve) => setConfirmAsk({ message, okLabel, resolve })),
+      }),
     [store],
   );
   type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' } | { kind: 'close'; id: string } | null;
@@ -326,6 +338,20 @@ export function App() {
     setPasswordAsker((name, wrong) => new Promise<string | null>((resolve) => setPasswordAsk({ name, wrong, resolve })));
     return () => setPasswordAsker(null);
   }, []);
+  const copyRestricted = textCopyDenial(activeDoc?.access ?? null) !== null;
+  useEffect(() => {
+    if (!copyRestricted) return;
+    const stop = (event: ClipboardEvent): void => {
+      const target = event.target as Element | null;
+      if (target?.closest?.('.pw-main') && !target.closest('input, textarea, [contenteditable="true"]')) event.preventDefault();
+    };
+    document.addEventListener('copy', stop);
+    document.addEventListener('cut', stop);
+    return () => {
+      document.removeEventListener('copy', stop);
+      document.removeEventListener('cut', stop);
+    };
+  }, [copyRestricted]);
   const [fillForm, setFillForm] = useState(false);
   const [fieldType, setFieldType] = useState<NewFieldType | null>(null);
   const fieldTypeRef = useRef<NewFieldType | null>(null);
@@ -614,9 +640,13 @@ export function App() {
           if (bytes) void defaultEditRunner().listFormFields(bytes).then(setFieldList, () => setFieldList([]));
         }}
         onFormData={() => setModal({ kind: 'form-data' })}
-        protectedWithPassword={Boolean(activeDoc?.passwords)}
+        protectedWithPassword={Boolean(activeDoc?.savesProtected)}
+        protectionLocked={protectionDenial(activeDoc?.access ?? null)}
         onProtect={() => setModal({ kind: 'protect' })}
-        onUnprotect={() => activeId && void controller.unprotect(activeId, () => viewerState?.currentPage ?? 1)}
+        onUnprotect={() =>
+          activeId &&
+          void controller.confirm('Remove the password protection? The document will be saved without any password, and anyone who gets the file can open and change it.', 'Remove password').then((ok) => ok && controller.unprotect(activeId, () => viewerState?.currentPage ?? 1))
+        }
         fillingForm={fillForm}
         onToggleFillForm={() => setFillForm((v) => !v)}
         onFlattenForm={() => runEdit({ kind: 'flatten-form' })}
@@ -738,7 +768,7 @@ export function App() {
             />
           )}
         </aside>
-        <main className="pw-main">
+        <main className={textCopyDenial(activeDoc?.access ?? null) ? 'pw-main pw-no-copy' : 'pw-main'} data-copy-restricted={textCopyDenial(activeDoc?.access ?? null) ? 'true' : undefined}>
           <div ref={pageParentRef} className="pw-page-parent" />
           {snapshot.documents.length === 0 && (
             <div className="pw-empty">
@@ -843,6 +873,33 @@ export function App() {
           onConfirm={(pw) => {
             passwordAsk.resolve(pw);
             setPasswordAsk(null);
+          }}
+        />
+      )}
+      {outputAsk && (
+        <OutputProtectionDialog
+          message={outputAsk.message}
+          onCancel={() => {
+            outputAsk.resolve(null);
+            setOutputAsk(null);
+          }}
+          onChoose={(choice) => {
+            outputAsk.resolve(choice);
+            setOutputAsk(null);
+          }}
+        />
+      )}
+      {confirmAsk && (
+        <ConfirmDialog
+          message={confirmAsk.message}
+          okLabel={confirmAsk.okLabel}
+          onCancel={() => {
+            confirmAsk.resolve(false);
+            setConfirmAsk(null);
+          }}
+          onConfirm={() => {
+            confirmAsk.resolve(true);
+            setConfirmAsk(null);
           }}
         />
       )}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ALL_PERMISSIONS, type Permissions } from '../../engine/security/standard-handler';
 import { Dialog } from './Dialog';
+import type { OutputChoice, ProtectSettings } from '../state/document-controller';
 
 /** Asks for the password of a protected file. */
 export function PasswordDialog(props: { fileName: string; wrong: boolean; onConfirm(password: string): void; onCancel(): void }) {
@@ -49,7 +50,7 @@ const LABELS: Array<[keyof Permissions, string]> = [
 ];
 
 /** Sets the passwords and permissions the document is saved with. */
-export function ProtectDialog(props: { onConfirm(settings: { userPassword: string; ownerPassword: string; permissions: Permissions; strength: 'aes256' | 'aes128' }): void; onCancel(): void }) {
+export function ProtectDialog(props: { onConfirm(settings: ProtectSettings): void; onCancel(): void; title?: string }) {
   const [user, setUser] = useState('');
   const [again, setAgain] = useState('');
   const [owner, setOwner] = useState('');
@@ -63,7 +64,7 @@ export function ProtectDialog(props: { onConfirm(settings: { userPassword: strin
     user.length > 127 || owner.length > 127 ? 'Passwords can have 127 characters at most.' : null;
   return (
     <Dialog
-      title="Protect with a password"
+      title={props.title ?? 'Protect with a password'}
       testId="protect-dialog"
       onCancel={props.onCancel}
       actions={
@@ -103,6 +104,47 @@ export function ProtectDialog(props: { onConfirm(settings: { userPassword: strin
         ))}
       </fieldset>
       <p className={invalid ? 'pw-error' : 'pw-hint'}>{invalid ?? 'The passwords are kept in memory only while the document is open. Forgotten passwords cannot be recovered. Programs that ignore permissions can still do what the document forbids once it is open.'}</p>
+    </Dialog>
+  );
+}
+
+/** Asks the reader to confirm a step that weakens protection. */
+export function ConfirmDialog(props: { message: string; okLabel: string; onConfirm(): void; onCancel(): void }) {
+  return (
+    <Dialog
+      title="Confirm"
+      testId="confirm-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel} data-autofocus>Cancel</button>
+          <button type="button" onClick={props.onConfirm}>{props.okLabel}</button>
+        </>
+      }
+    >
+      <p>{props.message}</p>
+    </Dialog>
+  );
+}
+
+/** A new file is made from protected material: it is protected with new passwords, or the reader says it may be saved without protection. */
+export function OutputProtectionDialog(props: { message: string; onChoose(choice: OutputChoice): void; onCancel(): void }) {
+  const [protect, setProtect] = useState(false);
+  if (protect) return <ProtectDialog title="Protect the new file" onCancel={props.onCancel} onConfirm={(settings) => props.onChoose({ kind: 'fresh', settings })} />;
+  return (
+    <Dialog
+      title="Protection of the new file"
+      testId="output-protection-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel} data-autofocus>Cancel</button>
+          <button type="button" onClick={() => props.onChoose({ kind: 'plain' })}>Save without protection</button>
+          <button type="button" onClick={() => setProtect(true)}>Protect with new passwords…</button>
+        </>
+      }
+    >
+      <p>{props.message}</p>
     </Dialog>
   );
 }

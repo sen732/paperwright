@@ -460,7 +460,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
     case 'set-protection': {
       const keys = ['print', 'modify', 'copy', 'annotate', 'fillForms', 'accessibility', 'assemble', 'printHighQuality'] as const;
       if (!op.permissions || keys.some((k) => typeof op.permissions[k] !== 'boolean') || !['aes256', 'aes128'].includes(op.strength)) throw invalidSelection('the protection settings are not valid');
-      doc.catalog.set(PDFName.of('PaperwrightProtect'), doc.context.obj({ P: permissionBits(op.permissions), S: op.strength }));
+      doc.catalog.set(PDFName.of('PaperwrightProtect'), doc.context.obj({ M: 'fresh', P: permissionBits(op.permissions), S: op.strength }));
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
     case 'clear-protection': {

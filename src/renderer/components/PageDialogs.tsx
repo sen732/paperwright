@@ -114,7 +114,7 @@ export function MergeDialog(props: {
   onCancel(): void;
 }) {
   const [entries, setEntries] = useState<MergeEntry[]>(() =>
-    props.openDocuments.flatMap((d) => (d.edit ? [{ key: `open-${d.id}`, name: d.name, bytes: d.edit.bytes }] : [])),
+    props.openDocuments.flatMap((d) => (d.edit ? [{ key: `open-${d.id}`, name: d.name, bytes: d.edit.bytes, docId: d.id }] : [])),
   );
   const [counter, setCounter] = useState(0);
   const move = (i: number, d: -1 | 1): void =>
@@ -133,7 +133,7 @@ export function MergeDialog(props: {
       actions={
         <>
           <button type="button" onClick={props.onCancel}>Cancel</button>
-          <button type="button" disabled={entries.length < 2} onClick={() => props.onConfirm(entries.map(({ name, bytes }) => ({ name, bytes })))} data-autofocus>
+          <button type="button" disabled={entries.length < 2} onClick={() => props.onConfirm(entries.map(({ name, bytes, docId, origin }) => ({ name, bytes, ...(docId ? { docId } : {}), ...(origin ? { origin } : {}) })))} data-autofocus>
             Merge
           </button>
         </>
