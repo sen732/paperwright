@@ -8,13 +8,19 @@ import type { TextBlockInfo, TextLineInfo, TextRunListing } from '../../engine/e
 
 export type TextTarget = { kind: 'block'; block: TextBlockInfo } | { kind: 'line'; line: TextLineInfo; reason: string; block: TextBlockInfo };
 
+/** Joining the paragraph being edited to the one before or after it (Backspace at its start, Delete at its end). */
+export interface TextMerge {
+  with: TextBlockInfo;
+  position: 'before' | 'after';
+}
+
 export interface TextEditLayerOptions {
   /** The element that holds the viewers (one per open document). */
   host: HTMLElement;
   /** Reads the text of pages (1-based) of the document on screen, for the state named by `key`. */
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
   /** Applies a change to a paragraph or, when the paragraph cannot be re-wrapped, to one line. */
-  commit(page: number, target: TextTarget, text: string): void;
+  commit(page: number, target: TextTarget, text: string, merge?: TextMerge): void;
   /** Tells the reader something (why a piece of text cannot be edited). */
   note(message: string): void;
 }
@@ -274,18 +280,42 @@ export class TextEditLayer {
       caret = Math.min(text.length, (starts[index] as number) + offset);
     }
     let done = false;
+    let merge: TextMerge | undefined;
     const finish = (apply: boolean): void => {
       if (done) return;
       done = true;
       const value = area.value;
       this.closeEditor();
-      if (apply && value !== text) this.options.commit(page, target, value);
+      if (apply && (value !== text || merge)) this.options.commit(page, target, value, merge);
+    };
+    // The paragraphs next to this one that Backspace (at the start) and Delete (at the end) may join it to: the reflowable
+    // paragraph directly above or below, in the same typeface, size and alignment. The engine checks again and refuses if not.
+    const sorted = listing.blocks.filter((b) => b.reflowable && /[\p{L}\p{N}]/u.test(b.text)).sort((a, b) => a.rect.y - b.rect.y);
+    const at = block ? sorted.indexOf(block) : -1;
+    const neighbour = (step: -1 | 1): TextBlockInfo | null => {
+      const other = at >= 0 ? sorted[at + step] : undefined;
+      if (!block || !other) return null;
+      return other.fontSize === block.fontSize && other.fontFamily === block.fontFamily && other.align === block.align ? other : null;
     };
     area.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) (event.preventDefault(), finish(true));
-      else if (event.key === 'Enter') event.preventDefault();
-      else if (event.key === 'Escape') (event.preventDefault(), finish(false));
+      else if (event.key === 'Enter') {
+        // Shift+Enter ends the paragraph here: the text after the caret becomes a paragraph of its own.
+        event.preventDefault();
+        area.setRangeText('\n', area.selectionStart, area.selectionEnd, 'end');
+        fit();
+      } else if (event.key === 'Escape') (event.preventDefault(), finish(false));
+      else if ((event.key === 'Backspace' || event.key === 'Delete') && !event.isComposing && area.selectionStart === area.selectionEnd && !area.value.includes('\n')) {
+        const atStart = event.key === 'Backspace' && area.selectionStart === 0;
+        const atEnd = event.key === 'Delete' && area.selectionStart === area.value.length;
+        const other = atStart ? neighbour(-1) : atEnd ? neighbour(1) : null;
+        if (other) {
+          event.preventDefault();
+          merge = { with: other, position: atStart ? 'before' : 'after' };
+          finish(true);
+        }
+      }
     });
     area.addEventListener('blur', () => finish(true));
     area.addEventListener('paste', (event) => {

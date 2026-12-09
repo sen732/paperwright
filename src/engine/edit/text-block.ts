@@ -24,8 +24,11 @@ export interface BlockEditRequest {
   page: number;
   /** The lines of the paragraph as listed: the ids of their runs and the text each run had. */
   lines: Array<{ runs: string[]; texts: string[] }>;
-  /** The new text of the whole paragraph (lines are joined with spaces). */
+  /** The new text of the whole paragraph (lines are joined with spaces). A line feed ends the paragraph there: the text after it
+   * becomes a paragraph of its own, set below with one empty line between (a split). */
   text: string;
+  /** A merge: the first `mergeAt` lines are one paragraph and the rest the paragraph below it. Their text becomes one paragraph. */
+  mergeAt?: number;
 }
 
 const fmt = (n: number): string => (Math.round(n * 1e6) / 1e6).toString();
@@ -33,8 +36,9 @@ const fmt = (n: number): string => (Math.round(n * 1e6) / 1e6).toString();
 export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEditRequest): { warnings: EditWarning[] } {
   const ctx = doc.context;
   if (typeof request.text !== 'string' || request.text.length > MAX_TEXT) throw refuse('the new text is too long');
-  if (/[\u0000-\u001f\u007f]/.test(request.text)) throw refuse('the new text has a line break or control character');
+  if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(request.text)) throw refuse('the new text has a control character');
   if (!Array.isArray(request.lines) || request.lines.length === 0) throw refuse('the paragraph is not described correctly');
+  const merging = request.mergeAt !== undefined;
   const session = new TextEditSession(doc, leaf);
   const streams = session.streams;
   const page = session.page;
@@ -94,18 +98,26 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
 
   const oldLines = block.map((line) => lineText(line, caps));
   const oldText = paragraphText(oldLines);
-  const newText = request.text.replace(/\s+$/, '');
-  if (newText === oldText) throw refuse('the text is unchanged');
+  // Paragraph breaks (line feeds) split the text into paragraphs; empty ones are dropped.
+  if (merging && /\n/.test(request.text)) throw refuse('a merge cannot also split the text');
+  const segments = request.text.split('\n').map((t) => t.replace(/^\s+|\s+$/g, '')).filter((t) => t !== '');
+  if (segments.length > 8) throw refuse('the new text has too many paragraphs');
+  const newText = segments.join(' ');
+  if (!merging && segments.length === 1 && newText === oldText) throw refuse('the text is unchanged');
   if (newText.trim().length === 0) throw refuse('the paragraph would be left empty; delete it with the object tools or leave some text');
 
   // Geometry in the page's own units. Lines run along +x; later lines are lower (smaller y).
   const first = block[0] as TextRun[];
   const last = block[block.length - 1] as TextRun[];
   const firstLeft = (first[0] as TextRun).matrix[4];
-  const bodyLeft = block.length > 1 ? (block[1] as TextRun[])[0]!.matrix[4] : firstLeft;
+  if (merging && (!Number.isInteger(request.mergeAt) || (request.mergeAt as number) < 1 || (request.mergeAt as number) >= block.length)) throw refuse('the paragraphs to join are not described correctly');
+  const mergeAt = request.mergeAt ?? block.length;
+  // The line spacing and body edge belong to the first paragraph (or, if it is one line, to the second); never to the gap between them.
+  const pair = merging ? (mergeAt >= 2 ? [0, 1] : block.length - mergeAt >= 2 ? [mergeAt, mergeAt + 1] : null) : block.length > 1 ? [0, 1] : null;
+  const bodyLeft = pair ? (block[pair[1] as number] as TextRun[])[0]!.matrix[4] : firstLeft;
   const lastLeft = (last[0] as TextRun).matrix[4];
   const lastBaseline = (last[0] as TextRun).matrix[5];
-  const leading = block.length > 1 ? (first[0] as TextRun).matrix[5] - (block[1] as TextRun[])[0]!.matrix[5] : 1.2 * unit;
+  const leading = pair ? ((block[pair[0] as number] as TextRun[])[0] as TextRun).matrix[5] - ((block[pair[1] as number] as TextRun[])[0] as TextRun).matrix[5] : 1.2 * unit;
   const blockRight = Math.max(...block.map((l) => lineRight(l)));
   const { crop } = visibleBox(ctx, leaf);
   const ascent = (font.ascent ?? 0.78) * unit;
@@ -128,7 +140,7 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   // How the paragraph lines up decides where each line starts: on the left edge, or so that it stays centred / against the right edge.
   const align = blockAlignment(block, crop);
   if (caps && align === 'justify') throw refuse('it is set in small capitals and justified, and spreading small capitals over the line is not supported yet, so it can only be edited one line at a time');
-  const placeAll = align !== 'left' || caps !== null;
+  const placeAll = align !== 'left' || caps !== null || segments.length > 1 || merging;
   const leftMost = Math.min(...block.map((l) => (l[0] as TextRun).matrix[4]));
   const centre = (leftMost + blockRight) / 2;
   // Width available. A paragraph of several lines keeps its width; a single line may grow to the next obstacle or the margin.
@@ -146,24 +158,44 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
     right = Math.max(blockRight, Math.min(crop.x1 - 36, ...(hits.length > 0 ? hits : [Infinity])));
   }
   const centred = align === 'center' || align === 'right';
-  const newLines = wrapParagraph(newText, centred ? right - edge : right - firstLeft, right - (centred ? edge : bodyLeft), measure);
+  // Each paragraph is wrapped by itself; the first keeps the block's first-line start, later ones start at the body's left edge.
+  // `breaks` holds the index of each line that starts a later paragraph; `lastOfParagraph` marks lines not spread by justification.
+  const newLines: string[] = [];
+  const lastOfParagraph = new Set<number>();
+  const breaks = new Set<number>();
+  segments.forEach((segment, k) => {
+    if (k > 0) breaks.add(newLines.length);
+    const first = k === 0 ? (centred ? right - edge : right - firstLeft) : right - (centred ? edge : bodyLeft);
+    newLines.push(...wrapParagraph(segment, first, right - (centred ? edge : bodyLeft), measure));
+    lastOfParagraph.add(newLines.length - 1);
+  });
   if (newLines.length > MAX_NEW_LINES) throw refuse('the new text needs too many lines');
   const widthOf = (s: string): number => Array.from(s).reduce((sum, ch) => sum + measure.char(ch), 0);
 
-  // Extra lines go straight below the last line, in the same left edge; they must not touch anything else.
+  // Where each line sits. Without paragraph breaks the paragraph's own grid is kept (existing lines stay where they are, new
+  // ones follow at the paragraph's leading). A break puts more room before the next paragraph than any line spacing the page
+  // reader treats as one paragraph (2.5 em; 3.5 em of the smaller size in small capitals), so the two come back as two paragraphs when the page is read again.
+  const gapStep = Math.max(2 * leading, caps ? 3.7 * smallRun.fontSize * scale : 2.6 * unit);
+  const grid: number[] = [];
+  newLines.forEach((_, i) => {
+    if (breaks.size === 0 && !merging) grid.push(i < block.length ? ((block[i] as TextRun[])[0] as TextRun).matrix[5] : lastBaseline - (i - block.length + 1) * leading);
+    else grid.push(i === 0 ? ((first[0] as TextRun).matrix[5]) : (grid[i - 1] as number) - (breaks.has(i) ? gapStep : leading));
+  });
+  // Lines that are new or have moved must not touch anything else.
   const extra = Math.max(0, newLines.length - block.length);
-  const clear = (k: number): boolean => {
-    const base = lastBaseline - k * leading;
-    const box = { x0: centred ? edge : bodyLeft, x1: right, y0: base + descent, y1: base + ascent };
+  const clear = (i: number): boolean => {
+    const box = { x0: centred ? edge : bodyLeft, x1: right, y0: (grid[i] as number) + descent, y1: (grid[i] as number) + ascent };
     return !obstacles.some((o) => overlaps(o, box)) && box.y0 >= crop.y0;
   };
-  for (let k = 1; k <= extra; k++) {
-    if (!clear(k)) throw refuse(`the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved`);
+  for (let i = 0; i < newLines.length; i++) {
+    const old = i < block.length ? ((block[i] as TextRun[])[0] as TextRun).matrix[5] : null;
+    if (old !== null && Math.abs(old - (grid[i] as number)) < 0.5) continue;
+    if (!clear(i)) throw refuse(extra > 0 ? `the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved` : 'the lines would move onto other content or past the page edge, and nothing else is moved');
   }
   const lastRun = runs[runs.length - 1] as TextRun;
   const inverse = invert(lastRun.ctm);
   const refMatrix = (first[0] as TextRun).matrix;
-  const baselineOf = (i: number): number => (i < block.length ? ((block[i] as TextRun[])[0] as TextRun).matrix[5] : lastBaseline - (i - block.length + 1) * leading);
+  const baselineOf = (i: number): number => grid[i] as number;
 
   // Lines written as new text operations: every line that changes in a centred, right-aligned or justified paragraph (its start
   // depends on its length), and the lines beyond the last one in any paragraph.
@@ -196,7 +228,7 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
     }
     // A justified line (every one but the last) is spread over the full width by widening its spaces.
     const gaps = text.split(' ');
-    if (align === 'justify' && !caps && i < newLines.length - 1 && gaps.length > 1) {
+    if (align === 'justify' && !caps && !lastOfParagraph.has(i) && gaps.length > 1) {
       const target = right - (i === 0 ? firstLeft : bodyLeft);
       const more = target - w;
       if (more > 0.01) {
@@ -221,6 +253,10 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   const same = (i: number): boolean => i < newLines.length && (newLines[i] as string) === (oldLines[i] as string).replace(/\s+$/, '');
   let firstChanged = 0;
   while (firstChanged < block.length && same(firstChanged)) firstChanged++;
+  // A paragraph break moves every line after it, so everything from the first break on is rewritten.
+  if (breaks.size > 0) firstChanged = Math.min(firstChanged, ...breaks);
+  // A merge moves the text of the second paragraph up: everything from its first line on is rewritten.
+  if (merging) firstChanged = Math.min(firstChanged, mergeAt);
   block.forEach((line, i) => {
     const target = i < newLines.length ? (newLines[i] as string) : '';
     if (same(i) && (!placeAll || i < firstChanged)) return;

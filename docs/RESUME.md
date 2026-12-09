@@ -20,10 +20,11 @@ Historical resume text (2026-12-02 and before) is in git history; `docs/STATUS.m
 ## Known defects / open items
 - Bookmarks UI test has an intermittent timeout (cause not found); documented in PHASE-2-EDITING.md.
 - Real Merged2.pdf and the owner's Ctrl+Alt+D diagnostic (`window.__pwTextGeometry`) were never seen by the assistant.
-- Not implemented (MASTER-VISION scope remains): paragraph split/merge, mixed fonts/styles inside one paragraph, form-XObject text, search and replace, new text boxes, conversions, OCR, forms, signatures, encryption editing, redaction, annotations, accessibility, etc.
+- Not implemented (MASTER-VISION scope remains): mixed fonts/styles inside one paragraph, form-XObject text, search and replace, new text boxes, conversions, OCR, forms, signatures, encryption editing, redaction, annotations, accessibility, etc.
 
 ## Next exact task
-Paragraph split and merge in the Edit text mode: Enter inside the editor splits the paragraph into two blocks (engine `edit-block` writing two separate placed paragraphs, no overlay), Backspace/Delete at a block boundary merges with the neighbouring block of the same style; refuse (no file change) when styles/fonts differ or the structure is unsupported. Add engine tests (saved text, per-line positions, qpdf/poppler validity, other content unchanged) and a browser test (split, merge, undo, save, reopen).
+Mixed fonts and styles inside one paragraph (bold word, different colour or size within a paragraph): today such a paragraph is refused for reflow (“mixes fonts, sizes or colours”) and can only be edited one line at a time. Design: keep per-run style spans in `TextBlockInfo`, let `blockIssue` accept a paragraph whose runs share a baseline grid, wrap by real per-span widths, and write each span with its own `Tf`/colour (as small capitals already do per size). Then: font family/size/colour/weight controls in the editor, search and replace, new text boxes, form-XObject text.
+Done on the dev branch: paragraph split (Shift+Enter) and merge (Backspace/Delete), see PHASE-2-EDITING.md.
 
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.

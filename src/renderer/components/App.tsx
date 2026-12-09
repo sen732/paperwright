@@ -226,10 +226,16 @@ export function App() {
         if (!bytes) return [];
         return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
       },
-      commit: (page, target, text) => {
+      commit: (page, target, text, merge) => {
         const { activeId: id, currentPage } = textCtx.current;
         if (!id) return;
-        if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => currentPage);
+        if (target.kind === 'block' && merge) {
+          // Two paragraphs become one: the lines of both, the first paragraph's first, and the joined text.
+          const [upper, lower] = merge.position === 'before' ? [merge.with, target.block] : [target.block, merge.with];
+          const joined = merge.position === 'before' ? `${upper.text} ${text}` : `${text} ${lower.text}`;
+          const lines = [...upper.lines, ...lower.lines].map((l) => ({ runs: l.runs, texts: l.texts }));
+          void controller.edit(id, { kind: 'edit-block', page: page - 1, lines, text: joined, mergeAt: upper.lines.length }, () => currentPage);
+        } else if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => currentPage);
         else void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: target.line.runs, expected: target.line.texts, text }, () => currentPage);
       },
       note: (message) => store.setNotice(message),

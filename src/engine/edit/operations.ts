@@ -315,7 +315,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const i = selection[0] as number;
       const leaf = pages[i]?.node;
       if (!leaf) throw makeError('edit-failed');
-      const outcome = editBlockText(doc, leaf, { page: i, lines: op.lines, text: op.text });
+      const outcome = editBlockText(doc, leaf, { page: i, lines: op.lines, text: op.text, ...(op.mergeAt !== undefined ? { mergeAt: op.mergeAt } : {}) });
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
