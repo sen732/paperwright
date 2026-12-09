@@ -293,4 +293,61 @@ export function WatermarkDialog(props: {
   );
 }
 
+export function ReplaceTextDialog(props: {
+  pageCount: number;
+  selected: readonly number[];
+  onConfirm(request: { find: string; replace: string; matchCase: boolean; wholeWord: boolean; pages: number[] | undefined }): void;
+  onCancel(): void;
+}) {
+  const [find, setFind] = useState('');
+  const [replace, setReplace] = useState('');
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const scope = usePageScope(props.pageCount, props.selected, 'all');
+  const invalid =
+    scope.error ??
+    (find.length === 0 ? 'Type the text to find.' : null) ??
+    (/[\u0000-\u001f\u007f]/.test(find + replace) ? 'The text cannot contain a line break.' : null) ??
+    (find.length > 200 || replace.length > 2000 ? 'The text is too long.' : null);
+  return (
+    <Dialog
+      title="Replace text"
+      testId="replace-text-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button
+            type="button"
+            disabled={invalid !== null}
+            data-autofocus
+            onClick={() => props.onConfirm({ find, replace, matchCase, wholeWord, pages: props.pageCount === scope.pages.length ? undefined : scope.pages })}
+          >
+            Replace all
+          </button>
+        </>
+      }
+    >
+      <label>
+        Find
+        <input aria-label="Find" value={find} onChange={(e) => setFind(e.target.value)} />
+      </label>
+      <label>
+        Replace with
+        <input aria-label="Replace with" value={replace} onChange={(e) => setReplace(e.target.value)} />
+      </label>
+      <label>
+        <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} /> Match case
+      </label>
+      <label>
+        <input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} /> Whole words only
+      </label>
+      <ScopeFields s={scope} pageCount={props.pageCount} selectedCount={props.selected.length} />
+      <p className={invalid ? 'pw-error' : 'pw-hint'}>
+        {invalid ?? 'Each paragraph that contains the text is rewritten in place, keeping its fonts and colours. Paragraphs that cannot be changed safely are left as they are and listed afterwards.'}
+      </p>
+    </Dialog>
+  );
+}
+
 export { UNIT_LABELS };

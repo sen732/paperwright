@@ -9,11 +9,11 @@ import { InfoPanel } from './InfoPanel';
 import { PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
-import { HeaderFooterDialog, WatermarkDialog } from './StampDialogs';
+import { HeaderFooterDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
-import { defaultEditRunner } from '../../engine/edit';
+import { defaultEditRunner, type StampSpec } from '../../engine/edit';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -49,7 +49,7 @@ export function App() {
     () => new DocumentController({ engine: getBrowserPdfEngine(), store, api: () => window.paperwright, keepBackup: () => keepBackupRef.current }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -57,6 +57,7 @@ export function App() {
   const [showInfo, setShowInfo] = useState(false);
   const [showThumbs, setShowThumbs] = useState(true);
   const [editText, setEditText] = useState(false);
+  const [addText, setAddText] = useState(false);
   const [editObjects, setEditObjects] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks'>('pages');
 
@@ -238,6 +239,17 @@ export function App() {
         } else if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => currentPage);
         else void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: target.line.runs, expected: target.line.texts, text }, () => currentPage);
       },
+      add: (page, x, y, text) => {
+        const { activeId: id, currentPage } = textCtx.current;
+        if (!id) return;
+        if (/\{(page|pages|roman|date|bates)\}/.test(text)) {
+          store.setNotice('New text cannot contain {page}, {pages}, {roman}, {date} or {bates}: those are filled in by headers, footers and Bates numbers.');
+          return;
+        }
+        // The click is where the line of text sits: its left edge at the click, its middle half a line above it.
+        const spec: StampSpec = { text, font: 'Helvetica', bold: false, italic: false, size: 12, color: { r: 0, g: 0, b: 0 }, opacity: 1, anchor: 'top-left', marginX: Math.max(0, x), marginY: Math.max(0, y - 6), rotation: 0, layer: 'over', pageNumberStart: 1, date: '', batesPrefix: '', batesSuffix: '', batesStart: 1, batesDigits: 6, editable: true };
+        void controller.edit(id, { kind: 'stamp', pages: [page - 1], specs: [spec] }, () => currentPage);
+      },
       note: (message) => store.setNotice(message),
     });
     textLayerRef.current = layer;
@@ -287,9 +299,10 @@ export function App() {
       pages: viewerState?.renderedPages ?? [],
       rotated: (viewerState?.rotation ?? 0) !== 0,
       busy,
+      adding: addText,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editText, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
+  }, [editText, addText, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
 
   const keepPosition = (oldPage: number) => (result: { pageMap: number[]; pageCount: number }): number => {
     const index = result.pageMap.indexOf(oldPage - 1);
@@ -446,8 +459,12 @@ export function App() {
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
         onWatermark={() => setModal({ kind: 'watermark' })}
+        onReplaceText={() => setModal({ kind: 'replace-text' })}
         editingText={editText}
+        addingText={addText && editText}
+        onToggleAddText={() => setAddText((v) => !v)}
         onToggleEditText={() => {
+          setAddText(false);
           setEditText((v) => !v);
           setEditObjects(false);
         }}
@@ -571,6 +588,17 @@ export function App() {
           onConfirm={(pages, specs) => {
             setModal(null);
             runEdit({ kind: 'stamp', pages, specs });
+          }}
+        />
+      )}
+      {modal?.kind === 'replace-text' && activeId && (
+        <ReplaceTextDialog
+          pageCount={pageCount}
+          selected={targetPages()}
+          onCancel={() => setModal(null)}
+          onConfirm={(request) => {
+            setModal(null);
+            runEdit({ kind: 'replace-text', find: request.find, replace: request.replace, matchCase: request.matchCase, wholeWord: request.wholeWord, ...(request.pages ? { pages: request.pages } : {}) });
           }}
         />
       )}

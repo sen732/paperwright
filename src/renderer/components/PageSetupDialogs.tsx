@@ -7,8 +7,8 @@ import { Dialog } from './Dialog';
 type Scope = 'selected' | 'all' | 'range';
 
 /** Which pages a page-setup change applies to. Returns 0-based pages, or an explanation of what is wrong. */
-export function usePageScope(pageCount: number, selected: readonly number[]) {
-  const [scope, setScope] = useState<Scope>('selected');
+export function usePageScope(pageCount: number, selected: readonly number[], initial: Scope = 'selected') {
+  const [scope, setScope] = useState<Scope>(initial);
   const [range, setRange] = useState('');
   const result = useMemo((): { pages: number[]; error: string | null } => {
     if (scope === 'all') return { pages: Array.from({ length: pageCount }, (_, i) => i), error: null };

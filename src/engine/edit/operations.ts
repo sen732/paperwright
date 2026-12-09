@@ -15,6 +15,7 @@ import { editLineText, editRunText } from './text-edit';
 import { editBlockText } from './text-block';
 import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
+import { replaceText } from './text-replace';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
 import { createBlankLeaf, rebuildPageTree } from './page-tree';
 import { clearDeadStructureLinks, repairStructureTree } from './repair';
@@ -100,6 +101,8 @@ export function describeOperation(op: EditOperation): string {
     case 'edit-line':
     case 'edit-block':
       return 'Edit text';
+    case 'replace-text':
+      return 'Replace text';
     case 'object':
       return op.action.type === 'delete' ? 'Delete object' : op.action.type === 'replace-image' ? 'Replace image' : 'Move or resize object';
     case 'stamp':
@@ -327,6 +330,12 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const outcome = editLineText(doc, leaf, normalizeAngle(before[i]?.rotation ?? 0), { page: i, runs: op.runs, expected: op.expected, text: op.text });
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'replace-text': {
+      const selection = op.pages ? normalizeSelection(op.pages, n) : undefined;
+      const outcome = replaceText(doc, before.map((b) => normalizeAngle(b?.rotation ?? 0)), { find: op.find, replace: op.replace, matchCase: op.matchCase, wholeWord: op.wholeWord }, selection);
+      warnings.push(...outcome.warnings);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: outcome.pages, warnings };
     }
     case 'bookmarks': {
       writeBookmarks(doc, op.tree);

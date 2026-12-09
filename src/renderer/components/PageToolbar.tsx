@@ -30,8 +30,11 @@ export interface PageToolbarProps {
   onHeaderFooter(): void;
   onPageNumbers(): void;
   onWatermark(): void;
+  onReplaceText(): void;
   editingText: boolean;
   onToggleEditText(): void;
+  addingText: boolean;
+  onToggleAddText(): void;
   editingObjects: boolean;
   onToggleEditObjects(): void;
 }
@@ -101,6 +104,12 @@ export function PageToolbar(p: PageToolbarProps) {
       <div className="pw-group" role="group" aria-label="Edit content">
         <button type="button" disabled={off} aria-pressed={p.editingText} onClick={p.onToggleEditText} title="Click text on the page to change it">
           Edit text
+        </button>
+        <button type="button" disabled={off} onClick={p.onReplaceText} title="Find text and replace it everywhere in the document">
+          Replace text…
+        </button>
+        <button type="button" disabled={off || !p.editingText} aria-pressed={p.addingText} onClick={p.onToggleAddText} title="Click an empty place on the page to type a new line of text there (Edit text must be on)">
+          Add text
         </button>
         <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
           Edit objects

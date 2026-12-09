@@ -41,6 +41,8 @@ export interface StampSpec {
   batesSuffix: string;
   batesStart: number;
   batesDigits: number;
+  /** New text typed by the reader (not a header, footer or watermark): its font is named so that the page reader lists it as ordinary, editable text. */
+  editable?: boolean;
 }
 
 /** One bookmark in an edited tree. `id` names a bookmark that is already in the file; leave it out for a new one. */
@@ -81,6 +83,8 @@ export type EditOperation =
   | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string; mergeAt?: number }
   | { kind: 'edit-line'; page: number; runs: string[]; expected: string[]; text: string }
   | { kind: 'edit-text'; page: number; run: string; expected: string; text: string }
+  /** Replaces every occurrence of `find` in the editable text of the pages (all pages when `pages` is left out). */
+  | { kind: 'replace-text'; find: string; replace: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { kind: 'stamp'; pages: number[]; specs: StampSpec[] }
   | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean };
 

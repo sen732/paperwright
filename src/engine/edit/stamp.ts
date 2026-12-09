@@ -137,7 +137,7 @@ export function stampPage(sc: StampContext, font: PDFFont, page: PDFDict, rotati
 
   const resources = pageResources(ctx, page);
   const fonts = subDict(ctx, resources, 'Font');
-  const fontName = uniqueName(fonts, 'PWF');
+  const fontName = uniqueName(fonts, spec.editable === true ? 'PWT' : 'PWF');
   fonts.set(fontName, font.ref);
   let gs = '';
   if (spec.opacity < 1) {

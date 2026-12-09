@@ -21,6 +21,8 @@ export interface TextEditLayerOptions {
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
   /** Applies a change to a paragraph or, when the paragraph cannot be re-wrapped, to one line. */
   commit(page: number, target: TextTarget, text: string, merge?: TextMerge): void;
+  /** Adds a new line of text at a point (points on the page as shown, from its top left). */
+  add(page: number, x: number, y: number, text: string): void;
   /** Tells the reader something (why a piece of text cannot be edited). */
   note(message: string): void;
 }
@@ -40,12 +42,15 @@ export class TextEditLayer {
   private editor: HTMLTextAreaElement | null = null;
   private generation = 0;
   private lastKey = '';
+  private adding = false;
 
   constructor(private readonly options: TextEditLayerOptions) {}
 
   /** Call whenever the mode, the document state, the rendered pages or the view rotation change. */
-  sync(params: { enabled: boolean; key: string; pages: number[]; rotated: boolean; busy: boolean }): void {
+  sync(params: { enabled: boolean; key: string; pages: number[]; rotated: boolean; busy: boolean; adding?: boolean }): void {
     const { enabled, key, pages, rotated, busy } = params;
+    this.adding = params.adding === true;
+    for (const layer of this.layers.values()) layer.element.classList.toggle('is-adding', this.adding);
     if (!enabled || rotated) {
       this.clear();
       this.on = false;
@@ -170,6 +175,13 @@ export class TextEditLayer {
       if (block.reflowable) add(block.rect, block.lines.flatMap((l) => l.runs), 'Click to edit this paragraph', { kind: 'block', block });
       else for (const line of block.lines) add(line.rect, line.runs, `Click to edit this line (${block.reason ?? 'the paragraph cannot be re-wrapped'})`, { kind: 'line', line, reason: block.reason ?? 'the paragraph cannot be re-wrapped', block });
     }
+    layer.classList.toggle('is-adding', this.adding);
+    // "Add text": a click on empty page opens a one-line editor there; Enter puts the text on the page.
+    layer.addEventListener('click', (event) => {
+      if (!this.adding || busy || event.target !== layer) return;
+      event.preventDefault();
+      this.openNew(layer, pageElement, page, listing, event);
+    });
     pageElement.append(layer);
     return { element: layer, key };
   }
@@ -463,6 +475,40 @@ export class TextEditLayer {
       fit: { letterSpacingPx: fitted.spacing, fontSizePx: fitted.fontSize, perLine: fitted.measuredLines },
       pdfjsTextLayerSpansCss: spans.slice(0, 60),
     };
+  }
+
+  /** A one-line editor on the empty page, 12 pt Helvetica; the text becomes real page content when it is applied. */
+  private openNew(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, click: MouseEvent): void {
+    this.closeEditor();
+    const doc = layer.ownerDocument;
+    const rect = pageElement.getBoundingClientRect();
+    const scale = rect.width / listing.pageWidth;
+    const input = doc.createElement('input');
+    input.type = 'text';
+    input.className = 'pw-newtext';
+    input.setAttribute('aria-label', 'New text');
+    input.maxLength = 500;
+    const size = 12 * scale;
+    const x = (click.clientX - rect.left) / scale;
+    const y = (click.clientY - rect.top) / scale;
+    Object.assign(input.style, { position: 'absolute', left: `${(x / listing.pageWidth) * 100}%`, top: `calc(${(y / listing.pageHeight) * 100}% - ${size * 0.75}px)`, width: `${Math.max(120, 200 * scale)}px`, font: `${size}px Helvetica, Arial, sans-serif`, lineHeight: '1.2', padding: '0', border: '1px solid #3b82f6', background: '#fff', color: '#000', outline: 'none', zIndex: '6', pointerEvents: 'auto' });
+    let done = false;
+    const finish = (apply: boolean): void => {
+      if (done) return;
+      done = true;
+      const value = input.value.replace(/\s+/g, ' ').trim();
+      this.closeEditor();
+      if (apply && value !== '') this.options.add(page, x, y, value);
+    };
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter' && !event.isComposing) (event.preventDefault(), finish(true));
+      else if (event.key === 'Escape') (event.preventDefault(), finish(false));
+    });
+    input.addEventListener('blur', () => finish(true));
+    layer.append(input);
+    this.editor = input as unknown as HTMLTextAreaElement;
+    input.focus();
   }
 
   private closeEditor(): void {
