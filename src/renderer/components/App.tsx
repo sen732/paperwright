@@ -16,7 +16,8 @@ import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
-import { defaultEditRunner, type HiddenItem, type StampSpec } from '../../engine/edit';
+import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampSpec } from '../../engine/edit';
+import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -52,7 +53,7 @@ export function App() {
     () => new DocumentController({ engine: getBrowserPdfEngine(), store, api: () => window.paperwright, keepBackup: () => keepBackupRef.current }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -298,7 +299,14 @@ export function App() {
         const { activeId: id, currentPage } = textCtx.current;
         if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => currentPage);
       },
-      mark: (page, rect) => {
+      mark: (page, rect, tool) => {
+        if (tool === 'field') {
+          if (!fieldTypeRef.current) return;
+          setNewField({ page, rect, type: fieldTypeRef.current });
+          const bytes = textCtx.current.activeDoc?.edit?.bytes;
+          if (bytes) void defaultEditRunner().listFormFields(bytes).then(setFieldList, () => setFieldList([]));
+          return;
+        }
         const { activeId: id } = textCtx.current;
         const key = `${id}:${textCtx.current.activeDoc?.edit?.revision ?? 0}`;
         setMarks((m) => ({ key, list: [...(m.key === key ? m.list : []), { page, rect }] }));
@@ -312,6 +320,11 @@ export function App() {
     };
   }, [controller, store]);
   const [fillForm, setFillForm] = useState(false);
+  const [fieldType, setFieldType] = useState<NewFieldType | null>(null);
+  const fieldTypeRef = useRef<NewFieldType | null>(null);
+  fieldTypeRef.current = fieldType;
+  const [newField, setNewField] = useState<{ page: number; rect: { x: number; y: number; width: number; height: number }; type: NewFieldType } | null>(null);
+  const [fieldList, setFieldList] = useState<FormFieldInfo[] | null>(null);
   const formLayerRef = useRef<FormLayer | null>(null);
   useEffect(() => {
     const host = pageParentRef.current;
@@ -576,6 +589,24 @@ export function App() {
           setCommentBar((v) => !v);
         }}
         annotTool={annotTool}
+        fieldType={annotTool === 'field' ? fieldType : null}
+        onFieldType={(type) => {
+          setFieldType(type);
+          setAnnotTool(type ? 'field' : null);
+          if (type) {
+            setCommentBar(true);
+            setEditText(false);
+            setAddText(false);
+            setEditObjects(false);
+          }
+        }}
+        onFields={() => {
+          setFieldList(null);
+          setModal({ kind: 'fields' });
+          const bytes = activeDoc?.edit?.bytes;
+          if (bytes) void defaultEditRunner().listFormFields(bytes).then(setFieldList, () => setFieldList([]));
+        }}
+        onFormData={() => setModal({ kind: 'form-data' })}
         fillingForm={fillForm}
         onToggleFillForm={() => setFillForm((v) => !v)}
         onFlattenForm={() => runEdit({ kind: 'flatten-form' })}
@@ -595,6 +626,7 @@ export function App() {
         }}
         onAnnotTool={(tool) => {
           setAnnotTool(tool);
+          if (tool !== 'field') setFieldType(null);
           if (tool) {
             setCommentBar(true);
             setEditText(false);
@@ -773,6 +805,51 @@ export function App() {
           onConfirm={(request) => {
             setModal(null);
             runEdit({ kind: 'replace-text', find: request.find, replace: request.replace, matchCase: request.matchCase, wholeWord: request.wholeWord, ...(request.pages ? { pages: request.pages } : {}) });
+          }}
+        />
+      )}
+      {newField && activeId && (
+        <NewFieldDialog
+          type={newField.type}
+          rect={newField.rect}
+          existing={fieldList ?? []}
+          onCancel={() => setNewField(null)}
+          onConfirm={(field) => {
+            const target = newField;
+            setNewField(null);
+            runEdit({ kind: 'add-form-field', page: target.page - 1, field });
+            setFillForm(true);
+          }}
+        />
+      )}
+      {modal?.kind === 'fields' && activeId && (
+        <FieldsDialog
+          fields={fieldList}
+          onClose={() => setModal(null)}
+          onChange={(name, changes) => {
+            setModal(null);
+            runEdit({ kind: 'edit-form-field', name, changes });
+          }}
+          onDelete={(name) => {
+            setModal(null);
+            runEdit({ kind: 'delete-form-field', name });
+          }}
+          onTabOrder={(order) => {
+            setModal(null);
+            runEdit({ kind: 'form-tab-order', pages: Array.from({ length: pageCount }, (_, i) => i), order });
+          }}
+        />
+      )}
+      {modal?.kind === 'form-data' && activeId && (
+        <FormDataDialog
+          load={async (format) => {
+            const bytes = activeDoc?.edit?.bytes;
+            return bytes ? defaultEditRunner().exportFormData(bytes, format) : '';
+          }}
+          onCancel={() => setModal(null)}
+          onImport={(format, text) => {
+            setModal(null);
+            runEdit({ kind: 'import-form-data', format, text });
           }}
         />
       )}

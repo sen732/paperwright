@@ -12,6 +12,7 @@ import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
 import { listAnnotations, type AnnotationInfo } from './annotations';
 import { listFormFields, type FormFieldInfo } from './forms';
+import { exportFormData, type FormDataFormat } from './forms-data';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
 import { findTextBoxes } from './text-find';
@@ -28,6 +29,7 @@ export type EditTask =
   | { type: 'text-find'; bytes: Uint8Array; find: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { type: 'hidden-inspect'; bytes: Uint8Array }
   | { type: 'form-list'; bytes: Uint8Array }
+  | { type: 'form-export'; bytes: Uint8Array; format: FormDataFormat }
   | { type: 'apply'; bytes: Uint8Array; operation: EditOperation; now?: Date }
   | { type: 'merge'; inputs: MergeInput[]; now?: Date }
   | { type: 'split'; bytes: Uint8Array; groups: number[][]; now?: Date };
@@ -59,6 +61,8 @@ export interface EditRunner {
   findText(bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }, pages?: number[], options?: RunOptions): Promise<Array<{ page: number; rects: DisplayRect[] }>>;
   /** The form fields of the document with their values and where they are on the pages. */
   listFormFields(bytes: Uint8Array, options?: RunOptions): Promise<FormFieldInfo[]>;
+  /** The form's values as a data file (JSON, XFDF or FDF). */
+  exportFormData(bytes: Uint8Array, format: FormDataFormat, options?: RunOptions): Promise<string>;
   /** What hidden data the document carries. */
   inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
   /** The bookmark tree, for display and editing. */
@@ -113,6 +117,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       }
       return out;
     }
+    case 'form-export': {
+      const loaded = await loadForEdit(task.bytes);
+      return exportFormData(listFormFields(loaded.doc), task.format);
+    }
     case 'form-list': {
       const loaded = await loadForEdit(task.bytes);
       return listFormFields(loaded.doc);
@@ -155,6 +163,10 @@ export function createInlineRunner(): EditRunner {
     findText: async (bytes, find, pages, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'text-find', bytes, ...find, ...(pages ? { pages } : {}) })) as Array<{ page: number; rects: DisplayRect[] }>;
+    },
+    exportFormData: async (bytes, format, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'form-export', bytes, format })) as string;
     },
     listFormFields: async (bytes, options) => {
       checkAborted(options?.signal);

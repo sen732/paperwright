@@ -8,7 +8,7 @@
 import type { AnnotationKind, AnnotationSpec, TextRunListing } from '../../engine/edit';
 
 /** The comment kinds, plus 'redact': drag an area to mark it for permanent removal. */
-export type AnnotationTool = AnnotationKind | 'redact';
+export type AnnotationTool = AnnotationKind | 'redact' | 'field';
 export interface RedactionMark {
   page: number; // 1-based
   rect: { x: number; y: number; width: number; height: number };
@@ -27,7 +27,7 @@ export interface AnnotationLayerOptions {
   style(): AnnotationStyle;
   create(page: number, spec: AnnotationSpec): void;
   /** A redaction area was dragged (page is 1-based, rect in points on the displayed page). */
-  mark(page: number, rect: { x: number; y: number; width: number; height: number }): void;
+  mark(page: number, rect: { x: number; y: number; width: number; height: number }, tool: 'redact' | 'field'): void;
   note(message: string): void;
 }
 
@@ -244,9 +244,9 @@ export class AnnotationLayer {
     const style = this.options.style();
     const common = { kind: tool as AnnotationKind, color: style.color, opacity: style.opacity, author: style.author, contents: '' };
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
-    if (tool === 'redact') {
-      if (!moved || box.width < 3 || box.height < 3) return this.options.note('Drag a box over what you want to remove.');
-      this.options.mark(page, box);
+    if (tool === 'redact' || tool === 'field') {
+      if (!moved || box.width < 4 || box.height < 4) return this.options.note(tool === 'redact' ? 'Drag a box over what you want to remove.' : 'Drag a box where the field goes.');
+      this.options.mark(page, box, tool);
       return;
     }
     if (MARKUP.has(tool)) {

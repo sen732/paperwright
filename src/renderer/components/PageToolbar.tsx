@@ -1,4 +1,5 @@
-import type { AnnotationKind } from '../../engine/edit';
+import type { AnnotationKind, NewFieldType } from '../../engine/edit';
+import { FIELD_TYPES } from './FormDialogs';
 import type { AnnotationTool } from '../viewer/annotation-layer';
 
 export const REDACT_TOOL = { label: 'Redact area', hint: 'Drag a box over text, pictures or shapes to mark them for permanent removal' };
@@ -68,6 +69,10 @@ export interface PageToolbarProps {
   onToggleCommentBar(): void;
   annotTool: AnnotationTool | null;
   onAnnotTool(tool: AnnotationTool | null): void;
+  fieldType: NewFieldType | null;
+  onFieldType(type: NewFieldType | null): void;
+  onFields(): void;
+  onFormData(): void;
   fillingForm: boolean;
   onToggleFillForm(): void;
   onFlattenForm(): void;
@@ -209,6 +214,20 @@ export function PageToolbar(p: PageToolbarProps) {
         <span className="pw-bar-sep" aria-hidden="true">|</span>
         <button type="button" disabled={off} aria-pressed={p.fillingForm} onClick={p.onToggleFillForm} title="Fill in the form fields of this document">
           Fill form
+        </button>
+        <select aria-label="Add field" value={p.fieldType ?? ''} disabled={off} onChange={(e) => p.onFieldType((e.target.value || null) as NewFieldType | null)} title="Choose a kind of field, then drag a box on the page where it goes">
+          <option value="">Add field…</option>
+          {FIELD_TYPES.map((f) => (
+            <option key={f.type} value={f.type}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <button type="button" disabled={off} onClick={p.onFields} title="Change the properties of the fields, delete them or set the tab order">
+          Fields…
+        </button>
+        <button type="button" disabled={!p.enabled} onClick={p.onFormData} title="Save the form's values to a file, or fill the form from a data file">
+          Form data…
         </button>
         <button type="button" disabled={off} onClick={p.onFlattenForm} title="Draw the form fields into the pages and remove the form">
           Flatten form

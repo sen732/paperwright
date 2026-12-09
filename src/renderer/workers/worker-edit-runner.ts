@@ -22,6 +22,7 @@ import type { ObjectListing } from '../../engine/edit/object-edit';
 import type { AnnotationInfo } from '../../engine/edit/annotations';
 import type { DisplayRect } from '../../engine/edit/redact';
 import type { FormFieldInfo } from '../../engine/edit/forms';
+import type { FormDataFormat } from '../../engine/edit/forms-data';
 import type { HiddenItem } from '../../engine/edit/sanitize';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
@@ -87,6 +88,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'text-find', bytes, ...find, ...(pages ? { pages } : {}) }, options) as Promise<Array<{ page: number; rects: DisplayRect[] }>>;
   }
 
+  exportFormData(bytes: Uint8Array, format: FormDataFormat, options: RunOptions = {}): Promise<string> {
+    return this.submit({ type: 'form-export', bytes, format }, options) as Promise<string>;
+  }
+
   listFormFields(bytes: Uint8Array, options: RunOptions = {}): Promise<FormFieldInfo[]> {
     return this.submit({ type: 'form-list', bytes }, options) as Promise<FormFieldInfo[]>;
   }
@@ -147,6 +152,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.analyze(task.bytes, options);
       case 'text-find':
         return inline.findText(task.bytes, { find: task.find, matchCase: task.matchCase, wholeWord: task.wholeWord }, task.pages, options);
+      case 'form-export':
+        return inline.exportFormData(task.bytes, task.format, options);
       case 'form-list':
         return inline.listFormFields(task.bytes, options);
       case 'hidden-inspect':

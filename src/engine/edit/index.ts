@@ -22,3 +22,5 @@ export { listPageObjects, type ObjectInfo, type ObjectListing } from './object-e
 export type { DisplayRect } from './redact';
 export type { HiddenItem, HiddenKind, SanitizeOptions } from './sanitize';
 export type { FormFieldInfo, FormFieldType, FormValue, FormWidgetInfo } from './forms';
+export type { FieldChanges, NewField, NewFieldType } from './forms';
+export type { FormDataFormat } from './forms-data';

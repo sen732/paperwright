@@ -18,7 +18,8 @@ import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
 import { findLeaks, secretsFrom } from './leaks';
 import { redactPage } from './redact';
-import { fillForm, flattenForm } from './forms';
+import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
+import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
 import { addAnnotation, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
@@ -124,6 +125,16 @@ export function describeOperation(op: EditOperation): string {
       return 'Fill in form';
     case 'flatten-form':
       return 'Flatten form';
+    case 'add-form-field':
+      return 'Add form field';
+    case 'edit-form-field':
+      return 'Change form field';
+    case 'delete-form-field':
+      return 'Delete form field';
+    case 'form-tab-order':
+      return 'Set tab order';
+    case 'import-form-data':
+      return 'Import form data';
     case 'format-block':
       return 'Format text';
     case 'object':
@@ -413,6 +424,32 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       if (!op.values || typeof op.values !== 'object') throw invalidSelection('there are no values to fill in');
       const n = fillForm(doc, op.values, warnings);
       warnings.push({ code: 'form-filled', message: `Filled in ${n} field${n === 1 ? '' : 's'}.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
+    }
+    case 'add-form-field': {
+      const i = (normalizeSelection([op.page], n) as number[])[0] as number;
+      addFormField(doc, i, op.field, normalizeAngle(before[i]?.rotation ?? 0));
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [i], warnings };
+    }
+    case 'edit-form-field': {
+      editFormField(doc, op.name, op.changes ?? {});
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
+    }
+    case 'delete-form-field': {
+      removeFormField(doc, op.name);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
+    }
+    case 'form-tab-order': {
+      const list = normalizeSelection(op.pages, n) as number[];
+      if (!['row', 'column', 'structure'].includes(op.order)) throw invalidSelection('choose row, column or structure order');
+      setTabOrder(doc, list, op.order);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'import-form-data': {
+      const imported = parseFormData(op.text, op.format, listFormFields(doc));
+      if (Object.keys(imported.values).length === 0) throw invalidSelection(imported.skipped.length > 0 ? `none of the fields in the file are in this form (${imported.skipped.slice(0, 3).join(', ')}…)` : 'the file has no values');
+      fillForm(doc, imported.values, warnings);
+      if (imported.skipped.length > 0) warnings.push({ code: 'form-data-skipped', message: `Not in this form: ${imported.skipped.slice(0, 5).join(', ')}${imported.skipped.length > 5 ? ` and ${imported.skipped.length - 5} more` : ''}.` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
     }
     case 'flatten-form': {

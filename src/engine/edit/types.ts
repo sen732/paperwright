@@ -125,6 +125,14 @@ export type EditOperation =
   | { kind: 'fill-form'; values: Record<string, string | boolean | string[]> }
   /** Draws the form fields into the pages and removes the form, so the values can no longer be changed. */
   | { kind: 'flatten-form' }
+  /** Adds a form field (text, multi-line text, check box, radio button, drop-down, list box) to a page. */
+  | { kind: 'add-form-field'; page: number; field: import('./forms').NewField }
+  | { kind: 'edit-form-field'; name: string; changes: import('./forms').FieldChanges }
+  | { kind: 'delete-form-field'; name: string }
+  /** Sets how Tab moves between fields on the pages. */
+  | { kind: 'form-tab-order'; pages: number[]; order: 'row' | 'column' | 'structure' }
+  /** Fills the form from the text of a data file (JSON, XFDF or FDF). */
+  | { kind: 'import-form-data'; format: 'json' | 'xfdf' | 'fdf'; text: string }
   | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean };
 
 export interface EditResult {

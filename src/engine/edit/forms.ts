@@ -4,7 +4,7 @@
  * field's appearance. `flattenForm` draws the fields into the pages and removes the form. Scripts in a form are never run.
  */
 
-import { StandardFonts, type PDFFont, PDFCheckBox, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFTextField, type PDFContext, type PDFObject } from 'pdf-lib';
+import { StandardFonts, TextAlignment, rgb, PDFHexString, type PDFField, type PDFFont, PDFCheckBox, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFTextField, type PDFContext, type PDFObject } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { visibleBox } from './page-boxes';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, resolve, textOf } from './pdf-objects';
@@ -274,6 +274,208 @@ export function flattenForm(doc: PDFDocument): number {
   const rest = dictOf(ctx, doc.catalog.get(N('AcroForm')));
   if (rest && items(arrayOf(ctx, rest.get(N('Fields')))).filter((f) => dictOf(ctx, f) !== undefined).length === 0) doc.catalog.delete(N('AcroForm'));
   return count;
+}
+
+void PDFName;
+
+// ---------------------------------------------------------------------------
+// Creating, changing and removing fields
+// ---------------------------------------------------------------------------
+
+export type NewFieldType = 'text' | 'multiline' | 'checkbox' | 'radio' | 'dropdown' | 'list';
+export interface NewField {
+  type: NewFieldType;
+  name: string;
+  /** Points on the displayed page from its top-left. */
+  rect: { x: number; y: number; width: number; height: number };
+  /** Drop-down and list box choices. */
+  options?: string[];
+  /** For a radio button: the choice this button stands for (buttons with the same name form one group). */
+  option?: string;
+  required?: boolean;
+  readOnly?: boolean;
+  fontSize?: number;
+  maxLength?: number;
+  tooltip?: string;
+  /** Text colour, background and border colour (0 to 1). */
+  textColor?: { r: number; g: number; b: number };
+  backgroundColor?: { r: number; g: number; b: number } | null;
+  borderColor?: { r: number; g: number; b: number } | null;
+  borderWidth?: number;
+}
+export interface FieldChanges {
+  name?: string;
+  required?: boolean;
+  readOnly?: boolean;
+  /** null removes the limit. */
+  maxLength?: number | null;
+  tooltip?: string;
+  defaultValue?: string;
+  options?: string[];
+  fontSize?: number;
+  alignment?: 'left' | 'center' | 'right';
+}
+
+const NAME_MAX = 128;
+function checkName(name: unknown, dots = false): string {
+  if (typeof name !== 'string' || name.trim() === '') throw fail('give the field a name');
+  if (name.length > NAME_MAX) throw fail(`the field name is longer than ${NAME_MAX} characters`);
+  if (dots ? name.split('.').some((p) => p === '') : name.includes('.')) throw fail(dots ? 'a field name cannot start or end with a full stop or have two in a row' : 'a field name cannot contain a full stop');
+  if (/[\u0000-\u001f\u007f]/.test(name)) throw fail('a field name cannot contain control characters');
+  return name;
+}
+function checkOptions(options: unknown): string[] {
+  if (!Array.isArray(options) || options.length === 0) throw fail('give at least one choice');
+  if (options.length > 500) throw fail('too many choices (500 at most)');
+  for (const o of options) if (typeof o !== 'string' || o === '' || o.length > 200 || /[\u0000-\u001f\u007f]/.test(o)) throw fail('a choice is empty, too long or has a control character');
+  if (new Set(options).size !== options.length) throw fail('the choices must all be different');
+  return options as string[];
+}
+const colorOf = (c: { r: number; g: number; b: number } | null | undefined) => {
+  if (!c) return undefined;
+  for (const v of [c.r, c.g, c.b]) if (!(v >= 0 && v <= 1)) throw fail('a colour is not valid');
+  return rgb(c.r, c.g, c.b);
+};
+
+export function addFormField(doc: PDFDocument, pageIndex: number, spec: NewField, rotation: number): void {
+  const name = checkName(spec.name, true);
+  const page = doc.getPages()[pageIndex];
+  if (!page) throw fail('that page does not exist');
+  if (rotation !== 0) throw fail('fields cannot be added to a rotated page yet; rotate the page back first');
+  const { crop } = visibleBox(doc.context, page.node);
+  const r = spec.rect;
+  if (![r.x, r.y, r.width, r.height].every(Number.isFinite) || r.width < 4 || r.height < 4) throw fail('the field is too small');
+  if (r.x < 0 || r.y < 0 || r.x + r.width > crop.x1 - crop.x0 + 0.01 || r.y + r.height > crop.y1 - crop.y0 + 0.01) throw fail('the field must lie on the page');
+  const form = doc.getForm();
+  const existing = form.getFieldMaybe(name);
+  if (existing && !(spec.type === 'radio' && existing instanceof PDFRadioGroup)) throw fail(`a field named "${name}" already exists`);
+  if (spec.fontSize !== undefined && !(spec.fontSize >= 0 && spec.fontSize <= 200)) throw fail('the font size must be between 0 (automatic) and 200');
+  if (spec.maxLength !== undefined && !(Number.isInteger(spec.maxLength) && spec.maxLength > 0 && spec.maxLength <= 100000)) throw fail('the length limit is not valid');
+  if (spec.tooltip !== undefined && spec.tooltip.length > 500) throw fail('the tooltip is too long');
+  const box = { x: crop.x0 + r.x, y: crop.y1 - r.y - r.height, width: r.width, height: r.height };
+  const look = {
+    ...box,
+    ...(spec.textColor ? { textColor: colorOf(spec.textColor) } : {}),
+    backgroundColor: spec.backgroundColor === null ? undefined : colorOf(spec.backgroundColor) ?? rgb(0.93, 0.95, 1),
+    borderColor: spec.borderColor === null ? undefined : colorOf(spec.borderColor) ?? rgb(0.2, 0.35, 0.8),
+    borderWidth: spec.borderWidth ?? (spec.borderColor === null ? 0 : 1),
+  };
+  let field: PDFField;
+  switch (spec.type) {
+    case 'text':
+    case 'multiline': {
+      const f = form.createTextField(name);
+      if (spec.type === 'multiline') f.enableMultiline();
+      if (spec.maxLength) f.setMaxLength(spec.maxLength);
+      f.addToPage(page, look);
+      if (spec.fontSize !== undefined) f.setFontSize(spec.fontSize);
+      field = f;
+      break;
+    }
+    case 'checkbox': {
+      const f = form.createCheckBox(name);
+      f.addToPage(page, look);
+      field = f;
+      break;
+    }
+    case 'radio': {
+      if (typeof spec.option !== 'string' || spec.option === '' || spec.option.length > 200) throw fail('give the radio button its choice name');
+      const group = existing instanceof PDFRadioGroup ? existing : form.createRadioGroup(name);
+      if (group.getOptions().includes(spec.option)) throw fail(`"${name}" already has a button for "${spec.option}"`);
+      group.addOptionToPage(spec.option, page, look);
+      field = group;
+      break;
+    }
+    case 'dropdown': {
+      const f = form.createDropdown(name);
+      f.addOptions(checkOptions(spec.options));
+      f.addToPage(page, look);
+      if (spec.fontSize !== undefined) f.setFontSize(spec.fontSize);
+      field = f;
+      break;
+    }
+    case 'list': {
+      const f = form.createOptionList(name);
+      f.addOptions(checkOptions(spec.options));
+      f.addToPage(page, look);
+      if (spec.fontSize !== undefined) f.setFontSize(spec.fontSize);
+      field = f;
+      break;
+    }
+    default:
+      throw fail('that kind of field cannot be added');
+  }
+  if (spec.required) field.enableRequired();
+  if (spec.readOnly) field.enableReadOnly();
+  if (spec.tooltip) field.acroField.dict.set(N('TU'), PDFHexString.fromText(spec.tooltip));
+  const font = doc.embedStandardFont(StandardFonts.Helvetica);
+  if (field instanceof PDFTextField || field instanceof PDFDropdown || field instanceof PDFOptionList) field.updateAppearances(font);
+}
+
+export function editFormField(doc: PDFDocument, name: string, changes: FieldChanges): void {
+  const form = doc.getForm();
+  const field = form.getFieldMaybe(name);
+  if (!field) throw fail(`"${name}" is not a field of this form`);
+  const font = doc.embedStandardFont(StandardFonts.Helvetica);
+  if (changes.required !== undefined) (changes.required ? field.enableRequired() : field.disableRequired());
+  if (changes.readOnly !== undefined) (changes.readOnly ? field.enableReadOnly() : field.disableReadOnly());
+  if (changes.tooltip !== undefined) {
+    if (changes.tooltip.length > 500) throw fail('the tooltip is too long');
+    if (changes.tooltip === '') field.acroField.dict.delete(N('TU'));
+    else field.acroField.dict.set(N('TU'), PDFHexString.fromText(changes.tooltip));
+  }
+  if (changes.maxLength !== undefined) {
+    if (!(field instanceof PDFTextField)) throw fail('only text fields have a length limit');
+    if (changes.maxLength !== null && !(Number.isInteger(changes.maxLength) && changes.maxLength > 0 && changes.maxLength <= 100000)) throw fail('the length limit is not valid');
+    const current = field.getText() ?? '';
+    if (changes.maxLength !== null && current.length > changes.maxLength) throw fail(`the current text is longer than ${changes.maxLength} characters`);
+    field.setMaxLength(changes.maxLength ?? undefined);
+  }
+  if (changes.defaultValue !== undefined) {
+    if (!(field instanceof PDFTextField || field instanceof PDFDropdown)) throw fail('only text fields and drop-downs have a default value');
+    if (changes.defaultValue === '') field.acroField.dict.delete(N('DV'));
+    else field.acroField.dict.set(N('DV'), PDFHexString.fromText(changes.defaultValue));
+  }
+  if (changes.options !== undefined) {
+    if (!(field instanceof PDFDropdown || field instanceof PDFOptionList)) throw fail('only drop-downs and list boxes have choices');
+    const options = checkOptions(changes.options);
+    field.clear();
+    field.setOptions(options);
+  }
+  if (changes.fontSize !== undefined) {
+    if (!(changes.fontSize >= 0 && changes.fontSize <= 200)) throw fail('the font size must be between 0 (automatic) and 200');
+    if (!(field instanceof PDFTextField || field instanceof PDFDropdown || field instanceof PDFOptionList)) throw fail('this kind of field has no font size');
+    field.setFontSize(changes.fontSize);
+  }
+  if (changes.alignment !== undefined) {
+    if (!(field instanceof PDFTextField)) throw fail('only text fields can be aligned');
+    field.setAlignment(changes.alignment === 'center' ? TextAlignment.Center : changes.alignment === 'right' ? TextAlignment.Right : TextAlignment.Left);
+  }
+  if (changes.name !== undefined) {
+    const next = checkName(changes.name);
+    if (next !== name) {
+      if (form.getFieldMaybe(next)) throw fail(`a field named "${next}" already exists`);
+      field.acroField.setPartialName(next);
+    }
+  }
+  if (field instanceof PDFTextField || field instanceof PDFDropdown || field instanceof PDFOptionList) field.updateAppearances(font);
+}
+
+export function removeFormField(doc: PDFDocument, name: string): void {
+  const form = doc.getForm();
+  const field = form.getFieldMaybe(name);
+  if (!field) throw fail(`"${name}" is not a field of this form`);
+  form.removeField(field);
+}
+
+/** How Tab moves between fields on the pages: row by row, column by column, or in the order of the document structure. */
+export function setTabOrder(doc: PDFDocument, pages: number[], order: 'row' | 'column' | 'structure'): void {
+  const all = doc.getPages();
+  for (const i of pages) {
+    const page = all[i];
+    if (!page) throw fail('that page does not exist');
+    page.node.set(N('Tabs'), PDFName.of(order === 'row' ? 'R' : order === 'column' ? 'C' : 'S'));
+  }
 }
 
 void PDFName;
