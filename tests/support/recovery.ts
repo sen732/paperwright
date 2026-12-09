@@ -32,7 +32,20 @@ export const fileText = (bytes: Uint8Array): string =>
     assert.ok(r.status === 0 || r.status === 3, r.stderr);
     return `${fs.readFileSync(out).toString('latin1')}\n${Buffer.from(bytes).toString('latin1')}`;
   });
-const encodings = (s: string): string[] => [s, Buffer.from(s, 'latin1').toString('hex'), Buffer.from(s, 'utf16le').toString('latin1'), Buffer.from(`﻿${s}`, 'utf16le').swap16 ? Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(s, 'utf16le').swap16()]).toString('latin1') : s, Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(s, 'utf16le').swap16()]).toString('hex')];
+/** The ways a string can sit in a PDF file: plain, hex, UTF-16 (either byte order, with or without a byte order mark, raw or as hex). */
+const encodings = (s: string): string[] => {
+  const be = Buffer.from(s, 'utf16le').swap16();
+  const bom = Buffer.from([0xfe, 0xff]);
+  return [
+    s,
+    Buffer.from(s, 'latin1').toString('hex'),
+    Buffer.from(s, 'utf16le').toString('latin1'),
+    be.toString('latin1'),
+    be.toString('hex'),
+    Buffer.concat([bom, be]).toString('latin1'),
+    Buffer.concat([bom, be]).toString('hex'),
+  ];
+};
 
 /** Fails when `secret` can be found anywhere in the file in any plain, hex or UTF-16 form, in extracted text, or after a reopen and save. */
 export async function assertUnrecoverable(bytes: Uint8Array, secret: string, where: string): Promise<void> {

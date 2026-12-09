@@ -29,6 +29,9 @@ Done on the dev branch: paragraph split (Shift+Enter) and merge (Backspace/Delet
 ## Checkpoint: signatures (Linux only)
 Verification, signing, trusted-certificate list and UI (Sign…, Sign invisibly…, Signatures…) are in; see the "Digital signatures" section of PHASE-2-EDITING.md for limits. Signed files remain read-only. Still open: timestamp tokens with real TSA data, DocMDP policy, LTV, signature-field creation, certificate encryption, redaction corpus tests, form calculation/formatting. All Windows behaviour remains unverified.
 
+## Checkpoint: forms logic and redaction verification (Linux only)
+Signature fields, number/percent/date/time formats, range checks and calculations (stored as standard Acrobat calls, never run as JavaScript) are in. Redaction got an adversarial suite (23 cases), a six-producer real-document corpus (LibreOffice, wkhtmltopdf, XeLaTeX, pdfLaTeX, cairo, ReportLab) and a protected-document test; the leak check and refusals were extended. Redaction is still not declared secure: see "Known residual risks" in PHASE-2-EDITING.md. The signature dialog shows integrity, chain trust, revocation (never checked), timestamp, later changes and DocMDP separately and never says plain "valid".
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
 

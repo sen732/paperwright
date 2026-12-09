@@ -16,8 +16,8 @@ import { PDFArray, PDFDict, PDFName, PDFRawStream, PDFRef, decodePDFRawStream, t
 import { PaperwrightError } from '../../shared/errors';
 import { invert, readPageObjects, type PageObject } from '../content/objects';
 import { multiply, pageContentStreams, type Matrix, type TextRun } from '../content/text-runs';
-import { hexString, replaceRanges, type Op, type Token } from '../content/tokenizer';
-import { freshName, privatePageResources, privateSubDict, writeContentStreams, xobjectStillUsed } from './content-write';
+import { hexString, parseContent, replaceRanges, type Op, type Token } from '../content/tokenizer';
+import { freshName, privatePageResources, privateSubDict, resourceNameStillUsed, writeContentStreams, xobjectStillUsed } from './content-write';
 import { visibleBox } from './page-boxes';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, resolve } from './pdf-objects';
 import { TextEditSession, bytesOf, type ByteEdit } from './text-edit';
@@ -386,6 +386,44 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
   const nowStreams = pageContentStreams(ctx, leaf);
   for (const object of objects) {
     if (object.resource !== null && xobjects.has(N(object.resource)) && !xobjectStillUsed(nowStreams, object.resource)) xobjects.delete(N(object.resource));
+  }
+  // A pattern or shading nothing paints with any more (the shape that used it was removed) stays in the file otherwise, and a
+  // tiling pattern is a small page of its own that can hold text.
+  for (const category of ['Pattern', 'Shading']) {
+    if (!dictOf(ctx, resources.get(N(category)))) continue;
+    const sub = privateSubDict(ctx, resources, category);
+    for (const key of sub.keys()) if (!resourceNameStillUsed(nowStreams, key.decodeText())) sub.delete(key);
+  }
+  // A soft mask is a group of drawing of its own: if it holds text or pictures they would stay in the file under the marked area.
+  const states = dictOf(ctx, resources.get(N('ExtGState')));
+  if (states) {
+    for (const [, entry] of states.entries()) {
+      const mask = dictOf(ctx, dictOf(ctx, entry)?.get(N('SMask')));
+      const group = resolve(ctx, mask?.get(N('G')));
+      if (!(group instanceof PDFRawStream)) continue;
+      let ops: string[] = [];
+      try {
+        ops = parseContent(decodePDFRawStream(group).decode()).map((o) => o.op);
+      } catch {
+        throw refuse('a soft mask used on the page could not be read, so what it draws under the area cannot be removed');
+      }
+      if (ops.some((o) => ['Tj', 'TJ', "'", '"', 'Do', 'BI'].includes(o))) throw refuse('a soft mask that contains text or pictures is used on this page; what it draws under the area would stay in the file');
+    }
+  }
+  // A tiling pattern that is still painted and holds text or pictures could hide them under a shape that is only partly marked.
+  const patterns = dictOf(ctx, resources.get(N('Pattern')));
+  if (patterns) {
+    for (const [, entry] of patterns.entries()) {
+      const pattern = resolve(ctx, entry);
+      if (!(pattern instanceof PDFRawStream) || numberOf(ctx, pattern.dict.get(N('PatternType'))) !== 1) continue;
+      let ops: string[] = [];
+      try {
+        ops = parseContent(decodePDFRawStream(pattern).decode()).map((o) => o.op);
+      } catch {
+        throw refuse('a pattern used on the page could not be read, so what it draws under the area cannot be removed');
+      }
+      if (ops.some((o) => ['Tj', 'TJ', "'", '"', 'Do', 'BI', 'sh'].includes(o))) throw refuse('a pattern that contains text or pictures is used on this page; what it draws under the area would stay in the file');
+    }
   }
   // Painted rectangles, over everything else.
   const rects = filled.map((b) => `${fmt(b.x0)} ${fmt(b.y0)} ${fmt(b.x1 - b.x0)} ${fmt(b.y1 - b.y0)} re`).join('\n');

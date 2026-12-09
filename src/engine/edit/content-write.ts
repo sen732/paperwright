@@ -50,3 +50,8 @@ export function freshName(dict: PDFDict, prefix: string): PDFName {
 export function xobjectStillUsed(streams: ReadonlyArray<{ bytes: Uint8Array }>, name: string): boolean {
   return streams.some((s) => parseContent(s.bytes).some((op) => op.op === 'Do' && op.args[0]?.t === 'name' && op.args[0].v === name));
 }
+
+/** True when any operation in the streams names the resource (a pattern in `scn`, a shading in `sh`, a graphics state in `gs`, ...). */
+export function resourceNameStillUsed(streams: ReadonlyArray<{ bytes: Uint8Array }>, name: string): boolean {
+  return streams.some((s) => parseContent(s.bytes).some((op) => op.args.some((a) => a.t === 'name' && a.v === name)));
+}

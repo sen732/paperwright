@@ -72,6 +72,11 @@ function appearanceStrings(text: string): string {
   return out.join('');
 }
 
+const numberOfName = (ctx: PDFContext, o: PDFObject | undefined): number | undefined => {
+  const v = resolve(ctx, o);
+  return v !== undefined && 'numberValue' in (v as object) ? (v as unknown as { numberValue: number }).numberValue : undefined;
+};
+
 export function findLeaks(doc: PDFDocument, secrets: readonly string[]): string[] {
   if (secrets.length === 0) return [];
   const ctx = doc.context;
@@ -103,7 +108,9 @@ export function findLeaks(doc: PDFDocument, secrets: readonly string[]): string[
     if (value instanceof PDFDict) {
       seen.add(value);
       for (const [key, v] of value.entries()) {
-        if (key === N('Parent') || key === N('P') || key === N('Prev') || key === N('Next') || key === N('Pg')) continue;
+        // Links back up the tree are skipped, but a string under one of those keys is real text (a page label prefix is /P).
+        const link = key === N('Parent') || key === N('P') || key === N('Prev') || key === N('Next') || key === N('Pg');
+        if (link && !(resolve(ctx, v) instanceof PDFString || resolve(ctx, v) instanceof PDFHexString)) continue;
         walk(v, value, [...path, key.decodeText()], depth + 1, seen);
       }
     }
@@ -124,6 +131,37 @@ export function findLeaks(doc: PDFDocument, secrets: readonly string[]): string[
     }
     if (object instanceof PDFDict) walk(object, object, [], 0, seen);
     else if (object instanceof PDFArray) walk(object, undefined, [], 0, seen);
+  }
+  // Drawing procedures and maps that are not page content but still hold strings: tiling patterns, Type 3 glyph procedures and
+  // the maps that tell a reader which characters a font's codes stand for. Each hex string of a map is checked on its own.
+  const checkContent = (stream: PDFStream, what: string, perString: boolean): void => {
+    const texts = streamText(stream as PDFRawStream);
+    if (texts === null) return;
+    if (perString) {
+      for (const t of texts.slice(0, 1)) {
+        for (const m of t.matchAll(/<([0-9A-Fa-f\s]+)>/g)) {
+          const hex = (m[1] as string).replace(/\s/g, '');
+          if (hex.length < 8) continue;
+          const raw = new Uint8Array(Math.floor(hex.length / 2));
+          for (let i = 0; i < raw.length; i++) raw[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+          if (hits(utf16(raw, true)) || hits(latin1Of(raw))) found.add(what);
+        }
+      }
+    } else if (texts.some((t) => hits(appearanceStrings(t)))) found.add(what);
+  };
+  for (const [, object] of ctx.enumerateIndirectObjects()) {
+    if (object instanceof PDFStream && numberOfName(ctx, object.dict.get(N('PatternType'))) === 1) checkContent(object, 'a tiling pattern', false);
+    if (object instanceof PDFDict && nameOf(ctx, object.get(N('Subtype')))?.decodeText() === 'Type3') {
+      const procs = dictOf(ctx, object.get(N('CharProcs')));
+      if (procs) for (const [, p] of procs.entries()) {
+        const stream = resolve(ctx, p);
+        if (stream instanceof PDFStream) checkContent(stream, 'the glyph procedures of a font', false);
+      }
+    }
+    if (object instanceof PDFDict && object.has(N('ToUnicode')) && nameOf(ctx, object.get(N('Type')))?.decodeText() === 'Font') {
+      const map = resolve(ctx, object.get(N('ToUnicode')));
+      if (map instanceof PDFStream) checkContent(map, 'the character map of a font', true);
+    }
   }
   // Appearance streams of comments and form fields.
   for (const page of doc.getPages()) {

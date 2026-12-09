@@ -188,7 +188,8 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
     return bytes ? parseToUnicode(bytes) : null;
   })();
 
-  if (subtype === 'Type3') return dead('it is a Type 3 font, whose letters are drawings rather than text', base, subtype);
+  // Its letters are drawings, so it stays read-only; its ToUnicode map (when it has one) still says which text the codes stand for.
+  if (subtype === 'Type3') return { ...dead('it is a Type 3 font, whose letters are drawings rather than text', base, subtype), decode: (code) => toUni?.get(code) ?? null };
   if (subtype === 'Type0') {
     const enc = resolve(ctx, font.get(N('Encoding')));
     const encName = enc instanceof PDFName ? enc.decodeText() : null;
