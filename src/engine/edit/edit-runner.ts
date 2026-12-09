@@ -12,6 +12,7 @@ import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
 import { listAnnotations, type AnnotationInfo } from './annotations';
 import { listFormFields, type FormFieldInfo } from './forms';
+import { exportCommentsXfdf, type XfdfExport } from './annotations-xfdf';
 import { exportFormData, type FormDataFormat } from './forms-data';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
@@ -30,6 +31,7 @@ export type EditTask =
   | { type: 'hidden-inspect'; bytes: Uint8Array }
   | { type: 'form-list'; bytes: Uint8Array }
   | { type: 'form-export'; bytes: Uint8Array; format: FormDataFormat }
+  | { type: 'comments-export'; bytes: Uint8Array; source?: string }
   | { type: 'apply'; bytes: Uint8Array; operation: EditOperation; now?: Date }
   | { type: 'merge'; inputs: MergeInput[]; now?: Date }
   | { type: 'split'; bytes: Uint8Array; groups: number[][]; now?: Date };
@@ -63,6 +65,8 @@ export interface EditRunner {
   listFormFields(bytes: Uint8Array, options?: RunOptions): Promise<FormFieldInfo[]>;
   /** The form's values as a data file (JSON, XFDF or FDF). */
   exportFormData(bytes: Uint8Array, format: FormDataFormat, options?: RunOptions): Promise<string>;
+  /** The comments as an XFDF file, and which comments could not be written. */
+  exportComments(bytes: Uint8Array, source?: string, options?: RunOptions): Promise<XfdfExport>;
   /** What hidden data the document carries. */
   inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
   /** The bookmark tree, for display and editing. */
@@ -117,6 +121,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       }
       return out;
     }
+    case 'comments-export': {
+      const loaded = await loadForEdit(task.bytes);
+      return exportCommentsXfdf(loaded.doc, task.source);
+    }
     case 'form-export': {
       const loaded = await loadForEdit(task.bytes);
       return exportFormData(listFormFields(loaded.doc), task.format);
@@ -163,6 +171,10 @@ export function createInlineRunner(): EditRunner {
     findText: async (bytes, find, pages, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'text-find', bytes, ...find, ...(pages ? { pages } : {}) })) as Array<{ page: number; rects: DisplayRect[] }>;
+    },
+    exportComments: async (bytes, source, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'comments-export', bytes, ...(source ? { source } : {}) })) as XfdfExport;
     },
     exportFormData: async (bytes, format, options) => {
       checkAborted(options?.signal);

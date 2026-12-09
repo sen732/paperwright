@@ -38,7 +38,12 @@ Each signature report keeps apart: cryptographic validity, certificate-chain tru
 ## Checkpoint: redaction adversarial set 2 (Linux only)
 20 new cases (nested forms, shared resources, hidden content, revision history) and a raw-stream carving attack in the recovery helper. Fixed a real leak: zero-size text under a marked area was kept. Redaction remains NOT claimed secure; see PHASE-2-EDITING.md.
 
+## Checkpoint: XFDF comments (Linux only)
+Comments export/import as XFDF (Comments panel buttons, op `import-comments`, new `xml-lite.ts` reader that refuses entities). 24 tests. No independent XFDF reader available: interoperability NOT claimed. Next: professional stamps and callouts, certificate-based encryption, LTV/DSS, more redaction attacks.
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
+
+Flaky test note (2026-12-10): the full run for the XFDF checkpoint (928/929) failed the same bookmarks test once more ("timed out waiting for the name to revert"; rows showed the renamed bookmark with the add already undone, which fits an Undo that ran before the rename was applied); it then passed 3/3 alone and 6/6 under CPU load. Cause still not proven; not hidden.
 
 Flaky test note (2026-12-09): `tests/browser/bookmarks-ui.test.ts` "adds a bookmark…" failed once in a full run (the first Undo did not revert the rename in time), then passed 7/7 alone, 4/4 under CPU stress and in the next full run. Root cause still unknown; do not treat as fixed.

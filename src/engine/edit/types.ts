@@ -72,6 +72,8 @@ export interface AnnotationSpec {
   opacity: number;
   contents: string;
   author: string;
+  /** A name for the annotation (stored as /NM); a fresh one is made when absent. Imported comments keep theirs. */
+  id?: string;
   /** Text markup: one box per line of text. Note: its first box's top-left is where the icon goes. Text box, square, circle: the first box. */
   rects?: Array<{ x: number; y: number; width: number; height: number }>;
   /** Line and arrow: the two end points (an arrow points at the second). */
@@ -135,6 +137,8 @@ export type EditOperation =
   /** Sets how Tab moves between fields on the pages. */
   | { kind: 'form-tab-order'; pages: number[]; order: 'row' | 'column' | 'structure' }
   /** Fills the form from the text of a data file (JSON, XFDF or FDF). */
+  /** Adds the comments of an XFDF file (kinds Paperwright draws); comments already on the page under the same name are not added twice. */
+  | { kind: 'import-comments'; text: string }
   | { kind: 'import-form-data'; format: 'json' | 'xfdf' | 'fdf'; text: string }
   | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean };
 

@@ -22,7 +22,8 @@ import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
 import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
-import { addAnnotation, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
+import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
+import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
 import { createBlankLeaf, rebuildPageTree } from './page-tree';
 import { clearDeadStructureLinks, repairStructureTree } from './repair';
@@ -140,6 +141,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Set tab order';
     case 'import-form-data':
       return 'Import form data';
+    case 'import-comments':
+      return 'Import comments';
     case 'format-block':
       return 'Format text';
     case 'object':
@@ -449,6 +452,47 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       if (!['row', 'column', 'structure'].includes(op.order)) throw invalidSelection('choose row, column or structure order');
       setTabOrder(doc, list, op.order);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'import-comments': {
+      if (typeof op.text !== 'string') throw invalidSelection('the comments file is not valid');
+      let parsed: ReturnType<typeof parseCommentsXfdf>;
+      try {
+        parsed = parseCommentsXfdf(op.text, n, geometryOf(doc, before.map((b) => normalizeAngle(b.rotation ?? 0))));
+      } catch (error) {
+        if (error instanceof PaperwrightError) throw error;
+        throw invalidSelection(error instanceof Error && error.message === 'not-xfdf' ? 'this is not an XFDF comments file' : 'the comments file could not be read');
+      }
+      const changed = new Set<number>();
+      let added = 0;
+      let duplicates = 0;
+      const skipped = [...parsed.skipped];
+      const known = new Map<number, Set<string>>();
+      for (const c of parsed.comments) {
+        const i = c.page;
+        const leaf = pages[i]?.node;
+        const leafRef = refs[i];
+        if (!leaf || !leafRef) continue;
+        if (!known.has(i)) known.set(i, annotationNames(doc.context, leaf));
+        const names = known.get(i) as Set<string>;
+        if (c.spec.id && names.has(c.spec.id)) {
+          duplicates++;
+          continue;
+        }
+        try {
+          validateAnnotation(c.spec);
+          await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), c.spec);
+        } catch (error) {
+          skipped.push({ page: i, element: c.spec.kind, reason: error instanceof Error ? error.message : 'it could not be added' });
+          continue;
+        }
+        if (c.spec.id) names.add(c.spec.id);
+        changed.add(i);
+        added++;
+      }
+      if (added === 0 && duplicates === 0) throw invalidSelection(skipped.length > 0 ? `none of the comments in the file could be added (${skipped[0]?.reason})` : 'the file has no comments');
+      warnings.push({ code: 'comments-imported', message: `Added ${added} comment${added === 1 ? '' : 's'}${duplicates ? `; ${duplicates} already in the document were not added again` : ''}.` });
+      if (skipped.length > 0) warnings.push({ code: 'comments-skipped', message: `${skipped.length} comment${skipped.length === 1 ? ' was' : 's were'} not imported: ${[...new Set(skipped.map((s) => `${s.element} (${s.reason})`))].slice(0, 4).join('; ')}.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [...changed], warnings };
     }
     case 'import-form-data': {
       const imported = parseFormData(op.text, op.format, listFormFields(doc));

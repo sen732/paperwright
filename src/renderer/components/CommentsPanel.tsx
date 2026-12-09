@@ -32,6 +32,10 @@ export interface CommentsPanelProps {
   onChange(page: number, id: string, contents: string): void;
   onDelete(page: number, id: string): void;
   onFlatten(): void;
+  /** The comments as an XFDF file's text, and how many were written / could not be. */
+  onExport(): Promise<{ xml: string; exported: number; skipped: number }>;
+  /** Adds the comments of an XFDF file. */
+  onImport(text: string): void;
 }
 
 export function CommentsPanel(props: CommentsPanelProps) {
@@ -39,6 +43,7 @@ export function CommentsPanel(props: CommentsPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
     const bytes = props.getBytes();
@@ -121,6 +126,47 @@ export function CommentsPanel(props: CommentsPanelProps) {
           </li>
         ))}
       </ul>
+      <div className="pw-comment-actions" data-testid="comments-xfdf">
+        <button
+          type="button"
+          disabled={props.busy || !items || items.length === 0}
+          title="Save the comments as an XFDF file that other PDF software can read"
+          onClick={() =>
+            void props.onExport().then(
+              (r) => {
+                const url = URL.createObjectURL(new Blob([r.xml], { type: 'application/vnd.adobe.xfdf' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'comments.xfdf';
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                setNote(`${r.exported} comment${r.exported === 1 ? '' : 's'} saved${r.skipped ? `; ${r.skipped} of a kind that cannot be saved as XFDF here were left out` : ''}.`);
+              },
+              () => setError('The comments could not be exported.'),
+            )
+          }
+        >
+          Export comments…
+        </button>
+        <label className="pw-file-button" title="Add the comments of an XFDF file">
+          <span>Import comments…</span>
+          <input
+            type="file"
+            aria-label="Comments file"
+            accept=".xfdf,.xml"
+            disabled={!props.editable || props.busy}
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              if (file.size > 16 * 1024 * 1024) return setError('That file is too large.');
+              void file.text().then((t) => (setError(null), setNote(null), props.onImport(t)));
+            }}
+          />
+        </label>
+      </div>
+      {note && <p className="pw-hint" role="status">{note}</p>}
       {items && items.length > 0 && (
         <button type="button" disabled={!props.editable || props.busy} onClick={props.onFlatten} title="Draw all comments into the pages and remove them as comments">
           Flatten all comments

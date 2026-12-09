@@ -25,6 +25,7 @@ export function validateAnnotation(spec: AnnotationSpec): void {
   if (!(spec.opacity > 0 && spec.opacity <= 1)) throw fail('the opacity must be above 0 and at most 100%');
   if (typeof spec.contents !== 'string' || spec.contents.length > 20000) throw fail('the comment is longer than 20000 characters');
   if (typeof spec.author !== 'string' || spec.author.length > 200) throw fail('the author name is too long');
+  if (spec.id !== undefined && (typeof spec.id !== 'string' || spec.id.length === 0 || spec.id.length > 200)) throw fail('the annotation name is not valid');
   if (spec.width !== undefined && !(spec.width > 0 && spec.width <= 100)) throw fail('the line width must be between 0 and 100 points');
   if (spec.fontSize !== undefined && !(spec.fontSize >= 4 && spec.fontSize <= 200)) throw fail('the text size must be between 4 and 200 points');
   const finite = (p: Pt | undefined): boolean => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) < 1e6 && Math.abs(p.y) < 1e6;
@@ -60,6 +61,20 @@ export function validateAnnotation(spec: AnnotationSpec): void {
       if (strokes.reduce((n, s) => n + s.length, 0) > MAX_POINTS) throw fail('the drawing has too many points');
       break;
     }
+  }
+}
+
+/** From the page's own space to the displayed page, measured from its top-left (the inverse of `toUser`). */
+export function userToDisplay(crop: Box, rotation: number, p: Pt): Pt {
+  switch (rotation) {
+    case 90:
+      return { x: p.y - crop.y0, y: p.x - crop.x0 };
+    case 180:
+      return { x: crop.x1 - p.x, y: p.y - crop.y0 };
+    case 270:
+      return { x: crop.y1 - p.y, y: crop.x1 - p.x };
+    default:
+      return { x: p.x - crop.x0, y: crop.y1 - p.y };
   }
 }
 
@@ -292,7 +307,7 @@ export async function addAnnotation(ac: AnnotationContext, leaf: PDFDict, leafRe
   set('F', PDFNumber.of(4));
   set('C', ctx.obj([spec.color.r, spec.color.g, spec.color.b]));
   set('CA', PDFNumber.of(spec.opacity));
-  set('NM', PDFHexString.fromText(uniqueId()));
+  set('NM', PDFHexString.fromText(spec.id ?? uniqueId()));
   set('T', PDFHexString.fromText(spec.author));
   set('M', PDFString.of(now));
   set('CreationDate', PDFString.of(now));
@@ -344,19 +359,7 @@ export function listAnnotations(doc: PDFDocument, rotations: number[]): Annotati
     const landscape = rotation === 90 || rotation === 270;
     const dispW = landscape ? crop.y1 - crop.y0 : crop.x1 - crop.x0;
     const dispH = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
-    // From the page's own space to the displayed page (inverse of toUser), measured from the top-left.
-    const display = (p: Pt): Pt => {
-      switch (rotation) {
-        case 90:
-          return { x: p.y - crop.y0, y: p.x - crop.x0 };
-        case 180:
-          return { x: crop.x1 - p.x, y: p.y - crop.y0 };
-        case 270:
-          return { x: crop.y1 - p.y, y: crop.x1 - p.x };
-        default:
-          return { x: p.x - crop.x0, y: crop.y1 - p.y };
-      }
-    };
+    const display = (p: Pt): Pt => userToDisplay(crop, rotation, p);
     void dispW;
     void dispH;
     for (const entry of items(arrayOf(ctx, page.node.get(N('Annots'))))) {
@@ -384,6 +387,16 @@ export function listAnnotations(doc: PDFDocument, rotations: number[]): Annotati
       });
     }
   });
+  return out;
+}
+
+/** The /NM names of the annotations already on a page. */
+export function annotationNames(ctx: PDFContext, leaf: PDFDict): Set<string> {
+  const out = new Set<string>();
+  for (const entry of items(arrayOf(ctx, leaf.get(N('Annots'))))) {
+    const name = textOf(ctx, dictOf(ctx, entry)?.get(N('NM')));
+    if (name) out.add(name);
+  }
   return out;
 }
 

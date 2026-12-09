@@ -769,6 +769,13 @@ export function App() {
               onChange={(page, id, contents) => runEdit({ kind: 'edit-annotation', page, id, contents })}
               onDelete={(page, id) => runEdit({ kind: 'delete-annotation', page, ids: [id] })}
               onFlatten={() => runEdit({ kind: 'flatten-annotations' })}
+              onExport={async () => {
+                const bytes = activeDoc.edit?.bytes;
+                if (!bytes) throw new Error('no document');
+                const r = await defaultEditRunner().exportComments(bytes, activeDoc.name);
+                return { xml: r.xml, exported: r.exported, skipped: r.skipped.length };
+              }}
+              onImport={(text) => runEdit({ kind: 'import-comments', text })}
             />
           )}
           {sidebarTab === 'bookmarks' && activeDoc && activeId && (
