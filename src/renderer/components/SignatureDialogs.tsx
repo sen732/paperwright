@@ -1,0 +1,214 @@
+import { useEffect, useState } from 'react';
+import type { SignatureReport, Verdict } from '../../engine/signature/inspect';
+import type { SignRequest } from '../state/document-controller';
+import type { TrustedInfo } from '../state/trust-store';
+import { Dialog } from './Dialog';
+
+const VERDICT_LABEL: Record<Verdict, string> = {
+  valid: 'Valid',
+  'valid-untrusted': 'Intact, but the signer is not trusted',
+  modified: 'Document changed after signing',
+  invalid: 'Not valid',
+  unsupported: 'Cannot be checked',
+  unsigned: 'Not signed yet',
+};
+const TRUST_LABEL: Record<string, string> = {
+  trusted: 'Chains to a certificate you trust',
+  'untrusted-root': 'Chains to a certificate you have not chosen to trust',
+  'self-signed': 'Certified by the signer itself',
+  'incomplete-chain': 'The issuing certificates are missing',
+  'bad-chain': 'The certificate chain is not valid',
+  expired: 'A certificate has expired',
+  'not-yet-valid': 'A certificate is not valid yet',
+  'wrong-key-usage': 'The certificate is not meant for signing',
+  unchecked: 'Not checked',
+};
+
+const when = (iso: string | null): string => {
+  if (!iso) return 'not stated';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+};
+
+/** Lists the signatures of the document with what could be checked, and manages the certificates the reader trusts. */
+export function SignaturesDialog(props: {
+  reports: readonly SignatureReport[] | undefined;
+  trusted: readonly TrustedInfo[];
+  onTrustFile(file: File): Promise<string | null>;
+  onUntrust(fingerprint: string): void;
+  onClose(): void;
+}) {
+  const [message, setMessage] = useState<string | null>(null);
+  return (
+    <Dialog title="Digital signatures" testId="signatures-dialog" onCancel={props.onClose} actions={<button type="button" onClick={props.onClose} data-autofocus>Close</button>}>
+      {props.reports === undefined && <p>Checking…</p>}
+      {props.reports?.length === 0 && <p>This document has no digital signatures.</p>}
+      <ul className="pw-signatures">
+        {props.reports?.map((r, i) => (
+          <li key={`${r.fieldName}-${i}`} data-verdict={r.verdict}>
+            <strong>{r.fieldName || 'Signature'}</strong>: <span className="pw-verdict">{VERDICT_LABEL[r.verdict]}</span>
+            <div>{r.summary}</div>
+            {r.signer && (
+              <dl>
+                <dt>Signer</dt>
+                <dd>{r.signer.commonName}</dd>
+                <dt>Certificate</dt>
+                <dd>{r.signer.subject} (issued by {r.signer.issuer}), valid {when(r.signer.notBefore)} to {when(r.signer.notAfter)}</dd>
+                <dt>Signing time</dt>
+                <dd>{r.timestamp?.valid ? `${when(r.timestamp.time)} (trusted timestamp)` : `${when(r.claimedTime)} (as stated by the signer's computer)`}</dd>
+                {r.reason && (<><dt>Reason</dt><dd>{r.reason}</dd></>)}
+                {r.location && (<><dt>Location</dt><dd>{r.location}</dd></>)}
+                {r.page !== null && (<><dt>Page</dt><dd>{r.page + 1}</dd></>)}
+                {r.certificationLevel && (<><dt>Certification</dt><dd>{r.certificationLevel === 1 ? 'No changes allowed' : r.certificationLevel === 2 ? 'Form filling and signing allowed' : 'Form filling, signing and comments allowed'}</dd></>)}
+                <dt>Trust</dt>
+                <dd>{TRUST_LABEL[r.trust] ?? r.trust}{r.chain.length > 0 ? `: ${r.chain.join(' → ')}` : ''}</dd>
+                <dt>Fingerprint</dt>
+                <dd><code>{r.signer.fingerprintSha256}</code></dd>
+              </dl>
+            )}
+            {r.notes.length > 0 && (
+              <details>
+                <summary>Details and limits</summary>
+                <ul>{r.notes.map((n, k) => <li key={k}>{n}</li>)}</ul>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+      <h3>Certificates you trust</h3>
+      <p className="pw-hint">A signature is shown as trusted only when its certificate chain reaches one of these. Paperwright works offline, so it cannot check whether a certificate was revoked.</p>
+      <ul>
+        {props.trusted.length === 0 && <li>None yet.</li>}
+        {props.trusted.map((t) => (
+          <li key={t.fingerprintSha256}>
+            {t.commonName} (until {t.notAfter}) <button type="button" aria-label={`Stop trusting ${t.commonName}`} onClick={() => props.onUntrust(t.fingerprintSha256)}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <label>
+        Trust a certificate (.cer, .crt, .pem)
+        <input
+          type="file"
+          aria-label="Certificate to trust"
+          accept=".cer,.crt,.pem,.der"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) setMessage(await props.onTrustFile(file));
+          }}
+        />
+      </label>
+      {message && <p className="pw-error">{message}</p>}
+    </Dialog>
+  );
+}
+
+/** Collects what is needed to sign: the certificate file and its password, and what to write on the signature. */
+export function SignDialog(props: {
+  pageCount: number;
+  page: number;
+  rect: boolean;
+  canCertify: boolean;
+  onSubmit(request: SignRequest): Promise<string | null>;
+  onCancel(): void;
+}) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [password, setPassword] = useState('');
+  const [reason, setReason] = useState('');
+  const [location, setLocation] = useState('');
+  const [contact, setContact] = useState('');
+  const [certify, setCertify] = useState<'' | '1' | '2' | '3'>('');
+  const [cades, setCades] = useState(false);
+  const [hash, setHash] = useState<'SHA-256' | 'SHA-384' | 'SHA-512'>('SHA-256');
+  const [page, setPage] = useState(props.page);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setError(null), [files, password]);
+  const submit = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const bytes = await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer())));
+      const message = await props.onSubmit({
+        files: bytes,
+        password,
+        page,
+        ...(reason ? { reason } : {}),
+        ...(location ? { location } : {}),
+        ...(contact ? { contact } : {}),
+        ...(certify ? { certify: Number(certify) as 1 | 2 | 3 } : {}),
+        ...(cades ? { cades: true } : {}),
+        hash,
+      });
+      if (message) setError(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title="Sign this document"
+      testId="sign-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" disabled={busy || files.length === 0} onClick={() => void submit()}>
+            Sign and save a copy…
+          </button>
+        </>
+      }
+    >
+      <p>{props.rect ? `The signature box is on page ${props.page}.` : 'An invisible signature: it appears in the signature list, not on the page.'} The signed copy is saved as a new file; the original is not changed.</p>
+      {!props.rect && (
+        <label>
+          Page
+          <input aria-label="Signature page" type="number" min={1} max={props.pageCount} value={page} onChange={(e) => setPage(Math.max(1, Math.min(props.pageCount, Number(e.target.value) || 1)))} />
+        </label>
+      )}
+      <label>
+        Certificate file (.p12, .pfx, or PEM files with the key and certificate)
+        <input aria-label="Certificate file" type="file" multiple accept=".p12,.pfx,.pem,.key,.crt,.cer" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+      </label>
+      <label>
+        Certificate password
+        <input aria-label="Certificate password" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      <label>
+        Reason
+        <input aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <label>
+        Location
+        <input aria-label="Location" value={location} onChange={(e) => setLocation(e.target.value)} />
+      </label>
+      <label>
+        Contact information
+        <input aria-label="Contact information" value={contact} onChange={(e) => setContact(e.target.value)} />
+      </label>
+      <label>
+        Hash
+        <select aria-label="Hash" value={hash} onChange={(e) => setHash(e.target.value as typeof hash)}>
+          <option value="SHA-256">SHA-256</option>
+          <option value="SHA-384">SHA-384</option>
+          <option value="SHA-512">SHA-512</option>
+        </select>
+      </label>
+      <label>
+        <input type="checkbox" checked={cades} onChange={(e) => setCades(e.target.checked)} /> PAdES (ETSI.CAdES.detached) format
+      </label>
+      {props.canCertify && (
+        <label>
+          Certify the document
+          <select aria-label="Certify" value={certify} onChange={(e) => setCertify(e.target.value as typeof certify)}>
+            <option value="">No: an ordinary signature</option>
+            <option value="1">Yes: no changes allowed afterwards</option>
+            <option value="2">Yes: form filling and signing allowed</option>
+            <option value="3">Yes: also comments allowed</option>
+          </select>
+        </label>
+      )}
+      <p className="pw-hint">The password is used once to open the certificate file and is not kept. Whether your certificate has been revoked is not checked (Paperwright works offline).</p>
+      {error && <p className="pw-error" role="alert">{error}</p>}
+    </Dialog>
+  );
+}

@@ -8,6 +8,7 @@ import type { EditSession, SessionSnapshot } from '../../engine/edit';
 import type { PdfDocumentSession, PdfDocumentInfo } from '../../engine/pdf/engine';
 import { wipeProtection, type ProtectionState } from '../../engine/security/document';
 import type { Access } from '../../engine/security/permissions';
+import type { SignatureReport } from '../../engine/signature/inspect';
 
 export interface OpenDocument {
   id: string;
@@ -35,6 +36,9 @@ export interface OpenDocument {
   access?: Access | null;
   /** True when saving writes this document password protected (kept in step with undo and redo). */
   savesProtected?: boolean;
+  /** The digital signatures found in the file as it was opened or last saved, checked offline (undefined while being checked). */
+  signatures?: SignatureReport[];
+  /** The reader agreed to edit a signed document, knowing that it invalidates the signatures. */
   /** The cipher of the file as it was opened, e.g. "AES-256" (absent: it was not protected). */
   encryptionMethod?: string;
 }

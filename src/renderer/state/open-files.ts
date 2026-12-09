@@ -10,6 +10,32 @@ import { assertPdfBytes } from '../../shared/pdf-bytes';
 import { decryptBytes, isEncrypted, markProtected, type Decrypted, type ProtectionState } from '../../engine/security/document';
 import type { Access } from '../../engine/security/permissions';
 import type { DocumentStore } from './document-store';
+import { verifySignatures } from '../../engine/signature/inspect';
+import { loadTrusted } from './trust-store';
+
+/** Whether the bytes mention a signature at all (a quick scan, so ordinary files cost nothing). */
+export function mentionsSignature(bytes: Uint8Array): boolean {
+  const needle = [0x2f, 0x42, 0x79, 0x74, 0x65, 0x52, 0x61, 0x6e, 0x67, 0x65]; // /ByteRange
+  outer: for (let i = 0; i + needle.length <= bytes.length; i++) {
+    if (bytes[i] !== 0x2f) continue;
+    for (let k = 1; k < needle.length; k++) if (bytes[i + k] !== needle[k]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+/** Checks the signatures of `bytes` (offline) and records the result on the open document. */
+export async function scanSignatures(store: DocumentStore, id: string, bytes: Uint8Array): Promise<void> {
+  if (!mentionsSignature(bytes)) {
+    store.patch(id, { signatures: [] });
+    return;
+  }
+  try {
+    store.patch(id, { signatures: await verifySignatures(bytes, { trusted: loadTrusted() }) });
+  } catch {
+    store.patch(id, { signatures: [] });
+  }
+}
 
 /** Asked for the password of a protected file; resolves to null when the reader gives up. */
 export type PasswordAsker = (fileName: string, wrong: boolean) => Promise<string | null>;
@@ -39,7 +65,7 @@ export async function openFileBytes(
   engine: PdfEngine,
   store: DocumentStore,
   file: OpenFileInput,
-  extra: { protection?: ProtectionState; access?: Access; method?: string } = {},
+  extra: { protection?: ProtectionState; access?: Access; method?: string; signedBytes?: Uint8Array } = {},
 ): Promise<OpenFailure | null> {
   try {
     assertPdfBytes(file.data);
@@ -60,6 +86,8 @@ export async function openFileBytes(
       } catch {
         edit = null; // viewing still works; editing is simply unavailable
       }
+      const addedId = session.id;
+      queueMicrotask(() => void scanSignatures(store, addedId, extra.signedBytes ?? file.data));
       store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info, fileId: file.fileId ?? null, edit, ...(extra.protection ? { protection: extra.protection, savesProtected: true } : {}), ...(extra.access ? { access: extra.access } : {}), ...(extra.method ? { encryptionMethod: extra.method } : {}) });
     } catch (error) {
       await session.destroy();
@@ -108,7 +136,7 @@ async function openProtected(engine: PdfEngine, store: DocumentStore, file: Open
   if (isFailure(unlocked)) return unlocked;
   const access: Access = { openedAs: unlocked.openedAs, permissions: unlocked.permissions };
   const marked = await markProtected(unlocked.bytes, 'original', unlocked.permissions, 'aes256');
-  const failure = await openFileBytes(engine, store, { ...file, data: marked }, { protection: { original: unlocked.encryption }, access, method: unlocked.method });
+  const failure = await openFileBytes(engine, store, { ...file, data: marked }, { protection: { original: unlocked.encryption }, access, method: unlocked.method, signedBytes: file.data });
   if (!failure) {
     const lines = [
       `This document is password protected (${unlocked.method}). It was opened with the ${unlocked.openedAs === 'owner' ? 'owner' : 'opening'} password and is held unlocked in memory; saving writes it protected again with its own passwords and permissions.`,

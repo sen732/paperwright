@@ -18,6 +18,9 @@ import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../vie
 import { CommentsPanel } from './CommentsPanel';
 import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampSpec } from '../../engine/edit';
 import { ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
+import { SignDialog, SignaturesDialog } from './SignatureDialogs';
+import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
+import { scanSignatures } from '../state/open-files';
 import { protectionDenial, textCopyDenial } from '../../engine/security/permissions';
 import type { OutputChoice } from '../state/document-controller';
 import { setPasswordAsker } from '../state/open-files';
@@ -67,7 +70,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -314,6 +317,11 @@ export function App() {
         if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => currentPage);
       },
       mark: (page, rect, tool) => {
+        if (tool === 'sign') {
+          setSignBox({ page, rect });
+          setModal({ kind: 'sign' });
+          return;
+        }
         if (tool === 'field') {
           if (!fieldTypeRef.current) return;
           setNewField({ page, rect, type: fieldTypeRef.current });
@@ -356,6 +364,8 @@ export function App() {
   const [fieldType, setFieldType] = useState<NewFieldType | null>(null);
   const fieldTypeRef = useRef<NewFieldType | null>(null);
   fieldTypeRef.current = fieldType;
+  const [signBox, setSignBox] = useState<{ page: number; rect: { x: number; y: number; width: number; height: number } } | null>(null);
+  const [trustedList, setTrustedList] = useState<TrustedInfo[]>([]);
   const [newField, setNewField] = useState<{ page: number; rect: { x: number; y: number; width: number; height: number }; type: NewFieldType } | null>(null);
   const [fieldList, setFieldList] = useState<FormFieldInfo[] | null>(null);
   const formLayerRef = useRef<FormLayer | null>(null);
@@ -642,6 +652,17 @@ export function App() {
         onFormData={() => setModal({ kind: 'form-data' })}
         protectedWithPassword={Boolean(activeDoc?.savesProtected)}
         protectionLocked={protectionDenial(activeDoc?.access ?? null)}
+        signLocked={activeDoc?.savesProtected ? 'This document is password protected: a signature has to cover the encrypted file itself. Remove the password protection, sign, and protect the signed file separately.' : null}
+        hasDocument={activeDoc !== null}
+        signatureCount={(activeDoc?.signatures ?? []).filter((x) => x.verdict !== 'unsigned').length}
+        onSignInvisible={() => {
+          setSignBox(null);
+          setModal({ kind: 'sign' });
+        }}
+        onSignatures={() => {
+          void describeTrusted().then(setTrustedList);
+          setModal({ kind: 'signatures' });
+        }}
         onProtect={() => setModal({ kind: 'protect' })}
         onUnprotect={() =>
           activeId &&
@@ -900,6 +921,52 @@ export function App() {
           onConfirm={() => {
             confirmAsk.resolve(true);
             setConfirmAsk(null);
+          }}
+        />
+      )}
+      {modal?.kind === 'signatures' && activeId && (
+        <SignaturesDialog
+          reports={activeDoc?.signatures}
+          trusted={trustedList}
+          onClose={() => setModal(null)}
+          onTrustFile={async (file) => {
+            try {
+              const added = addTrustedFromFile(new Uint8Array(await file.arrayBuffer()));
+              setTrustedList(await describeTrusted());
+              const bytes = activeDoc?.edit?.bytes;
+              if (bytes) void scanSignatures(store, activeId, bytes);
+              return added === 0 ? 'That certificate is already trusted.' : null;
+            } catch {
+              return 'That file is not a certificate.';
+            }
+          }}
+          onUntrust={(fp) => {
+            void removeTrusted(fp).then(async () => {
+              setTrustedList(await describeTrusted());
+              const bytes = activeDoc?.edit?.bytes;
+              if (bytes) void scanSignatures(store, activeId, bytes);
+            });
+          }}
+        />
+      )}
+      {modal?.kind === 'sign' && activeId && activeDoc && (
+        <SignDialog
+          pageCount={activeDoc.info?.pageCount ?? 1}
+          page={signBox?.page ?? Math.max(1, viewerState?.currentPage ?? 1)}
+          rect={signBox !== null}
+          canCertify={(activeDoc.signatures ?? []).every((x) => x.verdict === 'unsigned')}
+          onCancel={() => {
+            setModal(null);
+            setAnnotTool(null);
+          }}
+          onSubmit={async (request) => {
+            const outcome = await controller.sign(activeId, { ...request, ...(signBox ? { page: signBox.page, displayRect: signBox.rect } : {}) });
+            if (outcome.ok) {
+              setModal(null);
+              setAnnotTool(null);
+              return null;
+            }
+            return outcome.message === '' ? null : outcome.message;
           }}
         />
       )}

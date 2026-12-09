@@ -92,6 +92,12 @@ export interface PageToolbarProps {
   onAnnotOpacity(opacity: number): void;
   onShowComments(): void;
   onFlattenComments(): void;
+  /** Why signing is not possible right now (for example the document is password protected), or null. */
+  signLocked: string | null;
+  hasDocument: boolean;
+  onSignInvisible(): void;
+  onSignatures(): void;
+  signatureCount: number;
 }
 
 export function PageToolbar(p: PageToolbarProps) {
@@ -172,6 +178,17 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
           Edit objects
+        </button>
+      </div>
+      <div className="pw-group" role="group" aria-label="Digital signatures">
+        <button type="button" disabled={!p.enabled || p.busy || p.signLocked !== null} aria-pressed={p.annotTool === 'sign'} onClick={() => p.onAnnotTool(p.annotTool === 'sign' ? null : 'sign')} title={p.signLocked ?? 'Drag a box on the page where a digital signature goes, then sign with your certificate'}>
+          Sign…
+        </button>
+        <button type="button" disabled={!p.hasDocument || p.busy || p.signLocked !== null} onClick={p.onSignInvisible} title={p.signLocked ?? 'Sign the document with your certificate without a visible mark on the page'}>
+          Sign invisibly…
+        </button>
+        <button type="button" disabled={!p.hasDocument} onClick={p.onSignatures} title="See the digital signatures of this document and whether they hold, and choose which certificates you trust">
+          Signatures{p.signatureCount > 0 ? ` (${p.signatureCount})` : ''}…
         </button>
       </div>
       <div className="pw-group" role="group" aria-label="Insert and export">

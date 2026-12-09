@@ -19,7 +19,10 @@ import { cloneProtection, markProtected, protectBytes, readMarker, type Protecti
 import { copyOutDenial, denial, protectionDenial, type Access } from '../../engine/security/permissions';
 import type { Permissions } from '../../engine/security/standard-handler';
 import { isEncrypted } from '../../engine/security/document';
-import { isFailure, openFileBytes, unlockWithPrompts } from './open-files';
+import { isFailure, openFileBytes, scanSignatures, unlockWithPrompts } from './open-files';
+import { readCredentials } from '../../engine/signature/pkcs12';
+import { signPdf } from '../../engine/signature/sign-pdf';
+import type { HashName } from '../../engine/signature/x509';
 
 /** New passwords and permissions for a document or a file made from protected material. */
 export interface ProtectSettings {
@@ -53,6 +56,22 @@ export interface ControllerDeps {
 
 /** How the pages of an edited document relate to the ones before the edit. */
 type PageChange = { pageMap: number[]; changedPages: number[] };
+
+/** What the reader chose in the Sign dialog. */
+export interface SignRequest {
+  /** The certificate file(s) as read from disk: one .p12/.pfx, or PEM files holding the key and certificates. */
+  files: Uint8Array[];
+  password: string;
+  page?: number;
+  displayRect?: { x: number; y: number; width: number; height: number };
+  reason?: string;
+  location?: string;
+  contact?: string;
+  certify?: 1 | 2 | 3;
+  cades?: boolean;
+  hash?: HashName;
+}
+export type SignOutcome = { ok: true } | { ok: false; message: string };
 
 export interface MergeInput {
   name: string;
@@ -257,6 +276,7 @@ export class DocumentController {
       }
       this.store.patch(id, { conflict: false });
       doc.edit.completeSave(revision);
+      void scanSignatures(this.store, id, bytes);
       if (result.name !== doc.name) this.store.patch(id, { name: result.name });
       this.store.setNotice(result.notes.length > 0 ? result.notes.join('\n') : null);
       return true;
@@ -406,6 +426,41 @@ export class DocumentController {
     } catch (error) {
       this.store.setNotice(messageOf(error));
       return false;
+    }
+  }
+
+  /** Signs the document as it is now (including unsaved edits) and writes the signed copy to a file the reader names. The original is left alone. */
+  async sign(id: string, request: SignRequest): Promise<SignOutcome> {
+    const doc = this.store.get(id);
+    if (!doc?.edit) return { ok: false, message: 'This document cannot be signed.' };
+    {
+      if (doc.savesProtected) return { ok: false, message: 'This document is password protected. A signature has to cover the encrypted file itself, which Paperwright cannot do yet: remove the password protection (Remove password), sign, then protect the signed file separately if you need to.' };
+    }
+    let credentials;
+    try {
+      const pem = request.files.every((f) => new TextDecoder('latin1').decode(f.subarray(0, 64)).includes('-----BEGIN'));
+      const joined = pem && request.files.length > 1 ? Uint8Array.from(new TextEncoder().encode(request.files.map((f) => new TextDecoder('latin1').decode(f)).join('\n'))) : (request.files[0] as Uint8Array);
+      if (!joined) return { ok: false, message: 'Choose the certificate file first.' };
+      credentials = await readCredentials(joined, request.password);
+    } catch (error) {
+      return { ok: false, message: messageOf(error) };
+    }
+    try {
+      const signed = await signPdf(doc.edit.bytes, {
+        credentials,
+        pageIndex: (request.page ?? 1) - 1,
+        ...(request.displayRect ? { displayRect: request.displayRect } : {}),
+        ...(request.reason ? { reason: request.reason } : {}),
+        ...(request.location ? { location: request.location } : {}),
+        ...(request.contact ? { contact: request.contact } : {}),
+        ...(request.certify ? { certify: request.certify } : {}),
+        ...(request.cades ? { cades: true } : {}),
+        ...(request.hash ? { hash: request.hash } : {}),
+      });
+      const ok = await this.exportAndOpen(signed.bytes, `${baseName(doc.name)} (signed)`);
+      return ok ? { ok: true } : { ok: false, message: '' };
+    } catch (error) {
+      return { ok: false, message: messageOf(error) };
     }
   }
 

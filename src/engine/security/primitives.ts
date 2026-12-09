@@ -81,7 +81,7 @@ export function rc4(key: Uint8Array, data: Uint8Array): Uint8Array {
 }
 
 // ------------------------------- SHA-2 / AES ------------------------------
-export type ShaName = 'SHA-256' | 'SHA-384' | 'SHA-512';
+export type ShaName = 'SHA-1' | 'SHA-256' | 'SHA-384' | 'SHA-512';
 export const sha = async (name: ShaName, data: Uint8Array): Promise<Uint8Array> => new Uint8Array(await subtle().digest(name, data as BufferSource));
 
 const aesKey = (key: Uint8Array, usage: 'encrypt' | 'decrypt'): Promise<CryptoKey> => subtle().importKey('raw', key as BufferSource, 'AES-CBC', false, [usage]);
