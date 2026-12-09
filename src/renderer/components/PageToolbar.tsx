@@ -1,5 +1,7 @@
 import type { AnnotationKind } from '../../engine/edit';
+import type { AnnotationTool } from '../viewer/annotation-layer';
 
+export const REDACT_TOOL = { label: 'Redact area', hint: 'Drag a box over text, pictures or shapes to mark them for permanent removal' };
 export const ANNOTATION_TOOLS: Array<{ kind: AnnotationKind; label: string; hint: string }> = [
   { kind: 'highlight', label: 'Highlight', hint: 'Drag across text to highlight it' },
   { kind: 'underline', label: 'Underline', hint: 'Drag across text to underline it' },
@@ -64,8 +66,13 @@ export interface PageToolbarProps {
   onToggleEditObjects(): void;
   commentBar: boolean;
   onToggleCommentBar(): void;
-  annotTool: AnnotationKind | null;
-  onAnnotTool(tool: AnnotationKind | null): void;
+  annotTool: AnnotationTool | null;
+  onAnnotTool(tool: AnnotationTool | null): void;
+  redactionCount: number;
+  onMarkSearch(): void;
+  onApplyRedactions(): void;
+  onClearRedactions(): void;
+  onHiddenData(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -196,6 +203,23 @@ export function PageToolbar(p: PageToolbarProps) {
         <button type="button" disabled={!p.enabled} onClick={p.onShowComments} title="Show the list of comments">
           Comments
         </button>
+        <span className="pw-bar-sep" aria-hidden="true">|</span>
+        <button type="button" disabled={off} aria-pressed={p.annotTool === 'redact'} onClick={() => p.onAnnotTool(p.annotTool === 'redact' ? null : 'redact')} title={REDACT_TOOL.hint}>
+          {REDACT_TOOL.label}
+        </button>
+        <button type="button" disabled={off} onClick={p.onMarkSearch} title="Find text and mark every match for redaction">
+          Mark text…
+        </button>
+        <button type="button" disabled={off || p.redactionCount === 0} onClick={p.onApplyRedactions} title="Permanently remove everything under the marked areas. This cannot be undone after the document is saved.">
+          Apply redactions ({p.redactionCount})
+        </button>
+        <button type="button" disabled={p.redactionCount === 0} onClick={p.onClearRedactions} title="Remove the marks without changing the document">
+          Clear marks
+        </button>
+        <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
+          Hidden data…
+        </button>
+        <span className="pw-bar-sep" aria-hidden="true">|</span>
         <button type="button" disabled={off} onClick={p.onFlattenComments} title="Draw all comments and marks into the pages so they can no longer be changed or removed">
           Flatten comments
         </button>

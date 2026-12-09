@@ -29,15 +29,22 @@ export interface ReplaceOutcome {
 const fail = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', detail);
 const MAX_EDITS = 2000;
 
-export function validateReplace(r: ReplaceRequest): void {
+export type FindOptions = Pick<ReplaceRequest, 'find' | 'matchCase' | 'wholeWord'>;
+
+export function validateFind(r: FindOptions): void {
   if (typeof r.find !== 'string' || r.find.length === 0) throw fail('Type the text to find.');
   if (r.find.length > 200) throw fail('The text to find is longer than 200 characters.');
+  if (/[\u0000-\u001f\u007f]/.test(r.find)) throw fail('The text contains a line break or control character.');
+}
+
+export function validateReplace(r: ReplaceRequest): void {
+  validateFind(r);
   if (typeof r.replace !== 'string' || r.replace.length > 2000) throw fail('The replacement is longer than 2000 characters.');
   if (/[\u0000-\u001f\u007f]/.test(r.find + r.replace)) throw fail('The text contains a line break or control character.');
 }
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export function matcher(r: ReplaceRequest): RegExp {
+export function matcher(r: FindOptions): RegExp {
   const word = /^[\p{L}\p{N}_]/u.test(r.find) || /[\p{L}\p{N}_]$/u.test(r.find);
   const start = r.wholeWord && /^[\p{L}\p{N}_]/u.test(r.find) ? '(?<![\\p{L}\\p{N}_])' : '';
   const end = r.wholeWord && /[\p{L}\p{N}_]$/u.test(r.find) ? '(?![\\p{L}\\p{N}_])' : '';
@@ -46,7 +53,7 @@ export function matcher(r: ReplaceRequest): RegExp {
 }
 
 /** Counts the matches in a text. */
-export function countMatches(text: string, r: ReplaceRequest): number {
+export function countMatches(text: string, r: FindOptions): number {
   return Array.from(text.matchAll(matcher(r))).length;
 }
 

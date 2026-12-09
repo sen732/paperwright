@@ -16,6 +16,8 @@ import { editBlockText, formatBlockText } from './text-block';
 import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
+import { redactPage } from './redact';
+import { sanitizeDocument } from './sanitize';
 import { addAnnotation, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
 import { createBlankLeaf, rebuildPageTree } from './page-tree';
@@ -112,6 +114,10 @@ export function describeOperation(op: EditOperation): string {
       return op.ids.length === 1 ? 'Delete comment' : `Delete ${op.ids.length} comments`;
     case 'flatten-annotations':
       return 'Flatten comments';
+    case 'redact':
+      return 'Redact';
+    case 'sanitize':
+      return 'Remove hidden data';
     case 'format-block':
       return 'Format text';
     case 'object':
@@ -395,6 +401,33 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
         if (flattenAnnotations(doc, leaf, warnings) > 0) changed.push(i);
       }
       if (changed.length === 0) throw invalidSelection('there are no comments or marks to flatten on these pages');
+      return { leaves: refs, pageMap: identity, inPlace: true, changed, warnings };
+    }
+    case 'sanitize': {
+      const chosen = { metadata: op.metadata, attachments: op.attachments, javascript: op.javascript, thumbnails: op.thumbnails, comments: op.comments, bookmarks: op.bookmarks };
+      if (!Object.values(chosen).some(Boolean)) throw invalidSelection('choose what to remove');
+      const removed = sanitizeDocument(doc, chosen);
+      const total = Object.values(removed).reduce((a, b) => a + (b ?? 0), 0);
+      if (total === 0) throw invalidSelection('none of the chosen kinds of hidden data is in this document');
+      warnings.push({ code: 'sanitized', message: `Removed ${total} piece${total === 1 ? '' : 's'} of hidden data.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: chosen.comments || chosen.thumbnails ? identity : [], warnings };
+    }
+    case 'redact': {
+      if (!Array.isArray(op.areas) || op.areas.length === 0 || op.areas.length > 5000) throw invalidSelection('mark at least one area to redact');
+      const changed: number[] = [];
+      const seen = new Set<number>();
+      let total = { glyphs: 0, images: 0, shapes: 0, annotations: 0 };
+      for (const entry of op.areas) {
+        const i = (normalizeSelection([entry.page], n) as number[])[0] as number;
+        if (seen.has(i)) throw invalidSelection('a page is listed twice');
+        seen.add(i);
+        const leaf = pages[i]?.node;
+        if (!leaf) throw makeError('edit-failed');
+        const outcome = await redactPage(doc, leaf, normalizeAngle(before[i]?.rotation ?? 0), { rects: entry.rects, color: op.color ?? { r: 0, g: 0, b: 0 } }, warnings);
+        total = { glyphs: total.glyphs + outcome.glyphs, images: total.images + outcome.images, shapes: total.shapes + outcome.shapes, annotations: total.annotations + outcome.annotations };
+        changed.push(i);
+      }
+      warnings.push({ code: 'redacted', message: `Redacted ${seen.size} ${seen.size === 1 ? 'page' : 'pages'}: ${total.glyphs} characters, ${total.images} picture${total.images === 1 ? '' : 's'}, ${total.shapes} shape${total.shapes === 1 ? '' : 's'} and ${total.annotations} comment${total.annotations === 1 ? '' : 's'} removed.` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed, warnings };
     }
     case 'stamp': {

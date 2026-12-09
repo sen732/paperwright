@@ -348,3 +348,17 @@ Validator change: `/Names/Templates` page objects are legitimate pages outside t
 - Interface: a **Comment** button in the Edit content group opens a second tool row (11 tools, colour, opacity, Comments, Flatten comments; kept out of the main row so the page does not move down — an earlier layout with the tools in the main row pushed the page lower and the existing rotated-page selection test then dragged outside the window), `AnnotationLayer` for drags/clicks (text markup follows the lines under the drag), Comments sidebar tab (list, go to page, edit text, delete, flatten all, author name kept in local storage).
 - Not done yet: import/export of comments (XFDF/FDF), reply threads, popups, custom stamps, callouts, annotation moving/resizing on the page, PDF comparison, annotations on rotated *views* (the tools switch off while the view is rotated, as the other editing layers do), selecting existing annotations on the page.
 - Tests: `tests/engine/annotations.test.ts` (7; pixel checks on poppler renderings at rotations 0/90/180/270, qpdf/pdf.js validity), `tests/browser/annotations.test.ts` (3; display scales 1 and 1.75), `tests/unit/markup-rects.test.ts` (3).
+
+## Redaction and hidden data (Linux, assistant; branch `dev/phase2-editing-continuation`; MASTER-VISION §6)
+
+**Engine** (`src/engine/edit/redact.ts`, op `redact`): areas are rectangles in points on the displayed page from its top-left. Per-glyph boxes come from each text run's matrix, font widths, character/word spacing, horizontal scaling and rise. Glyphs inside an area are removed from the content stream and replaced by a `TJ` adjustment so every other glyph keeps its exact place; invisible text (render mode 3, e.g. OCR layers) is removed the same way. Pictures under an area get their pixels masked into a new image (a picture that cannot be masked, such as a JPEG, is removed whole and the area painted), vector shapes under an area are removed, and comments and links under it are deleted. The area is then painted black. After writing, the text is read back and the operation fails if any redacted character is still there. Things that cannot be proven safe are refused with a reason (text with `/ActualText`, form fields, text inside form XObjects). Removed pictures and fonts-only resources are dropped from the file; tests search the decompressed file and its hex strings for the removed text.
+
+**Finding text** (`text-find.ts`, runner task `text-find`): returns the display boxes of every match (per line), joining text across text operations; options match case / whole word. The UI uses it to mark search results.
+
+**Hidden data** (`sanitize.ts`, op `sanitize`, task `hidden-inspect`): lists and removes document information and XMP metadata, attached files, JavaScript, page thumbnails, comments and marks, and bookmarks; each kind is chosen separately. Orphaned objects are dropped when the file is written.
+
+**UI**: second toolbar row (open with "Comment"): "Redact area" (drag), "Mark text…" (search dialog, all pages or a selection), "Apply redactions (N)", "Clear marks", "Hidden data…". Marks are shown as dashed red boxes on the page and are cleared when the document changes. Not available on rotated views (same limit as the comment tools).
+
+**Tests**: engine `redact` 11, `sanitize-find` 6; browser `redaction` 3. Linux only: not verified on Windows/Electron.
+
+**Not done**: redaction code patterns (e.g. regex/SSN presets), redaction of text inside form XObjects, overlay text on redacted areas, certificate-signed document handling, rotated-view marking.

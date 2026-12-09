@@ -19,3 +19,5 @@ export { readBookmarks, type BookmarkNode, type BookmarkTree } from './bookmarks
 export { listPageText, type TextRunInfo, type TextRunListing, type TextLineInfo, type TextBlockInfo } from './text-edit';
 export { listAnnotations, type AnnotationInfo } from './annotations';
 export { listPageObjects, type ObjectInfo, type ObjectListing } from './object-edit';
+export type { DisplayRect } from './redact';
+export type { HiddenItem, HiddenKind, SanitizeOptions } from './sanitize';

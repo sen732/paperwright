@@ -187,6 +187,8 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-annotlayer { position: absolute; inset: 0; z-index: 7; cursor: crosshair; touch-action: none; }
 .pw-annotlayer.is-busy { cursor: progress; }
 .pw-annot-preview { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pw-redact-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pw-redact-mark { fill: rgba(0, 0, 0, 0.35); stroke: #d00; stroke-width: 1.5; stroke-dasharray: 5 3; }
 .pw-annot-editor { position: absolute; z-index: 8; box-sizing: border-box; resize: none; padding: 4px; font: 12px/1.2 Helvetica, Arial, sans-serif; background: #fffde7; border: 1px solid #d4a800; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
 .pw-comments { padding: 8px; overflow: auto; flex: 1 1 auto; min-height: 0; }
 .pw-comments-author { display: block; font-size: 12px; margin-bottom: 8px; }
@@ -198,3 +200,5 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-comment-text { margin: 4px 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pw-comment-actions { display: flex; gap: 6px; margin-top: 4px; }
 .pw-comment textarea { width: 100%; box-sizing: border-box; }
+
+.pw-bar-sep { color: #999; margin: 0 4px; align-self: center; }

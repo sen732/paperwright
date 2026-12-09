@@ -7,7 +7,12 @@
 
 import type { AnnotationKind, AnnotationSpec, TextRunListing } from '../../engine/edit';
 
-export type AnnotationTool = AnnotationKind;
+/** The comment kinds, plus 'redact': drag an area to mark it for permanent removal. */
+export type AnnotationTool = AnnotationKind | 'redact';
+export interface RedactionMark {
+  page: number; // 1-based
+  rect: { x: number; y: number; width: number; height: number };
+}
 
 export interface AnnotationStyle {
   color: { r: number; g: number; b: number };
@@ -21,6 +26,8 @@ export interface AnnotationLayerOptions {
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
   style(): AnnotationStyle;
   create(page: number, spec: AnnotationSpec): void;
+  /** A redaction area was dragged (page is 1-based, rect in points on the displayed page). */
+  mark(page: number, rect: { x: number; y: number; width: number; height: number }): void;
   note(message: string): void;
 }
 
@@ -41,6 +48,7 @@ export class AnnotationLayer {
   private lastKey = '';
   private editor: HTMLElement | null = null;
   private busy = false;
+  private marks: RedactionMark[] = [];
 
   constructor(private readonly options: AnnotationLayerOptions) {}
 
@@ -89,6 +97,35 @@ export class AnnotationLayer {
     this.clear();
   }
 
+  /** The areas marked for redaction, shown over the pages until they are applied or cleared. */
+  setMarks(marks: RedactionMark[]): void {
+    this.marks = marks;
+    for (const layer of this.layers.values()) this.paintMarks(layer.element);
+  }
+
+  private paintMarks(layer: HTMLElement): void {
+    const svg = layer.querySelector<SVGSVGElement>('.pw-redact-marks');
+    const pageElement = layer.parentElement;
+    if (!svg || !pageElement) return;
+    const page = Number(layer.dataset.page);
+    const r = pageElement.getBoundingClientRect();
+    const first = this.listings.get(`${this.lastKey}#${page}`);
+    svg.replaceChildren();
+    if (!first || r.width === 0) return;
+    const s = r.width / first.pageWidth;
+    svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+    for (const m of this.marks) {
+      if (m.page !== page) continue;
+      const el = layer.ownerDocument.createElementNS(SVG, 'rect');
+      el.setAttribute('class', 'pw-redact-mark');
+      el.setAttribute('x', String(m.rect.x * s));
+      el.setAttribute('y', String(m.rect.y * s));
+      el.setAttribute('width', String(m.rect.width * s));
+      el.setAttribute('height', String(m.rect.height * s));
+      svg.append(el);
+    }
+  }
+
   private paint(key: string, pages: number[], busy: boolean): void {
     if (this.tool === null || key !== this.lastKey) return;
     const host = this.options.host.querySelector<HTMLElement>('.pw-page-host:not([hidden])');
@@ -126,6 +163,9 @@ export class AnnotationLayer {
     const preview = doc.createElementNS(SVG, 'svg');
     preview.setAttribute('class', 'pw-annot-preview');
     layer.append(preview);
+    const markSvg = doc.createElementNS(SVG, 'svg');
+    markSvg.setAttribute('class', 'pw-redact-marks');
+    layer.append(markSvg);
 
     let start: Pt | null = null;
     let points: Pt[] = [];
@@ -136,7 +176,7 @@ export class AnnotationLayer {
       const s = r.width / listing.pageWidth;
       return { x: (event.clientX - r.left) / s, y: (event.clientY - r.top) / s };
     };
-    const draw = (kind: AnnotationKind, a: Pt, b: Pt, path: Pt[]): void => {
+    const draw = (kind: AnnotationTool, a: Pt, b: Pt, path: Pt[]): void => {
       const r = pageElement.getBoundingClientRect();
       const s = scaleOf();
       preview.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
@@ -158,7 +198,7 @@ export class AnnotationLayer {
       if (kind === 'ink') add('polyline', { points: path.map((p) => `${p.x * s},${p.y * s}`).join(' ') });
       else if (kind === 'line' || kind === 'arrow') add('line', { x1: String(a.x * s), y1: String(a.y * s), x2: String(b.x * s), y2: String(b.y * s) });
       else if (kind === 'circle') add('ellipse', { cx: String(x + w / 2), cy: String(y + h / 2), rx: String(w / 2), ry: String(h / 2) });
-      else add('rect', { x: String(x), y: String(y), width: String(w), height: String(h), 'stroke-dasharray': MARKUP.has(kind) ? '4 3' : '0' });
+      else add('rect', { x: String(x), y: String(y), width: String(w), height: String(h), 'stroke-dasharray': MARKUP.has(kind as AnnotationKind) ? '4 3' : '0' });
     };
 
     layer.addEventListener('pointerdown', (event) => {
@@ -196,13 +236,19 @@ export class AnnotationLayer {
       preview.replaceChildren();
     });
     pageElement.append(layer);
+    this.paintMarks(layer);
     return { element: layer, key };
   }
 
-  private finishGesture(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, tool: AnnotationKind, a: Pt, b: Pt, moved: boolean, path: Pt[]): void {
+  private finishGesture(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, tool: AnnotationTool, a: Pt, b: Pt, moved: boolean, path: Pt[]): void {
     const style = this.options.style();
-    const common = { kind: tool, color: style.color, opacity: style.opacity, author: style.author, contents: '' };
+    const common = { kind: tool as AnnotationKind, color: style.color, opacity: style.opacity, author: style.author, contents: '' };
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+    if (tool === 'redact') {
+      if (!moved || box.width < 3 || box.height < 3) return this.options.note('Drag a box over what you want to remove.');
+      this.options.mark(page, box);
+      return;
+    }
     if (MARKUP.has(tool)) {
       if (!moved) {
         this.options.note('Drag across the text you want to mark.');

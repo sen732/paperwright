@@ -9,13 +9,13 @@ import { InfoPanel } from './InfoPanel';
 import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
-import { HeaderFooterDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
+import { HeaderFooterDialog, HiddenDataDialog, MarkTextDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
-import { AnnotationLayer } from '../viewer/annotation-layer';
+import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
-import { defaultEditRunner, type AnnotationKind, type StampSpec } from '../../engine/edit';
+import { defaultEditRunner, type HiddenItem, type StampSpec } from '../../engine/edit';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -51,7 +51,7 @@ export function App() {
     () => new DocumentController({ engine: getBrowserPdfEngine(), store, api: () => window.paperwright, keepBackup: () => keepBackupRef.current }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -63,7 +63,9 @@ export function App() {
   const [editObjects, setEditObjects] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks' | 'comments'>('pages');
   const [commentBar, setCommentBar] = useState(false);
-  const [annotTool, setAnnotTool] = useState<AnnotationKind | null>(null);
+  const [annotTool, setAnnotTool] = useState<AnnotationTool | null>(null);
+  const [marks, setMarks] = useState<{ key: string; list: RedactionMark[] }>({ key: '', list: [] });
+  const [hidden, setHidden] = useState<HiddenItem[] | null>(null);
   const [annotColor, setAnnotColor] = useState('Yellow');
   const [annotOpacity, setAnnotOpacity] = useState(1);
   const [author, setAuthor] = useState(() => {
@@ -295,6 +297,11 @@ export function App() {
         const { activeId: id, currentPage } = textCtx.current;
         if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => currentPage);
       },
+      mark: (page, rect) => {
+        const { activeId: id } = textCtx.current;
+        const key = `${id}:${textCtx.current.activeDoc?.edit?.revision ?? 0}`;
+        setMarks((m) => ({ key, list: [...(m.key === key ? m.list : []), { page, rect }] }));
+      },
       note: (message) => store.setNotice(message),
     });
     annotLayerRef.current = layer;
@@ -337,6 +344,12 @@ export function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [annotTool, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
+  const marksKey = `${activeId}:${editState?.revision ?? 0}`;
+  const currentMarks = marks.key === marksKey ? marks.list : [];
+  useEffect(() => {
+    annotLayerRef.current?.setMarks(currentMarks);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marks, marksKey, renderedKey, annotTool]);
   useEffect(() => {
     objectLayerRef.current?.sync({
       enabled: editObjects && editable && activeId !== null,
@@ -530,6 +543,20 @@ export function App() {
           setCommentBar((v) => !v);
         }}
         annotTool={annotTool}
+        redactionCount={currentMarks.length}
+        onMarkSearch={() => setModal({ kind: 'mark-text' })}
+        onApplyRedactions={() => {
+          const byPage = new Map<number, Array<RedactionMark['rect']>>();
+          for (const m of currentMarks) byPage.set(m.page - 1, [...(byPage.get(m.page - 1) ?? []), m.rect]);
+          runEdit({ kind: 'redact', areas: [...byPage].map(([page, rects]) => ({ page, rects })) });
+        }}
+        onClearRedactions={() => setMarks({ key: marksKey, list: [] })}
+        onHiddenData={() => {
+          setHidden(null);
+          setModal({ kind: 'hidden-data' });
+          const bytes = activeDoc?.edit?.bytes;
+          if (bytes) void defaultEditRunner().inspectHidden(bytes).then(setHidden, () => setHidden([]));
+        }}
         onAnnotTool={(tool) => {
           setAnnotTool(tool);
           if (tool) {
@@ -710,6 +737,40 @@ export function App() {
           onConfirm={(request) => {
             setModal(null);
             runEdit({ kind: 'replace-text', find: request.find, replace: request.replace, matchCase: request.matchCase, wholeWord: request.wholeWord, ...(request.pages ? { pages: request.pages } : {}) });
+          }}
+        />
+      )}
+      {modal?.kind === 'mark-text' && activeId && (
+        <MarkTextDialog
+          pageCount={pageCount}
+          selected={targetPages()}
+          onCancel={() => setModal(null)}
+          onConfirm={(request) => {
+            setModal(null);
+            const bytes = activeDoc?.edit?.bytes;
+            if (!bytes) return;
+            const key = marksKey;
+            void defaultEditRunner()
+              .findText(bytes, { find: request.find, matchCase: request.matchCase, wholeWord: request.wholeWord }, request.pages?.map((p) => p - 1))
+              .then((found) => {
+                const list = found.flatMap((f) => f.rects.map((rect) => ({ page: f.page + 1, rect })));
+                if (list.length === 0) return store.setNotice(`"${request.find}" was not found.`);
+                setMarks((m) => ({ key, list: [...(m.key === key ? m.list : []), ...list] }));
+                setAnnotTool('redact');
+                store.setNotice(`Marked ${list.length} place${list.length === 1 ? '' : 's'}. Choose Apply redactions to remove them.`);
+              })
+              .catch(() => store.setNotice('The text could not be searched.'));
+          }}
+        />
+      )}
+      {modal?.kind === 'hidden-data' && activeId && (
+        <HiddenDataDialog
+          items={hidden}
+          onCancel={() => setModal(null)}
+          onConfirm={(kinds) => {
+            setModal(null);
+            const has = (k: (typeof kinds)[number]): boolean => kinds.includes(k);
+            runEdit({ kind: 'sanitize', metadata: has('metadata'), attachments: has('attachments'), javascript: has('javascript'), thumbnails: has('thumbnails'), comments: has('comments'), bookmarks: has('bookmarks') });
           }}
         />
       )}

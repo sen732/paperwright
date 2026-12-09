@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { StampAnchor, StampSpec } from '../../engine/edit';
+import type { HiddenItem, HiddenKind, StampAnchor, StampSpec } from '../../engine/edit';
 import { UNIT_LABELS, parseLength, toPoints, type LengthUnit } from '../../shared/units';
 import { Dialog } from './Dialog';
 import { ScopeFields, UnitSelect, usePageScope } from './PageSetupDialogs';
@@ -346,6 +346,86 @@ export function ReplaceTextDialog(props: {
       <p className={invalid ? 'pw-error' : 'pw-hint'}>
         {invalid ?? 'Each paragraph that contains the text is rewritten in place, keeping its fonts and colours. Paragraphs that cannot be changed safely are left as they are and listed afterwards.'}
       </p>
+    </Dialog>
+  );
+}
+
+export function MarkTextDialog(props: {
+  pageCount: number;
+  selected: readonly number[];
+  onConfirm(request: { find: string; matchCase: boolean; wholeWord: boolean; pages: number[] | undefined }): void;
+  onCancel(): void;
+}) {
+  const [find, setFind] = useState('');
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const scope = usePageScope(props.pageCount, props.selected, 'all');
+  const invalid = scope.error ?? (find.length === 0 ? 'Type the text to find.' : null) ?? (/[\u0000-\u001f\u007f]/.test(find) ? 'The text cannot contain a line break.' : null) ?? (find.length > 200 ? 'The text is too long.' : null);
+  return (
+    <Dialog
+      title="Mark text for redaction"
+      testId="mark-text-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" disabled={invalid !== null} data-autofocus onClick={() => props.onConfirm({ find, matchCase, wholeWord, pages: props.pageCount === scope.pages.length ? undefined : scope.pages })}>
+            Mark all
+          </button>
+        </>
+      }
+    >
+      <label>
+        Find
+        <input aria-label="Find" value={find} onChange={(e) => setFind(e.target.value)} />
+      </label>
+      <label>
+        <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} /> Match case
+      </label>
+      <label>
+        <input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} /> Whole words only
+      </label>
+      <ScopeFields s={scope} pageCount={props.pageCount} selectedCount={props.selected.length} />
+      <p className={invalid ? 'pw-error' : 'pw-hint'}>{invalid ?? 'Every match is marked with a box. Nothing is removed until you choose Apply redactions.'}</p>
+    </Dialog>
+  );
+}
+
+export function HiddenDataDialog(props: { items: HiddenItem[] | null; onConfirm(kinds: HiddenKind[]): void; onCancel(): void }) {
+  const [chosen, setChosen] = useState<Set<HiddenKind> | null>(null);
+  const items = props.items;
+  const selected = chosen ?? new Set((items ?? []).map((i) => i.kind));
+  return (
+    <Dialog
+      title="Remove hidden data"
+      testId="hidden-data-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" disabled={!items || selected.size === 0} data-autofocus onClick={() => props.onConfirm([...selected])}>
+            Remove
+          </button>
+        </>
+      }
+    >
+      {items === null && <p className="pw-hint">Looking for hidden data…</p>}
+      {items !== null && items.length === 0 && <p className="pw-hint">No hidden data was found in this document.</p>}
+      {items?.map((item) => (
+        <label key={item.kind}>
+          <input
+            type="checkbox"
+            checked={selected.has(item.kind)}
+            onChange={(e) => {
+              const next = new Set(selected);
+              if (e.target.checked) next.add(item.kind);
+              else next.delete(item.kind);
+              setChosen(next);
+            }}
+          />{' '}
+          {item.label}
+        </label>
+      ))}
     </Dialog>
   );
 }

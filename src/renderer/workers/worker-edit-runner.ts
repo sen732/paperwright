@@ -20,6 +20,8 @@ import type { BookmarkTree } from '../../engine/edit/bookmarks';
 import type { TextRunListing } from '../../engine/edit/text-edit';
 import type { ObjectListing } from '../../engine/edit/object-edit';
 import type { AnnotationInfo } from '../../engine/edit/annotations';
+import type { DisplayRect } from '../../engine/edit/redact';
+import type { HiddenItem } from '../../engine/edit/sanitize';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
 import { PaperwrightError, USER_MESSAGES, makeError, type PaperwrightErrorCode } from '../../shared/errors';
@@ -80,6 +82,14 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'text-runs', bytes, pages, key }, options) as Promise<Array<{ page: number; listing: TextRunListing }>>;
   }
 
+  findText(bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }, pages?: number[], options: RunOptions = {}): Promise<Array<{ page: number; rects: DisplayRect[] }>> {
+    return this.submit({ type: 'text-find', bytes, ...find, ...(pages ? { pages } : {}) }, options) as Promise<Array<{ page: number; rects: DisplayRect[] }>>;
+  }
+
+  inspectHidden(bytes: Uint8Array, options: RunOptions = {}): Promise<HiddenItem[]> {
+    return this.submit({ type: 'hidden-inspect', bytes }, options) as Promise<HiddenItem[]>;
+  }
+
   listAnnotations(bytes: Uint8Array, options: RunOptions = {}): Promise<AnnotationInfo[]> {
     return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
   }
@@ -130,6 +140,10 @@ export class WorkerEditRunner implements EditRunner {
     switch (task.type) {
       case 'analyze':
         return inline.analyze(task.bytes, options);
+      case 'text-find':
+        return inline.findText(task.bytes, { find: task.find, matchCase: task.matchCase, wholeWord: task.wholeWord }, task.pages, options);
+      case 'hidden-inspect':
+        return inline.inspectHidden(task.bytes, options);
       case 'annotation-list':
         return inline.listAnnotations(task.bytes, options);
       case 'bookmarks':

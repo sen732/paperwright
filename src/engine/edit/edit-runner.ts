@@ -11,6 +11,9 @@ import { loadForEdit } from './analyze';
 import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
 import { listAnnotations, type AnnotationInfo } from './annotations';
+import type { DisplayRect } from './redact';
+import { inspectHidden, type HiddenItem } from './sanitize';
+import { findTextBoxes } from './text-find';
 import { applyOperation, mergeDocuments, splitDocument, type MergeInput, type SplitPart } from './operations';
 import type { EditOperation, EditOptions, EditProgress, EditResult } from './types';
 
@@ -21,6 +24,8 @@ export type EditTask =
   | { type: 'text-runs'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'object-list'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'annotation-list'; bytes: Uint8Array }
+  | { type: 'text-find'; bytes: Uint8Array; find: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
+  | { type: 'hidden-inspect'; bytes: Uint8Array }
   | { type: 'apply'; bytes: Uint8Array; operation: EditOperation; now?: Date }
   | { type: 'merge'; inputs: MergeInput[]; now?: Date }
   | { type: 'split'; bytes: Uint8Array; groups: number[][]; now?: Date };
@@ -48,6 +53,10 @@ export interface EditRunner {
   listObjects(bytes: Uint8Array, pages: number[], key: string, options?: RunOptions): Promise<Array<{ page: number; listing: ObjectListing }>>;
   /** Every comment and mark in the document, for the comments list. */
   listAnnotations(bytes: Uint8Array, options?: RunOptions): Promise<AnnotationInfo[]>;
+  /** Where a text is on the pages (boxes in points on the displayed page), for marking search results. */
+  findText(bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }, pages?: number[], options?: RunOptions): Promise<Array<{ page: number; rects: DisplayRect[] }>>;
+  /** What hidden data the document carries. */
+  inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
   /** The bookmark tree, for display and editing. */
   readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
   apply(bytes: Uint8Array, operation: EditOperation, options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
@@ -86,6 +95,24 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const loaded = await loadForEdit(task.bytes);
       return listAnnotations(loaded.doc, loaded.doc.getPages().map((p) => p.getRotation().angle));
     }
+    case 'text-find': {
+      const loaded = await loadForEdit(task.bytes);
+      const total = loaded.doc.getPageCount();
+      const list = task.pages ?? Array.from({ length: total }, (_, i) => i);
+      const out: Array<{ page: number; rects: DisplayRect[] }> = [];
+      let count = 0;
+      for (const page of list) {
+        const rects = findTextBoxes(loaded.doc, page, loaded.doc.getPages()[page]?.getRotation().angle ?? 0, { find: task.find, matchCase: task.matchCase, wholeWord: task.wholeWord });
+        count += rects.length;
+        if (count > 20000) throw makeError('edit-failed');
+        if (rects.length > 0) out.push({ page, rects });
+      }
+      return out;
+    }
+    case 'hidden-inspect': {
+      const loaded = await loadForEdit(task.bytes);
+      return inspectHidden(loaded.doc);
+    }
     case 'bookmarks': {
       const loaded = await loadForEdit(task.bytes);
       return readBookmarks(loaded.doc);
@@ -116,6 +143,14 @@ export function createInlineRunner(): EditRunner {
     listObjects: async (bytes, pages, key, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'object-list', bytes, pages, key })) as Array<{ page: number; listing: ObjectListing }>;
+    },
+    findText: async (bytes, find, pages, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'text-find', bytes, ...find, ...(pages ? { pages } : {}) })) as Array<{ page: number; rects: DisplayRect[] }>;
+    },
+    inspectHidden: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'hidden-inspect', bytes })) as HiddenItem[];
     },
     listAnnotations: async (bytes, options) => {
       checkAborted(options?.signal);
