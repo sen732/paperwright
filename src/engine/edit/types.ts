@@ -62,7 +62,17 @@ export interface CropMargins {
   left: number;
 }
 
-export type AnnotationKind = 'highlight' | 'underline' | 'strikeout' | 'squiggly' | 'note' | 'freetext' | 'square' | 'circle' | 'line' | 'arrow' | 'ink';
+export type AnnotationKind = 'highlight' | 'underline' | 'strikeout' | 'squiggly' | 'note' | 'freetext' | 'square' | 'circle' | 'line' | 'arrow' | 'ink' | 'stamp' | 'callout';
+
+/** What a stamp shows: wording (a standard stamp or the reader's own lines) or a picture. */
+export interface StampArt {
+  /** A standard stamp name (Approved, Draft, Confidential...) or a name of the reader's own for a custom stamp. */
+  name: string;
+  /** The text lines of a custom stamp; the first is the large one. Absent for a standard stamp, which uses its own wording. */
+  lines?: string[];
+  /** A picture drawn instead of text (PNG or JPEG). */
+  image?: { format: 'png' | 'jpeg'; bytes: Uint8Array };
+}
 
 /** A comment or mark to put on a page. Coordinates are points on the page as displayed, from its top-left corner. */
 export interface AnnotationSpec {
@@ -76,7 +86,7 @@ export interface AnnotationSpec {
   id?: string;
   /** Text markup: one box per line of text. Note: its first box's top-left is where the icon goes. Text box, square, circle: the first box. */
   rects?: Array<{ x: number; y: number; width: number; height: number }>;
-  /** Line and arrow: the two end points (an arrow points at the second). */
+  /** Line and arrow: the two end points (an arrow points at the second). Callout: the one point the callout points at (the text box is `rects[0]`). */
   points?: Array<{ x: number; y: number }>;
   /** Freehand drawing: one list of points per stroke. */
   strokes?: Array<Array<{ x: number; y: number }>>;
@@ -84,6 +94,8 @@ export interface AnnotationSpec {
   width?: number;
   /** Text box: size of the text in points; default 12. */
   fontSize?: number;
+  /** Stamp: what it shows. The box is `rects[0]`. */
+  stamp?: StampArt;
 }
 
 export type EditOperation =

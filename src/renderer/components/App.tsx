@@ -16,7 +16,7 @@ import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
-import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampSpec } from '../../engine/edit';
+import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampArt, type StampSpec } from '../../engine/edit';
 import { ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
@@ -25,6 +25,7 @@ import { protectionDenial, textCopyDenial } from '../../engine/security/permissi
 import type { OutputChoice } from '../state/document-controller';
 import { setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
+import { CustomStampDialog } from './CustomStampDialog';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
 
@@ -70,7 +71,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -87,6 +88,9 @@ export function App() {
   const [hidden, setHidden] = useState<HiddenItem[] | null>(null);
   const [annotColor, setAnnotColor] = useState('Yellow');
   const [annotOpacity, setAnnotOpacity] = useState(1);
+  const [stampChoice, setStampChoice] = useState('');
+  const stampArtRef = useRef<StampArt | null>(null);
+  const pictureInput = useRef<HTMLInputElement>(null);
   const [author, setAuthor] = useState(() => {
     try {
       return window.localStorage.getItem('pw.author') ?? 'Reviewer';
@@ -312,6 +316,7 @@ export function App() {
         return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
       },
       style: () => annotStyle.current,
+      stamp: () => stampArtRef.current,
       create: (page, spec) => {
         const { activeId: id, currentPage } = textCtx.current;
         if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => currentPage);
@@ -685,7 +690,28 @@ export function App() {
           const bytes = activeDoc?.edit?.bytes;
           if (bytes) void defaultEditRunner().inspectHidden(bytes).then(setHidden, () => setHidden([]));
         }}
+        stampChoice={stampChoice}
+        onStampChoice={(choice) => {
+          setStampChoice(choice);
+          const arm = (art: StampArt, colour: string): void => {
+            stampArtRef.current = art;
+            setAnnotTool('stamp');
+            setCommentBar(true);
+            setEditText(false);
+            setAddText(false);
+            setEditObjects(false);
+            setFieldType(null);
+            if (!colorTouched.current) setAnnotColor(colour);
+          };
+          if (choice === '') {
+            stampArtRef.current = null;
+            setAnnotTool((t) => (t === 'stamp' ? null : t));
+          } else if (choice === 'custom') setModal({ kind: 'stamp-custom' });
+          else if (choice === 'picture') pictureInput.current?.click();
+          else arm({ name: choice }, ['Approved', 'Completed', 'Final'].includes(choice) ? 'Green' : 'Red');
+        }}
         onAnnotTool={(tool) => {
+          if (tool !== 'stamp') setStampChoice('');
           setAnnotTool(tool);
           if (tool !== 'field') setFieldType(null);
           if (tool) {
@@ -1002,6 +1028,48 @@ export function App() {
           onTabOrder={(order) => {
             setModal(null);
             runEdit({ kind: 'form-tab-order', pages: Array.from({ length: pageCount }, (_, i) => i), order });
+          }}
+        />
+      )}
+      <input
+        ref={pictureInput}
+        type="file"
+        aria-label="Stamp picture"
+        accept="image/png,image/jpeg"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return setStampChoice('');
+          if (file.size > 20 * 1024 * 1024) {
+            setStampChoice('');
+            return store.setNotice('That picture is larger than 20 MB.');
+          }
+          void file.arrayBuffer().then((buffer) => {
+            const bytes = new Uint8Array(buffer);
+            const format = bytes[0] === 0x89 && bytes[1] === 0x50 ? 'png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'jpeg' : null;
+            if (!format) {
+              setStampChoice('');
+              return store.setNotice('Choose a PNG or JPEG picture.');
+            }
+            stampArtRef.current = { name: 'Picture', image: { format, bytes } };
+            setAnnotTool('stamp');
+            setCommentBar(true);
+          });
+        }}
+      />
+      {modal?.kind === 'stamp-custom' && (
+        <CustomStampDialog
+          author={author.trim() || 'Reviewer'}
+          onCancel={() => {
+            setModal(null);
+            setStampChoice('');
+          }}
+          onConfirm={(lines) => {
+            setModal(null);
+            stampArtRef.current = { name: 'Custom', lines };
+            setAnnotTool('stamp');
+            setCommentBar(true);
           }}
         />
       )}

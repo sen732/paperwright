@@ -1,4 +1,4 @@
-import type { AnnotationKind, NewFieldType } from '../../engine/edit';
+import { STANDARD_STAMPS, type AnnotationKind, type NewFieldType } from '../../engine/edit';
 import { FIELD_TYPES } from './FormDialogs';
 import type { AnnotationTool } from '../viewer/annotation-layer';
 
@@ -10,6 +10,7 @@ export const ANNOTATION_TOOLS: Array<{ kind: AnnotationKind; label: string; hint
   { kind: 'squiggly', label: 'Squiggly', hint: 'Drag across text to mark it with a wavy underline' },
   { kind: 'note', label: 'Note', hint: 'Click where the sticky note goes, then type the comment' },
   { kind: 'freetext', label: 'Text box', hint: 'Drag a box and type text into it' },
+  { kind: 'callout', label: 'Callout', hint: 'Drag from what you want to point at to where the text should go, then type' },
   { kind: 'square', label: 'Rectangle', hint: 'Drag to draw a rectangle' },
   { kind: 'circle', label: 'Ellipse', hint: 'Drag to draw an ellipse' },
   { kind: 'line', label: 'Line', hint: 'Drag to draw a line' },
@@ -69,6 +70,9 @@ export interface PageToolbarProps {
   onToggleCommentBar(): void;
   annotTool: AnnotationTool | null;
   onAnnotTool(tool: AnnotationTool | null): void;
+  /** The chosen stamp: a standard stamp's name, 'custom', 'picture', or '' for none. */
+  stampChoice: string;
+  onStampChoice(choice: string): void;
   fieldType: NewFieldType | null;
   onFieldType(type: NewFieldType | null): void;
   onFields(): void;
@@ -216,6 +220,16 @@ export function PageToolbar(p: PageToolbarProps) {
             {t.label}
           </button>
         ))}
+        <select aria-label="Stamp" value={p.stampChoice} onChange={(e) => p.onStampChoice(e.target.value)} disabled={off} title="Choose a stamp, then click or drag on the page where it goes">
+          <option value="">Stamp…</option>
+          {Object.entries(STANDARD_STAMPS).map(([name, wording]) => (
+            <option key={name} value={name}>
+              {wording}
+            </option>
+          ))}
+          <option value="custom">Custom text…</option>
+          <option value="picture">Picture…</option>
+        </select>
         <select aria-label="Comment colour" value={p.annotColor} onChange={(e) => p.onAnnotColor(e.target.value)} disabled={off}>
           {ANNOTATION_COLORS.map((c) => (
             <option key={c.name} value={c.name}>

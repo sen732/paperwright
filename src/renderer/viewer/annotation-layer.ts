@@ -5,7 +5,7 @@
  * page as displayed, from its top-left, which is what the engine takes.
  */
 
-import type { AnnotationKind, AnnotationSpec, TextRunListing } from '../../engine/edit';
+import type { AnnotationKind, AnnotationSpec, StampArt, TextRunListing } from '../../engine/edit';
 
 /** The comment kinds, plus 'redact': drag an area to mark it for permanent removal. */
 export type AnnotationTool = AnnotationKind | 'redact' | 'field' | 'sign';
@@ -25,6 +25,8 @@ export interface AnnotationLayerOptions {
   /** The text of pages (1-based), used to find the lines a text markup drag covers and the size of the page. */
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
   style(): AnnotationStyle;
+  /** What the stamp tool places (a standard stamp, the reader's own wording or a picture); null when none is chosen. */
+  stamp(): StampArt | null;
   create(page: number, spec: AnnotationSpec): void;
   /** A redaction area was dragged (page is 1-based, rect in points on the displayed page). */
   mark(page: number, rect: { x: number; y: number; width: number; height: number }, tool: 'redact' | 'field' | 'sign'): void;
@@ -38,6 +40,8 @@ interface PageLayer {
 type Pt = { x: number; y: number };
 const MARKUP: ReadonlySet<AnnotationKind> = new Set(['highlight', 'underline', 'strikeout', 'squiggly']);
 const SVG = 'http://www.w3.org/2000/svg';
+const CALLOUT_W = 180;
+const CALLOUT_H = 50;
 
 export class AnnotationLayer {
   private readonly layers = new Map<HTMLElement, PageLayer>();
@@ -196,7 +200,10 @@ export class AnnotationLayer {
       const w = Math.abs(a.x - b.x) * s;
       const h = Math.abs(a.y - b.y) * s;
       if (kind === 'ink') add('polyline', { points: path.map((p) => `${p.x * s},${p.y * s}`).join(' ') });
-      else if (kind === 'line' || kind === 'arrow') add('line', { x1: String(a.x * s), y1: String(a.y * s), x2: String(b.x * s), y2: String(b.y * s) });
+      else if (kind === 'callout') {
+        add('line', { x1: String(a.x * s), y1: String(a.y * s), x2: String(b.x * s), y2: String(b.y * s) });
+        add('rect', { x: String((b.x - CALLOUT_W / 2) * s), y: String((b.y - CALLOUT_H / 2) * s), width: String(CALLOUT_W * s), height: String(CALLOUT_H * s), 'stroke-dasharray': '4 3' });
+      } else if (kind === 'line' || kind === 'arrow') add('line', { x1: String(a.x * s), y1: String(a.y * s), x2: String(b.x * s), y2: String(b.y * s) });
       else if (kind === 'circle') add('ellipse', { cx: String(x + w / 2), cy: String(y + h / 2), rx: String(w / 2), ry: String(h / 2) });
       else add('rect', { x: String(x), y: String(y), width: String(w), height: String(h), 'stroke-dasharray': MARKUP.has(kind as AnnotationKind) ? '4 3' : '0' });
     };
@@ -269,6 +276,21 @@ export class AnnotationLayer {
       case 'freetext': {
         const r = moved && box.width >= 20 && box.height >= 14 ? box : { x: a.x, y: a.y, width: 200, height: 50 };
         this.ask(layer, pageElement, listing, r, 'Text', (text) => this.options.create(page, { ...common, contents: text, rects: [r], fontSize: 12 }), { x: r.x, y: r.y }, true);
+        return;
+      }
+      case 'stamp': {
+        const art = this.options.stamp();
+        if (!art) return this.options.note('Choose a stamp first.');
+        const size = art.image ? { width: 140, height: 100 } : { width: 160, height: 60 };
+        const r = moved && box.width >= 24 && box.height >= 14 ? box : { x: Math.max(0, a.x - size.width / 2), y: Math.max(0, a.y - size.height / 2), ...size };
+        this.options.create(page, { ...common, rects: [r], stamp: art });
+        return;
+      }
+      case 'callout': {
+        if (!moved || Math.hypot(b.x - a.x, b.y - a.y) < 30) return this.options.note('Drag from the point you want to call out to where the text should go.');
+        const r = { x: Math.max(0, Math.min(listing.pageWidth - CALLOUT_W, b.x - CALLOUT_W / 2)), y: Math.max(0, b.y - CALLOUT_H / 2), width: CALLOUT_W, height: CALLOUT_H };
+        if (a.x > r.x - 4 && a.x < r.x + r.width + 4 && a.y > r.y - 4 && a.y < r.y + r.height + 4) return this.options.note('Drag further, so the text box does not cover the point you are calling out.');
+        this.ask(layer, pageElement, listing, r, 'Text', (text) => this.options.create(page, { ...common, contents: text, rects: [r], points: [a], fontSize: 12, width: 1.5 }), { x: r.x, y: r.y }, true);
         return;
       }
       case 'square':

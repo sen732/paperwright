@@ -41,6 +41,9 @@ Each signature report keeps apart: cryptographic validity, certificate-chain tru
 ## Checkpoint: XFDF comments (Linux only)
 Comments export/import as XFDF (Comments panel buttons, op `import-comments`, new `xml-lite.ts` reader that refuses entities). 24 tests. No independent XFDF reader available: interoperability NOT claimed. Next: professional stamps and callouts, certificate-based encryption, LTV/DSS, more redaction attacks.
 
+## Checkpoint: stamps and callouts (Linux only)
+Standard, custom-wording and picture stamps (upright on turned pages) and FreeText callouts, with toolbar select, custom-stamp dialog and callout tool; 24 tests, pixels checked with poppler. Not verified in other readers or on Windows. Next: certificate-based encryption, LTV/DSS, more redaction attacks.
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
 

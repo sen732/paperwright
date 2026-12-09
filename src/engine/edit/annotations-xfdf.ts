@@ -108,6 +108,14 @@ export function exportCommentsXfdf(doc: PDFDocument, source?: string): XfdfExpor
         if (w !== undefined) attrs.push(['width', f(w)]);
       }
       if (element === 'freetext') {
+        if (nameOf(ctx, annot.get(N('IT')))?.decodeText() === 'FreeTextCallout') {
+          const cl = numbers(ctx, annot.get(N('CL')));
+          if (cl.length >= 4 && cl.every(Number.isFinite)) {
+            attrs.push(['intent', 'FreeTextCallout'], ['callout', cl.map(f).join(',')]);
+            const rd = numbers(ctx, annot.get(N('RD')));
+            if (rd.length === 4 && rd.every(Number.isFinite)) attrs.push(['fringe', rd.map(f).join(',')]);
+          }
+        }
         const da = textOf(ctx, annot.get(N('DA')));
         if (da) body += `<defaultappearance>${escapeXml(da)}</defaultappearance>`;
       }
@@ -229,7 +237,14 @@ export function parseCommentsXfdf(text: string, pageCount: number, geometry: (pa
         skip('text boxes cannot be added to a rotated page yet');
         continue;
       }
-      spec.rects = [rectBox];
+      // A callout: the text box (the rectangle without its callout-line margin) and the point the line ends at.
+      const callout = node.attrs['intent'] === 'FreeTextCallout' ? list(node.attrs['callout']) : null;
+      if (callout && (callout.length === 4 || callout.length === 6)) {
+        spec.kind = 'callout';
+        spec.points = [disp(callout[0]!, callout[1]!)];
+        const fringe = list(node.attrs['fringe']);
+        spec.rects = [fringe && fringe.length === 4 ? boxOf([disp(rect![0]! + fringe[0]!, rect![1]! + fringe[1]!), disp(rect![2]! - fringe[2]!, rect![3]! - fringe[3]!)]) : rectBox];
+      } else spec.rects = [rectBox];
       const size = /\s(\d+(?:\.\d+)?)\s+Tf/.exec(textOfChild(node, 'defaultappearance') ?? '');
       const fs = size ? Number(size[1]) : 12;
       if (fs >= 4 && fs <= 200) spec.fontSize = fs;

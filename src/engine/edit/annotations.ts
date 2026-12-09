@@ -10,13 +10,35 @@ import { PaperwrightError } from '../../shared/errors';
 import { visibleBox } from './page-boxes';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, textOf } from './pdf-objects';
 import { freshName, privatePageResources, privateSubDict } from './content-write';
-import type { AnnotationKind, AnnotationSpec } from './types';
+import type { AnnotationKind, AnnotationSpec, StampArt } from './types';
 
 const fail = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This annotation cannot be added: ${detail}.`);
 const num = (n: number): string => (Math.round(n * 10000) / 10000).toString();
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Pt = { x: number; y: number };
-const KINDS: readonly AnnotationKind[] = ['highlight', 'underline', 'strikeout', 'squiggly', 'note', 'freetext', 'square', 'circle', 'line', 'arrow', 'ink'];
+const KINDS: readonly AnnotationKind[] = ['highlight', 'underline', 'strikeout', 'squiggly', 'note', 'freetext', 'square', 'circle', 'line', 'arrow', 'ink', 'stamp', 'callout'];
+/** The standard stamps (ISO 32000 names) and the wording drawn on each. */
+export const STANDARD_STAMPS: Readonly<Record<string, string>> = {
+  Approved: 'APPROVED',
+  AsIs: 'AS IS',
+  Completed: 'COMPLETED',
+  Confidential: 'CONFIDENTIAL',
+  Departmental: 'DEPARTMENTAL',
+  Draft: 'DRAFT',
+  Experimental: 'EXPERIMENTAL',
+  Expired: 'EXPIRED',
+  Final: 'FINAL',
+  ForComment: 'FOR COMMENT',
+  ForPublicRelease: 'FOR PUBLIC RELEASE',
+  NotApproved: 'NOT APPROVED',
+  NotForPublicRelease: 'NOT FOR PUBLIC RELEASE',
+  Sold: 'SOLD',
+  TopSecret: 'TOP SECRET',
+  Void: 'VOID',
+};
+const MAX_STAMP_IMAGE = 20 * 1024 * 1024;
+/** The wording lines of a text stamp: its own, or the standard wording of its name. */
+const stampLines = (art: StampArt): string[] | null => art.lines ?? (Object.hasOwn(STANDARD_STAMPS, art.name) ? [STANDARD_STAMPS[art.name] as string] : null);
 const MAX_POINTS = 20000;
 
 export function validateAnnotation(spec: AnnotationSpec): void {
@@ -55,6 +77,35 @@ export function validateAnnotation(spec: AnnotationSpec): void {
       if (!spec.points || spec.points.length !== 2 || !spec.points.every(finite)) throw fail('a line needs two end points');
       if (Math.hypot(spec.points[0]!.x - spec.points[1]!.x, spec.points[0]!.y - spec.points[1]!.y) < 2) throw fail('the line is too short');
       break;
+    case 'stamp': {
+      if (rects.length < 1 || rects[0]!.width < 12 || rects[0]!.height < 8) throw fail('draw a larger box for the stamp');
+      const art = spec.stamp;
+      if (!art || typeof art.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/.test(art.name)) throw fail('the stamp has no valid name');
+      if (art.image) {
+        const b = art.image.bytes;
+        const png = b instanceof Uint8Array && b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+        const jpeg = b instanceof Uint8Array && b.length > 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+        if (!((art.image.format === 'png' && png) || (art.image.format === 'jpeg' && jpeg))) throw fail('the stamp picture is not a PNG or JPEG file');
+        if (b.length > MAX_STAMP_IMAGE) throw fail('the stamp picture is larger than 20 MB');
+      } else {
+        const lines = stampLines(art);
+        if (!lines || lines.length < 1 || lines.length > 4) throw fail('a stamp needs between one and four lines of text, or a picture');
+        for (const l of lines) {
+          if (typeof l !== 'string' || l.trim() === '' || l.length > 100) throw fail('each stamp line must have text and be at most 100 characters');
+          if (!WINANSI.test(l) || /[\n\r]/.test(l)) throw fail('the stamp text has characters the built-in text font cannot show (it covers Western European languages)');
+        }
+      }
+      break;
+    }
+    case 'callout': {
+      if (rects.length < 1 || rects[0]!.width < 30 || rects[0]!.height < 14) throw fail('draw a larger box for the callout text');
+      if (spec.contents.trim() === '') throw fail('type the text for the callout');
+      const tip = spec.points?.[0];
+      if (!spec.points || spec.points.length !== 1 || !finite(tip)) throw fail('a callout needs the point it points at');
+      const r = rects[0]!;
+      if (tip!.x > r.x - 4 && tip!.x < r.x + r.width + 4 && tip!.y > r.y - 4 && tip!.y < r.y + r.height + 4) throw fail('the callout must point at something outside its text box');
+      break;
+    }
     case 'ink': {
       const strokes = spec.strokes ?? [];
       if (strokes.length === 0 || strokes.some((s) => s.length < 2 || !s.every(finite))) throw fail('draw at least one stroke');
@@ -152,6 +203,8 @@ interface Geometry {
   boxes?: Box[];
   line?: [Pt, Pt];
   strokes?: Pt[][];
+  /** Callout: the point it points at. */
+  tip?: Pt;
 }
 interface Look {
   kind: AnnotationKind;
@@ -160,6 +213,10 @@ interface Look {
   width: number;
   fontSize: number;
   contents: string;
+  /** Stamp: what it shows, how the page is turned (so the stamp reads upright) and the stamp's size as displayed. */
+  stamp?: StampArt;
+  rotation?: number;
+  display?: { w: number; h: number };
 }
 interface Built {
   rect: Box;
@@ -167,6 +224,12 @@ interface Built {
   multiply: boolean;
   extra: Record<string, PDFObject>;
   fontSize?: number;
+  /** The appearance's own box and matrix, when it is not simply the annotation's rectangle (a stamp on a turned page). */
+  bbox?: [number, number, number, number];
+  matrix?: number[];
+  /** Extra resources of the appearance. */
+  fonts?: Record<string, PDFRef>;
+  xobjects?: Record<string, PDFRef>;
 }
 
 /** The drawing operators and dictionary entries for an annotation of the given look and place. */
@@ -252,6 +315,90 @@ async function build(ctx: PDFContext, doc: PDFDocument, look: Look, geo: Geometr
       }
       return { rect, body, multiply: false, extra };
     }
+    case 'callout': {
+      const r = (geo.boxes as Box[])[0] as Box;
+      const tip = geo.tip as Pt;
+      const size = look.fontSize;
+      if (!WINANSI.test(look.contents)) throw fail('the text has characters the built-in text font cannot show (it covers Western European languages)');
+      const font = await doc.embedFont(StandardFonts.Helvetica, { subset: false });
+      fontRef.current = font.ref;
+      const pad = 3;
+      const lines = wrap((t) => font.widthOfTextAtSize(t, size), look.contents, r.x1 - r.x0 - 2 * pad);
+      const lead = size * 1.2;
+      if (pad * 2 + lines.length * lead > r.y1 - r.y0 + 0.01) throw fail('the text does not fit in the box; draw a larger box or use a smaller text size');
+      // The line leaves the middle of the side of the box that faces the point.
+      const anchor: Pt = tip.x < r.x0 ? { x: r.x0, y: (r.y0 + r.y1) / 2 } : tip.x > r.x1 ? { x: r.x1, y: (r.y0 + r.y1) / 2 } : tip.y > r.y1 ? { x: (r.x0 + r.x1) / 2, y: r.y1 } : { x: (r.x0 + r.x1) / 2, y: r.y0 };
+      const head = Math.max(8, w * 5);
+      const rect = bounds([...corners(r), tip], w / 2 + head / 2);
+      extra['IT'] = N('FreeTextCallout');
+      extra['CL'] = ctx.obj([tip.x, tip.y, anchor.x, anchor.y]);
+      extra['LE'] = N('OpenArrow');
+      extra['BS'] = ctx.obj({ W: w, S: 'S' });
+      extra['RD'] = ctx.obj([r.x0 - rect.x0, r.y0 - rect.y0, rect.x1 - r.x1, rect.y1 - r.y1]);
+      extra['DA'] = PDFString.of(`/Helv ${num(size)} Tf ${colour} rg`);
+      const angle = Math.atan2(anchor.y - tip.y, anchor.x - tip.x);
+      const spread = Math.PI / 7;
+      const p1 = { x: tip.x + head * Math.cos(angle - spread), y: tip.y + head * Math.sin(angle - spread) };
+      const p2 = { x: tip.x + head * Math.cos(angle + spread), y: tip.y + head * Math.sin(angle + spread) };
+      const body =
+        `1 1 1 rg ${colour} RG ${num(w)} w\n${num(r.x0)} ${num(r.y0)} ${num(r.x1 - r.x0)} ${num(r.y1 - r.y0)} re B\n` +
+        `1 J 1 j ${num(anchor.x)} ${num(anchor.y)} m ${num(tip.x)} ${num(tip.y)} l S\n` +
+        `${num(p1.x)} ${num(p1.y)} m ${num(tip.x)} ${num(tip.y)} l ${num(p2.x)} ${num(p2.y)} l S\n` +
+        `${colour} rg\nBT\n/Helv ${num(size)} Tf\n${num(lead)} TL\n${num(r.x0 + pad)} ${num(r.y1 - pad - size * 0.9)} Td\n` +
+        lines.map((l, i) => `${i > 0 ? 'T* ' : ''}${font.encodeText(l).toString()} Tj`).join('\n') +
+        '\nET';
+      return { rect, body, multiply: false, extra, fontSize: size };
+    }
+    case 'stamp': {
+      const art = look.stamp as StampArt;
+      const box = (geo.boxes as Box[])[0] as Box;
+      const { w: W, h: H } = look.display as { w: number; h: number };
+      const R = look.rotation ?? 0;
+      const rad = (R * Math.PI) / 180;
+      const matrix = [Math.round(Math.cos(rad)), Math.round(Math.sin(rad)), -Math.round(Math.sin(rad)), Math.round(Math.cos(rad)), 0, 0];
+      extra['Name'] = N(art.name.replace(/[^A-Za-z0-9_-]/g, '_'));
+      const base = { rect: box, multiply: false, extra, bbox: [0, 0, W, H] as [number, number, number, number], matrix };
+      if (art.image) {
+        const image = art.image.format === 'png' ? await doc.embedPng(art.image.bytes) : await doc.embedJpg(art.image.bytes);
+        const scale = Math.min(W / image.width, H / image.height);
+        const dw = image.width * scale;
+        const dh = image.height * scale;
+        return { ...base, xobjects: { Im: image.ref }, body: `q ${num(dw)} 0 0 ${num(dh)} ${num((W - dw) / 2)} ${num((H - dh) / 2)} cm /Im Do Q` };
+      }
+      const lines = stampLines(art) as string[];
+      const bold = await doc.embedFont(StandardFonts.HelveticaBold, { subset: false });
+      const pad = Math.max(3, Math.min(W, H) * 0.08);
+      const bw = Math.max(1.5, Math.min(W, H) * 0.05);
+      const availW = W - 2 * pad - 2 * bw;
+      const availH = H - 2 * pad - 2 * bw;
+      const unit = lines.map((l) => bold.widthOfTextAtSize(l, 1));
+      // The first line is the large one; the others are half its size.
+      const f1 = Math.min(200, availW / Math.max(unit[0] as number, 1e-6), ...unit.slice(1).map((u) => (2 * availW) / Math.max(u, 1e-6)), availH / (1.15 + 0.6 * (lines.length - 1)));
+      if (!(f1 >= 4)) throw fail('the stamp text does not fit in the box; draw a larger box');
+      const sizes = lines.map((_, i) => (i === 0 ? f1 : f1 / 2));
+      const total = sizes.reduce((sum, s, i) => sum + s * (i === 0 ? 1.15 : 1.2), 0);
+      let y = (H + total) / 2;
+      const r = Math.min(W, H) * 0.12;
+      const x0 = bw / 2;
+      const y0 = bw / 2;
+      const x1 = W - bw / 2;
+      const y1 = H - bw / 2;
+      const k = 0.5523 * r;
+      let body =
+        `${colour} RG ${colour} rg ${num(bw)} w\n` +
+        `${num(x0 + r)} ${num(y0)} m ${num(x1 - r)} ${num(y0)} l ${num(x1 - r + k)} ${num(y0)} ${num(x1)} ${num(y0 + r - k)} ${num(x1)} ${num(y0 + r)} c ` +
+        `${num(x1)} ${num(y1 - r)} l ${num(x1)} ${num(y1 - r + k)} ${num(x1 - r + k)} ${num(y1)} ${num(x1 - r)} ${num(y1)} c ` +
+        `${num(x0 + r)} ${num(y1)} l ${num(x0 + r - k)} ${num(y1)} ${num(x0)} ${num(y1 - r + k)} ${num(x0)} ${num(y1 - r)} c ` +
+        `${num(x0)} ${num(y0 + r)} l ${num(x0)} ${num(y0 + r - k)} ${num(x0 + r - k)} ${num(y0)} ${num(x0 + r)} ${num(y0)} c S\n`;
+      lines.forEach((l, i) => {
+        const size = sizes[i] as number;
+        y -= size * (i === 0 ? 1.0 : 1.05);
+        const width = bold.widthOfTextAtSize(l, size);
+        body += `BT /Hb ${num(size)} Tf ${num((W - width) / 2)} ${num(y)} Td ${bold.encodeText(l).toString()} Tj ET\n`;
+        y -= size * (i === 0 ? 0.15 : 0.15);
+      });
+      return { ...base, fonts: { Hb: bold.ref }, body };
+    }
     case 'ink': {
       const strokes = geo.strokes as Pt[][];
       const rect = bounds(strokes.flat(), w / 2);
@@ -269,18 +416,22 @@ function appearance(ctx: PDFContext, built: Built, look: Look, fontRef: PDFRef |
     resources.set(N('ExtGState'), ctx.obj({ GS: ctx.obj({ Type: 'ExtGState', ca: look.opacity, CA: look.opacity, ...(built.multiply ? { BM: 'Multiply' } : {}) }) }));
     body = `/GS gs\n${body}`;
   }
-  if (fontRef) resources.set(N('Font'), ctx.obj({ Helv: fontRef }));
+  const fonts: Record<string, PDFRef> = { ...(fontRef ? { Helv: fontRef } : {}), ...(built.fonts ?? {}) };
+  if (Object.keys(fonts).length > 0) resources.set(N('Font'), ctx.obj(fonts));
+  if (built.xobjects) resources.set(N('XObject'), ctx.obj(built.xobjects));
   const { rect } = built;
-  return ctx.register(ctx.stream(new TextEncoder().encode(`${body}\n`), { Type: 'XObject', Subtype: 'Form', BBox: [rect.x0, rect.y0, rect.x1, rect.y1], Resources: resources }));
+  const dict: Record<string, unknown> = { Type: 'XObject', Subtype: 'Form', BBox: built.bbox ?? [rect.x0, rect.y0, rect.x1, rect.y1], Resources: resources };
+  if (built.matrix && built.matrix.some((v, i) => v !== [1, 0, 0, 1, 0, 0][i])) dict['Matrix'] = built.matrix;
+  return ctx.register(ctx.stream(new TextEncoder().encode(`${body}\n`), dict as never));
 }
 
-const SUBTYPE: Record<AnnotationKind, string> = { highlight: 'Highlight', underline: 'Underline', strikeout: 'StrikeOut', squiggly: 'Squiggly', note: 'Text', freetext: 'FreeText', square: 'Square', circle: 'Circle', line: 'Line', arrow: 'Line', ink: 'Ink' };
+const SUBTYPE: Record<AnnotationKind, string> = { highlight: 'Highlight', underline: 'Underline', strikeout: 'StrikeOut', squiggly: 'Squiggly', note: 'Text', freetext: 'FreeText', square: 'Square', circle: 'Circle', line: 'Line', arrow: 'Line', ink: 'Ink', stamp: 'Stamp', callout: 'FreeText' };
 
 /** Adds one annotation to a page and returns its reference. `rotation` is the page's /Rotate. */
 export async function addAnnotation(ac: AnnotationContext, leaf: PDFDict, leafRef: PDFRef, rotation: number, spec: AnnotationSpec): Promise<PDFRef> {
   const doc = ac.doc;
   const ctx = doc.context;
-  if (spec.kind === 'freetext' && rotation !== 0) throw fail('text boxes cannot be added to a rotated page yet');
+  if ((spec.kind === 'freetext' || spec.kind === 'callout') && rotation !== 0) throw fail('text boxes and callouts cannot be added to a rotated page yet');
   const { crop } = visibleBox(ctx, leaf);
   const landscape = rotation === 90 || rotation === 270;
   const dispH = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
@@ -294,7 +445,13 @@ export async function addAnnotation(ac: AnnotationContext, leaf: PDFDict, leafRe
   } else if (rects.length > 0) geo.boxes = rects.map(rectBox);
   if (spec.points) geo.line = spec.points.map((p) => user(p.x, p.y)) as [Pt, Pt];
   if (spec.strokes) geo.strokes = spec.strokes.map((st) => st.map((p) => user(p.x, p.y)));
+  if (spec.kind === 'callout') geo.tip = user((spec.points as Pt[])[0]!.x, (spec.points as Pt[])[0]!.y);
   const look: Look = { kind: spec.kind, color: spec.color, opacity: spec.opacity, width: spec.width ?? 1.5, fontSize: spec.fontSize ?? 12, contents: spec.contents };
+  if (spec.kind === 'stamp') {
+    look.stamp = spec.stamp as StampArt;
+    look.rotation = rotation;
+    look.display = { w: rects[0]!.width, h: rects[0]!.height };
+  }
   const fontRef = { current: null as PDFRef | null };
   const built = await build(ctx, doc, look, geo, fontRef);
   const apRef = appearance(ctx, built, look, fontRef.current);
@@ -436,11 +593,18 @@ export async function updateAnnotation(doc: PDFDocument, leaf: PDFDict, id: stri
   const ctx = doc.context;
   const { dict } = findAnnotation(doc, leaf, id);
   const subtype = nameOf(ctx, dict.get(N('Subtype')))?.decodeText() ?? '';
-  const kind = (Object.keys(SUBTYPE) as AnnotationKind[]).find((k) => SUBTYPE[k] === subtype && (k !== 'arrow' || isArrow(ctx, dict)) && (k !== 'line' || !isArrow(ctx, dict)));
+  const kind = (Object.keys(SUBTYPE) as AnnotationKind[]).find((k) => SUBTYPE[k] === subtype && (k !== 'arrow' || isArrow(ctx, dict)) && (k !== 'line' || !isArrow(ctx, dict)) && (k !== 'callout' || isCallout(ctx, dict)) && (k !== 'freetext' || !isCallout(ctx, dict)));
   if (!kind || dict.get(N('AP')) === undefined) throw new PaperwrightError('edit-invalid-selection', 'This kind of annotation cannot be changed here.');
   if (change.contents !== undefined && (typeof change.contents !== 'string' || change.contents.length > 20000)) throw new PaperwrightError('edit-invalid-selection', 'The comment is longer than 20000 characters.');
   if (change.opacity !== undefined && !(change.opacity > 0 && change.opacity <= 1)) throw new PaperwrightError('edit-invalid-selection', 'The opacity must be above 0 and at most 100%.');
   if (change.color && ![change.color.r, change.color.g, change.color.b].every((c) => c >= 0 && c <= 1)) throw new PaperwrightError('edit-invalid-selection', 'The colour is not valid.');
+  if (kind === 'stamp') {
+    // A stamp's picture and wording are fixed when it is placed; only its comment can change.
+    if (change.color || change.opacity !== undefined) throw new PaperwrightError('edit-invalid-selection', 'A stamp cannot be recoloured; delete it and place a new one.');
+    dict.set(N('Contents'), PDFHexString.fromText(change.contents ?? textValue(ctx, dict.get(N('Contents')))));
+    dict.set(N('M'), PDFString.of(pdfDate(new Date())));
+    return;
+  }
   const c = items(arrayOf(ctx, dict.get(N('C')))).map((v) => numberOf(ctx, v) ?? 0);
   const color = change.color ?? { r: c[0] ?? 0, g: c[1] ?? 0, b: c[2] ?? 0 };
   const opacity = change.opacity ?? numberOf(ctx, dict.get(N('CA'))) ?? 1;
@@ -459,7 +623,12 @@ export async function updateAnnotation(doc: PDFDocument, leaf: PDFDict, id: stri
     geo.boxes = [];
     for (let i = 0; i + 7 < q.length; i += 8) geo.boxes.push({ x0: q[i + 4] as number, y0: q[i + 5] as number, x1: q[i + 2] as number, y1: q[i + 3] as number });
   } else if (kind === 'note' || kind === 'freetext') geo.boxes = [box];
-  else if (kind === 'square' || kind === 'circle') {
+  else if (kind === 'callout') {
+    const cl = items(arrayOf(ctx, dict.get(N('CL')))).map((v) => numberOf(ctx, v) ?? Number.NaN);
+    if (cl.length < 4 || cl.some((v) => !Number.isFinite(v)) || rd.length !== 4) throw new PaperwrightError('edit-invalid-selection', 'This callout has no shape that can be redrawn.');
+    geo.boxes = [{ x0: box.x0 + (rd[0] as number), y0: box.y0 + (rd[1] as number), x1: box.x1 - (rd[2] as number), y1: box.y1 - (rd[3] as number) }];
+    geo.tip = { x: cl[0] as number, y: cl[1] as number };
+  } else if (kind === 'square' || kind === 'circle') {
     const inset = rd[0] ?? width / 2;
     geo.boxes = [{ x0: box.x0 + inset, y0: box.y0 + inset, x1: box.x1 - inset, y1: box.y1 - inset }];
   } else if (kind === 'line' || kind === 'arrow') {
@@ -483,7 +652,11 @@ export async function updateAnnotation(doc: PDFDocument, leaf: PDFDict, id: stri
   dict.set(N('CA'), PDFNumber.of(opacity));
   dict.set(N('Contents'), PDFHexString.fromText(contents));
   dict.set(N('M'), PDFString.of(pdfDate(new Date())));
-  if (kind === 'freetext') for (const [k, v] of Object.entries(built.extra)) dict.set(N(k), v);
+  if (kind === 'freetext' || kind === 'callout') for (const [k, v] of Object.entries(built.extra)) dict.set(N(k), v);
+}
+
+function isCallout(ctx: PDFContext, dict: PDFDict): boolean {
+  return nameOf(ctx, dict.get(N('IT')))?.decodeText() === 'FreeTextCallout';
 }
 
 function isArrow(ctx: PDFContext, dict: PDFDict): boolean {

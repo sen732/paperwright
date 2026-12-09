@@ -12,6 +12,7 @@ const LABEL: Record<string, string> = {
   Circle: 'Ellipse',
   Line: 'Line',
   Ink: 'Drawing',
+  Stamp: 'Stamp',
 };
 
 function formatDate(pdfDate: string): string {
