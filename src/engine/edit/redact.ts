@@ -42,6 +42,8 @@ export interface RedactOutcome {
   images: number;
   shapes: number;
   annotations: number;
+  /** The text that was removed (one string per run), for checking that it is not still readable elsewhere. */
+  removed: string[];
 }
 
 const MAX_RECTS = 5000;
@@ -201,7 +203,7 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
   const streams = session.streams;
   const edits: ByteEdit[] = [];
   const planned: Array<{ run: TextRun; text: string }> = [];
-  const outcome: RedactOutcome = { glyphs: 0, images: 0, shapes: 0, annotations: 0 };
+  const outcome: RedactOutcome = { glyphs: 0, images: 0, shapes: 0, annotations: 0, removed: [] };
   const filled: Box[] = [...areas];
   let lineAdvanceWarning = false;
 
@@ -222,6 +224,14 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
     const per = font.bytesPerCode;
     const keep = g.glyphs.map((gl, i) => !doomed[i]);
     outcome.glyphs += doomed.filter(Boolean).length;
+    {
+      let segment = '';
+      g.glyphs.forEach((gl, i) => {
+        if (doomed[i]) segment += font.decode(gl.code) ?? '';
+        else if (segment) (outcome.removed.push(segment), (segment = ''));
+      });
+      if (segment) outcome.removed.push(segment);
+    }
     const remaining = g.glyphs.filter((_, i) => keep[i]).map((gl) => font.decode(gl.code) ?? '�').join('');
     if (op.op === "'" || op.op === '"') {
       // These move to the next line first; they cannot hold position adjustments, so the whole string goes.
@@ -277,7 +287,9 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
   // Pictures, shapes and groups of drawing.
   let objects: PageObject[];
   try {
-    objects = readPageObjects(ctx, leaf, streams).objects;
+    const read = readPageObjects(ctx, leaf, streams);
+    if (read.truncated) throw new Error('truncated');
+    objects = read.objects;
   } catch {
     throw refuse('the pictures and shapes on the page could not be read safely');
   }
@@ -298,6 +310,9 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
       if (whole) {
         edits.push({ streamIndex: object.streamIndex, s: object.s, e: object.e, text: '' });
         outcome.shapes++;
+      } else if (object.lastOp - object.firstOp + 1 > 8) {
+        // A complicated shape that is only partly covered could be text turned into outlines: its covered part would stay in the file.
+        throw refuse('a detailed drawing (possibly text converted to outlines) lies partly under the area; its hidden part would stay in the file. Mark the whole drawing or leave it out');
       }
       continue;
     }

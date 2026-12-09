@@ -16,6 +16,7 @@ import { editBlockText, formatBlockText } from './text-block';
 import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
+import { findLeaks, secretsFrom } from './leaks';
 import { redactPage } from './redact';
 import { fillForm, flattenForm } from './forms';
 import { sanitizeDocument } from './sanitize';
@@ -433,6 +434,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const changed: number[] = [];
       const seen = new Set<number>();
       let total = { glyphs: 0, images: 0, shapes: 0, annotations: 0 };
+      const removedText: string[] = [];
       for (const entry of op.areas) {
         const i = (normalizeSelection([entry.page], n) as number[])[0] as number;
         if (seen.has(i)) throw invalidSelection('a page is listed twice');
@@ -441,8 +443,12 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
         if (!leaf) throw makeError('edit-failed');
         const outcome = await redactPage(doc, leaf, normalizeAngle(before[i]?.rotation ?? 0), { rects: entry.rects, color: op.color ?? { r: 0, g: 0, b: 0 } }, warnings);
         total = { glyphs: total.glyphs + outcome.glyphs, images: total.images + outcome.images, shapes: total.shapes + outcome.shapes, annotations: total.annotations + outcome.annotations };
+        removedText.push(...outcome.removed);
         changed.push(i);
       }
+      pruneUnreachable(doc);
+      const leaks = findLeaks(doc, secretsFrom(removedText));
+      if (leaks.length > 0) throw invalidSelection(`the removed text is also in ${leaks.join(' and in ')}. Remove it there first (Hidden data…, or edit the comment or form field), then redact again`);
       warnings.push({ code: 'redacted', message: `Redacted ${seen.size} ${seen.size === 1 ? 'page' : 'pages'}: ${total.glyphs} characters, ${total.images} picture${total.images === 1 ? '' : 's'}, ${total.shapes} shape${total.shapes === 1 ? '' : 's'} and ${total.annotations} comment${total.annotations === 1 ? '' : 's'} removed.` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed, warnings };
     }

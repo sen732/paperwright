@@ -1,0 +1,148 @@
+/**
+ * Where else removed text could still be read. Redaction removes text from the page content; the same words can also sit in
+ * places a page edit never touches: document information, XMP metadata, bookmark titles, form values, comments, tagged-PDF
+ * replacement text, attachment names and contents, annotation appearances. `findLeaks` looks for the removed strings there.
+ * A redaction that would leave one is refused (nothing is changed), naming where, so the reader removes it first.
+ */
+
+import { PDFArray, PDFDict, PDFHexString, PDFName, PDFRawStream, PDFStream, PDFString, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
+import { N, dictOf, nameOf, resolve } from './pdf-objects';
+
+const MIN = 4;
+const norm = (s: string): string => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** The removed strings worth searching for: at least four characters once spaces are trimmed. */
+export function secretsFrom(removed: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const r of removed) {
+    const n = norm(r);
+    if (n.replace(/\s/g, '').length >= MIN) out.add(n);
+  }
+  return [...out];
+}
+
+function describe(ctx: PDFContext, dict: PDFDict, path: string[]): string {
+  const type = nameOf(ctx, dict.get(N('Type')))?.decodeText();
+  const subtype = nameOf(ctx, dict.get(N('Subtype')))?.decodeText();
+  if (path.includes('Info') || (dict.has(N('Producer')) && dict.has(N('Creator')))) return 'the document information (title, author, subject, keywords)';
+  if (subtype === 'Widget' || dict.has(N('FT'))) return 'a form field';
+  if (path.includes('Outlines') || dict.has(N('Dest')) || (dict.has(N('Title')) && dict.has(N('Parent')))) return 'a bookmark';
+  if (type === 'Filespec' || dict.has(N('EF'))) return 'an attached file';
+  if (dict.has(N('S')) && dict.has(N('P'))) return 'the structure (tags) of the document';
+  if (subtype) return `a ${subtype} comment or annotation`;
+  return 'the document structure';
+}
+
+const latin1Of = (data: Uint8Array): string => {
+  let out = '';
+  for (let i = 0; i < data.length; i += 8192) out += String.fromCharCode(...data.subarray(i, Math.min(data.length, i + 8192)));
+  return out;
+};
+/** UTF-16 text in the given byte order; a byte order mark and an odd last byte are dropped. */
+function utf16(raw: Uint8Array, bigEndian: boolean): string {
+  let from = 0;
+  if (raw.length > 1 && ((raw[0] === 0xfe && raw[1] === 0xff) || (raw[0] === 0xff && raw[1] === 0xfe))) from = 2;
+  let out = '';
+  for (let i = from; i + 1 < raw.length; i += 2) out += String.fromCharCode(bigEndian ? ((raw[i] as number) << 8) | (raw[i + 1] as number) : ((raw[i + 1] as number) << 8) | (raw[i] as number));
+  return out;
+}
+const bytesText = (data: Uint8Array): string[] => [latin1Of(data), new TextDecoder('utf-8', { fatal: false }).decode(data), utf16(data, true), utf16(data, false)];
+
+function streamText(stream: PDFStream): string[] | null {
+  try {
+    const data = stream instanceof PDFRawStream ? decodePDFRawStream(stream).decode() : null;
+    return data ? bytesText(data) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Text strings written in an appearance stream: `(...)` literals and `<...>` hex strings. */
+function appearanceStrings(text: string): string {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\(((?:\\.|[^\\)])*)\)/g)) out.push(m[1] as string);
+  for (const m of text.matchAll(/<([0-9A-Fa-f\s]+)>/g)) {
+    const hex = (m[1] as string).replace(/\s/g, '');
+    const even = hex.length % 2 ? `${hex}0` : hex;
+    const raw = new Uint8Array(even.length / 2);
+    for (let i = 0; i < raw.length; i++) raw[i] = parseInt(even.slice(i * 2, i * 2 + 2), 16);
+    out.push(latin1Of(raw));
+    out.push(utf16(raw, true));
+  }
+  return out.join('');
+}
+
+export function findLeaks(doc: PDFDocument, secrets: readonly string[]): string[] {
+  if (secrets.length === 0) return [];
+  const ctx = doc.context;
+  const found = new Set<string>();
+  const hits = (text: string): boolean => {
+    const n = norm(text);
+    const compact = n.replace(/ /g, '');
+    return secrets.some((s) => n.includes(s) || compact.includes(s.replace(/ /g, '')));
+  };
+  const walk = (object: PDFObject | undefined, owner: PDFDict | undefined, path: string[], depth: number, seen: Set<PDFObject>): void => {
+    if (object === undefined || depth > 40) return;
+    const value = resolve(ctx, object);
+    if (value === undefined || seen.has(value)) return;
+    if (value instanceof PDFString || value instanceof PDFHexString) {
+      let text = '';
+      try {
+        text = value.decodeText();
+      } catch {
+        text = '';
+      }
+      if (text && hits(text)) found.add(owner ? describe(ctx, owner, path) : 'the document structure');
+      return;
+    }
+    if (value instanceof PDFArray) {
+      seen.add(value);
+      for (let i = 0; i < value.size(); i++) walk(value.get(i), owner, path, depth + 1, seen);
+      return;
+    }
+    if (value instanceof PDFDict) {
+      seen.add(value);
+      for (const [key, v] of value.entries()) {
+        if (key === N('Parent') || key === N('P') || key === N('Prev') || key === N('Next') || key === N('Pg')) continue;
+        walk(v, value, [...path, key.decodeText()], depth + 1, seen);
+      }
+    }
+  };
+  const seen = new Set<PDFObject>();
+  for (const [, object] of ctx.enumerateIndirectObjects()) {
+    if (object instanceof PDFStream) {
+      const type = nameOf(ctx, object.dict.get(N('Type')))?.decodeText();
+      const subtype = nameOf(ctx, object.dict.get(N('Subtype')))?.decodeText();
+      if (type === 'Metadata' || subtype === 'XML' || type === 'EmbeddedFile') {
+        const texts = streamText(object as PDFRawStream);
+        if (texts === null || texts.some(hits)) found.add(type === 'EmbeddedFile' ? 'an attached file' : 'the XMP metadata');
+        continue;
+      }
+      // Dictionary entries of other streams (names, descriptions).
+      walk(object.dict, undefined, [], 0, seen);
+      continue;
+    }
+    if (object instanceof PDFDict) walk(object, object, [], 0, seen);
+    else if (object instanceof PDFArray) walk(object, undefined, [], 0, seen);
+  }
+  // Appearance streams of comments and form fields.
+  for (const page of doc.getPages()) {
+    const annots = resolve(ctx, page.node.get(N('Annots')));
+    if (!(annots instanceof PDFArray)) continue;
+    for (let i = 0; i < annots.size(); i++) {
+      const annot = dictOf(ctx, annots.get(i));
+      const ap = dictOf(ctx, annot?.get(N('AP')));
+      const normal = ap ? resolve(ctx, ap.get(N('N'))) : undefined;
+      const streams: PDFObject[] = [];
+      if (normal instanceof PDFStream) streams.push(normal);
+      else if (normal instanceof PDFDict) for (const [, v] of normal.entries()) streams.push(resolve(ctx, v) as PDFObject);
+      for (const s of streams) {
+        if (!(s instanceof PDFStream)) continue;
+        const texts = streamText(s as PDFRawStream);
+        if (texts && texts.some((t) => hits(appearanceStrings(t)))) found.add('the drawn appearance of a comment or form field');
+      }
+    }
+  }
+  void PDFName;
+  return [...found];
+}

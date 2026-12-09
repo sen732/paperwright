@@ -1,0 +1,49 @@
+/** Independent ways of looking for text in an output PDF: poppler, qpdf's uncompressed form, and a reopen/save round trip. */
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PDFDocument } from 'pdf-lib';
+
+function inTemp<T>(bytes: Uint8Array, work: (file: string, dir: string) => T): T {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-rec-'));
+  try {
+    const file = path.join(dir, 'in.pdf');
+    fs.writeFileSync(file, bytes);
+    return work(file, dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+export const extractedText = (bytes: Uint8Array, page?: number): string =>
+  inTemp(bytes, (file) => {
+    const args = page ? ['-raw', '-f', String(page), '-l', String(page), file, '-'] : ['-raw', file, '-'];
+    const r = spawnSync('pdftotext', args, { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  });
+/** The whole file with every stream decompressed and object streams opened, as latin1 text, plus the raw bytes. */
+export const fileText = (bytes: Uint8Array): string =>
+  inTemp(bytes, (file, dir) => {
+    const out = path.join(dir, 'q.pdf');
+    const r = spawnSync('qpdf', ['--qdf', '--object-streams=disable', '--stream-data=uncompress', file, out], { encoding: 'utf8' });
+    assert.ok(r.status === 0 || r.status === 3, r.stderr);
+    return `${fs.readFileSync(out).toString('latin1')}\n${Buffer.from(bytes).toString('latin1')}`;
+  });
+const encodings = (s: string): string[] => [s, Buffer.from(s, 'latin1').toString('hex'), Buffer.from(s, 'utf16le').toString('latin1'), Buffer.from(`﻿${s}`, 'utf16le').swap16 ? Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(s, 'utf16le').swap16()]).toString('latin1') : s, Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(s, 'utf16le').swap16()]).toString('hex')];
+
+/** Fails when `secret` can be found anywhere in the file in any plain, hex or UTF-16 form, in extracted text, or after a reopen and save. */
+export async function assertUnrecoverable(bytes: Uint8Array, secret: string, where: string): Promise<void> {
+  const check = (b: Uint8Array, stage: string): void => {
+    const all = fileText(b).toLowerCase();
+    for (const form of encodings(secret)) assert.ok(!all.includes(form.toLowerCase()), `${where} (${stage}): "${secret}" found in the file (as ${JSON.stringify(form.slice(0, 40))})`);
+    assert.ok(!extractedText(b).replace(/\s+/g, '').toLowerCase().includes(secret.replace(/\s+/g, '').toLowerCase()), `${where} (${stage}): "${secret}" found by text extraction`);
+  };
+  check(bytes, 'output');
+  const reopened = await (await PDFDocument.load(bytes)).save({ useObjectStreams: false });
+  check(reopened, 'reopened and saved');
+  const q = inTemp(bytes, (file) => spawnSync('qpdf', ['--check', file], { encoding: 'utf8' }));
+  assert.ok(q.status === 0 || q.status === 3, `${where}: qpdf --check: ${q.stdout}${q.stderr}`);
+}
