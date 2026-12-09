@@ -55,11 +55,10 @@ export function SignaturesDialog(props: {
                 <dt>Certificate</dt>
                 <dd>{r.signer.subject} (issued by {r.signer.issuer}), valid {when(r.signer.notBefore)} to {when(r.signer.notAfter)}</dd>
                 <dt>Signing time</dt>
-                <dd>{r.timestamp?.valid ? `${when(r.timestamp.time)} (trusted timestamp)` : `${when(r.claimedTime)} (as stated by the signer's computer)`}</dd>
+                <dd>{r.timestamp?.valid && r.timestamp.authority === 'trusted' ? `${when(r.timestamp.time)} (timestamp by ${r.timestamp.authorityName ?? 'a trusted authority'})` : `${when(r.claimedTime)} (only as stated by the signer's computer)`}</dd>
                 {r.reason && (<><dt>Reason</dt><dd>{r.reason}</dd></>)}
                 {r.location && (<><dt>Location</dt><dd>{r.location}</dd></>)}
                 {r.page !== null && (<><dt>Page</dt><dd>{r.page + 1}</dd></>)}
-                {r.certificationLevel && (<><dt>Certification</dt><dd>{r.certificationLevel === 1 ? 'No changes allowed' : r.certificationLevel === 2 ? 'Form filling and signing allowed' : 'Form filling, signing and comments allowed'}</dd></>)}
                 <dt>Trust</dt>
                 <dd>{TRUST_LABEL[r.trust] ?? r.trust}{r.chain.length > 0 ? `: ${r.chain.join(' → ')}` : ''}</dd>
                 <dt>Checks, each on its own</dt>
@@ -68,9 +67,9 @@ export function SignaturesDialog(props: {
                     <li>Cryptographic signature: {r.integrity ? 'correct for the bytes it covers' : 'does not match the bytes it covers'}</li>
                     <li>Certificate chain: {TRUST_LABEL[r.trust] ?? r.trust}</li>
                     <li>Revocation: not checked (offline), so a revoked certificate would not be noticed</li>
-                    <li>Timestamp: {r.timestamp ? (r.timestamp.valid ? `trusted timestamp token valid (${when(r.timestamp.time)})` : `timestamp token not valid${r.timestamp.problem ? `: ${r.timestamp.problem}` : ''}`) : 'none; the signing time is only what the signer\'s computer stated'}</li>
-                    <li>Changes after signing: {r.coversWholeFile ? 'none' : r.laterChanges === 'signatures-only' ? 'only other signatures were added' : r.laterChanges === 'other' ? 'the document was changed or extended' : 'the signature does not cover the whole file'}</li>
-                    <li>Document permissions (DocMDP): {r.certificationLevel ? `certifying signature, level ${r.certificationLevel}; whether later changes respect it is not evaluated` : 'not a certifying signature'}</li>
+                    <li>Timestamp: {!r.timestamp ? "none; the signing time is only what the signer's computer stated" : !r.timestamp.valid ? `token not valid${r.timestamp.problem ? `: ${r.timestamp.problem}` : ''}` : r.timestamp.authority === 'trusted' ? `token correct for this signature, by ${r.timestamp.authorityName ?? 'an authority'} that you trust (${when(r.timestamp.time)})` : `token correct for this signature, but its authority${r.timestamp.authorityName ? ` (${r.timestamp.authorityName})` : ''} is not trusted (${TRUST_LABEL[r.timestamp.authority] ?? r.timestamp.authority}), so its time is not relied on`}</li>
+                    <li>Changes after signing: {r.coversWholeFile ? 'none' : r.laterChanges === 'signatures-only' ? 'only other signatures were added' : r.laterChanges === 'permitted' ? 'changed in ways the certification allows (not covered by the signature)' : r.laterChanges === 'other' ? 'the document was changed or extended' : 'the signature does not cover the whole file'}</li>
+                    <li>Document permissions (DocMDP): {!r.docMdp ? 'this is not a certifying signature, so it sets no permissions' : `certification level ${r.docMdp.level} (${r.docMdp.level === 1 ? 'no changes allowed' : r.docMdp.level === 2 ? 'form filling and signing allowed' : 'form filling, signing and comments allowed'}): ${r.docMdp.status === 'respected' ? 'respected' : r.docMdp.status === 'violated' ? 'VIOLATED' : 'could not be evaluated'}. ${r.docMdp.detail}`}</li>
                   </ul>
                 </dd>
                 <dt>Fingerprint</dt>

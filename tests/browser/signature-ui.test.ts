@@ -74,6 +74,9 @@ describe('digital signatures in the application', () => {
       const checks = dialog.getByTestId('signature-checks');
       await checks.getByText('Revocation: not checked').waitFor();
       await checks.getByText('Cryptographic signature: correct').waitFor();
+      await checks.getByText('Timestamp: none').waitFor();
+      await checks.getByText('not a certifying signature').waitFor();
+      await checks.getByText('Changes after signing: none').waitFor();
       assert.equal(await dialog.getByText('Intact and signer trusted (revocation not checked)').count(), 1, 'never plain "valid" while revocation is unknown');
       assert.equal(await dialog.locator('li[data-verdict="valid"]').count(), 1);
       // A file that is not a certificate is refused.

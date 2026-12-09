@@ -32,6 +32,9 @@ Verification, signing, trusted-certificate list and UI (Signâ€¦, Sign invisiblyâ
 ## Checkpoint: forms logic and redaction verification (Linux only)
 Signature fields, number/percent/date/time formats, range checks and calculations (stored as standard Acrobat calls, never run as JavaScript) are in. Redaction got an adversarial suite (23 cases), a six-producer real-document corpus (LibreOffice, wkhtmltopdf, XeLaTeX, pdfLaTeX, cairo, ReportLab) and a protected-document test; the leak check and refusals were extended. Redaction is still not declared secure: see "Known residual risks" in PHASE-2-EDITING.md. The signature dialog shows integrity, chain trust, revocation (never checked), timestamp, later changes and DocMDP separately and never says plain "valid".
 
+## Checkpoint: signature property distinctions (Linux only)
+Each signature report keeps apart: cryptographic validity, certificate-chain trust, revocation (always "not checked", offline), timestamp validity vs timestamp-authority trust, changes after signing, and DocMDP permissions (levels 1-3, respected/violated/not evaluated). No screen calls a signature simply "verified"; the best verdict reads "intact and signer trusted (revocation not checked)". New tests: signature-timestamp (8, OpenSSL-made tokens, checked by `openssl ts -verify`) and signature-docmdp (7). DocMDP evaluation is Paperwright's own (no independent tool); no LTV/DSS; revocation never checked; Windows unverified.
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
 

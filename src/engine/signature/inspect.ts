@@ -157,12 +157,22 @@ export interface SignatureReport {
   coversWholeFile: boolean;
   trust: TrustStatus;
   chain: string[];
-  timestamp: { valid: boolean; time: string; problem?: string } | null;
+  /**
+   * The signature timestamp, when there is one. `valid`: the token is correct for this signature and signed by its authority's
+   * key. `authority`: whether that authority's certificate chains to something the reader trusts (a valid token from an
+   * authority nobody vouches for proves nothing about when the signature was made).
+   */
+  timestamp: { valid: boolean; time: string; authority: TrustStatus; authorityName?: string; problem?: string } | null;
   certificationLevel: number | null;
   /** Revocation is never checked offline. */
   revocation: 'not-checked';
   /** What came after the signed revision, when the signature does not reach the end of the file. */
-  laterChanges?: 'signatures-only' | 'other';
+  laterChanges?: 'signatures-only' | 'permitted' | 'other';
+  /**
+   * The document permissions a certifying signature sets (DocMDP), and whether the changes made after it respect them.
+   * 'not-evaluated' when the later revisions could not be analysed.
+   */
+  docMdp: { level: 1 | 2 | 3; status: 'respected' | 'violated' | 'not-evaluated'; detail: string } | null;
 }
 
 export interface VerifyOptions {
@@ -178,14 +188,17 @@ async function summarize(cert: Certificate): Promise<SignerSummary> {
 }
 
 /** Builds and checks the chain from `signer` up to a certificate the reader trusts. */
-export async function evaluateChain(signer: Certificate, pool: readonly Certificate[], trusted: readonly Certificate[], at: Date): Promise<{ status: TrustStatus; chain: Certificate[]; notes: string[] }> {
+export async function evaluateChain(signer: Certificate, pool: readonly Certificate[], trusted: readonly Certificate[], at: Date, purpose: 'signature' | 'timestamp' = 'signature'): Promise<{ status: TrustStatus; chain: Certificate[]; notes: string[] }> {
   const notes: string[] = [];
   const chain: Certificate[] = [signer];
   const everything = [...trusted, ...pool];
   const isTrusted = (c: Certificate): boolean => trusted.some((t) => sameBytes(t.der, c.der));
   let current = signer;
   if (signer.keyUsage && !signer.keyUsage.has('digitalSignature') && !signer.keyUsage.has('nonRepudiation')) {
-    return { status: 'wrong-key-usage', chain, notes: ["The signer's certificate is not meant for signing."] };
+    return { status: 'wrong-key-usage', chain, notes: [purpose === 'timestamp' ? "The timestamp authority's certificate is not meant for signing." : "The signer's certificate is not meant for signing."] };
+  }
+  if (purpose === 'timestamp' && !(signer.extendedKeyUsage ?? []).includes('1.3.6.1.5.5.7.3.8')) {
+    return { status: 'wrong-key-usage', chain, notes: ["The timestamp authority's certificate is not meant for timestamping."] };
   }
   for (let depth = 0; depth < 12; depth++) {
     if (at < current.notBefore) return { status: 'not-yet-valid', chain, notes: [`The certificate of ${current.commonName} was not yet valid when the signature was checked.`] };
@@ -261,6 +274,7 @@ async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certif
     trust: 'unchecked',
     chain: [],
     timestamp: null,
+    docMdp: null,
     certificationLevel: sig.certificationLevel,
     revocation: 'not-checked',
   };
@@ -282,38 +296,67 @@ async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certif
   if (!cms.valid) return { ...out, verdict: 'invalid', summary: `The signature is not valid: ${cms.problem ?? 'it does not match the document'}.`, notes: [cms.problem ?? 'The signature does not match.'] };
   if (cms.signingTime) out.claimedTime = cms.signingTime.toISOString();
   let tsr: TimestampCheck | undefined = cms.timestamp;
+  let stampTrusted = false;
   if (tsr) {
-    out.timestamp = { valid: tsr.valid, time: tsr.time?.toISOString() ?? '', ...(tsr.problem ? { problem: tsr.problem } : {}) };
+    let authority: TrustStatus = 'unchecked';
+    let authorityName: string | undefined;
+    if (tsr.valid && tsr.signer && tsr.time) {
+      const tsaChain = await evaluateChain(tsr.signer, tsr.certificates, trusted, tsr.time, 'timestamp');
+      authority = tsaChain.status;
+      authorityName = tsr.signer.commonName;
+      stampTrusted = authority === 'trusted';
+      if (!stampTrusted) notes.push(`The timestamp is correct for this signature, but its authority (${tsr.signer.commonName}) is not trusted${tsaChain.notes[0] ? `: ${tsaChain.notes[0]}` : ''} Its time was not relied on.`);
+    }
+    out.timestamp = { valid: tsr.valid, time: tsr.time?.toISOString() ?? '', authority, ...(authorityName ? { authorityName } : {}), ...(tsr.problem ? { problem: tsr.problem } : {}) };
     if (!tsr.valid) notes.push(`The signature's timestamp is not valid: ${tsr.problem ?? 'unknown problem'}.`);
   }
-  const at = tsr?.valid && tsr.time ? tsr.time : now;
+  // Only a timestamp from an authority the reader trusts says when the signature existed.
+  const at = stampTrusted && tsr?.time ? tsr.time : now;
   const chain = await evaluateChain(signer as Certificate, cms.certificates, trusted, at);
   out.trust = chain.status;
   out.chain = chain.chain.map((x) => x.commonName);
   notes.push(...chain.notes);
-  if (!tsr?.valid && signer && now > signer.notAfter && chain.status !== 'expired') notes.push("The signer's certificate has expired since.");
+  if (!stampTrusted && signer && now > signer.notAfter && chain.status !== 'expired') notes.push("The signer's certificate has expired since.");
   notes.push('Whether the certificate was revoked is not checked (Paperwright works offline).');
   if (!tsr) notes.push('The signing time comes from the signer\'s own computer: there is no trusted timestamp.');
+  else if (!stampTrusted) notes.push('There is no trusted timestamp: the signing time shown is only what the signer\'s computer stated.');
   out.notes = notes;
   const identity = chain.status === 'trusted';
   let laterSignaturesOnly = false;
+  let permittedLater = false;
+  const level = sig.certificationLevel === 1 || sig.certificationLevel === 2 || sig.certificationLevel === 3 ? sig.certificationLevel : null;
+  if (level !== null) out.docMdp = { level, status: 'respected', detail: 'No changes were made after the document was certified.' };
   if (!coversWholeFile) {
     const update = await analyzeUpdates(bytes, c + d);
-    laterSignaturesOnly = update.onlySignatures && sig.certificationLevel !== 1;
-    out.laterChanges = update.onlySignatures ? 'signatures-only' : 'other';
-    if (laterSignaturesOnly) notes.push('Signatures were added after this one. They do not change what was signed.');
+    const kindWords = (): string => [update.kinds.includes('signature') ? 'signatures were added' : '', update.kinds.includes('form-fill') ? 'form fields were filled in' : '', update.kinds.includes('annotation') ? 'comments or annotations were changed' : ''].filter(Boolean).join(', ');
+    if (level !== null) {
+      // The certifying signature says which later changes it allows: 1 none, 2 form filling and signing, 3 also annotations.
+      const allowed = new Set<string>(level === 1 ? [] : level === 2 ? ['signature', 'form-fill'] : ['signature', 'form-fill', 'annotation']);
+      const disallowed = update.kinds.filter((k) => !allowed.has(k));
+      if (update.changedObjects < 0) out.docMdp = { level, status: 'not-evaluated', detail: 'The changes made after certification could not be analysed.' };
+      else if (update.other.length > 0 || disallowed.length > 0) out.docMdp = { level, status: 'violated', detail: `The certification allows ${level === 1 ? 'no changes' : level === 2 ? 'form filling and signing' : 'form filling, signing and comments'}, but ${[kindWords(), update.other.length > 0 ? `other parts were changed (${update.other.slice(0, 3).join('; ')})` : ''].filter(Boolean).join(' and ')}.` };
+      else out.docMdp = { level, status: 'respected', detail: `Changes after certification are within what it allows: ${kindWords() || 'none'}.` };
+      permittedLater = out.docMdp.status === 'respected' && update.changedObjects > 0;
+    }
+    laterSignaturesOnly = update.onlySignatures && level !== 1;
+    out.laterChanges = permittedLater ? 'permitted' : update.onlySignatures ? 'signatures-only' : 'other';
+    if (permittedLater) notes.push(`This certified document was changed after certification, within what its certification allows (${kindWords()}). What those changes say is not covered by the signature.`);
+    else if (laterSignaturesOnly) notes.push('Signatures were added after this one. They do not change what was signed.');
     else if (update.onlySignatures) notes.push('This document was certified so that no changes are allowed, but signatures were added after it.');
-    else notes.push(`Changed after signing: ${update.other.slice(0, 4).join('; ')}${update.other.length > 4 ? '; and more' : ''}.`);
+    else notes.push(`Changed after signing: ${[kindWords(), ...update.other.slice(0, 4)].filter(Boolean).join('; ')}${update.other.length > 4 ? '; and more' : ''}.`);
+    if (out.docMdp?.status === 'violated') notes.push(`Certification (DocMDP): ${out.docMdp.detail}`);
+    else if (out.docMdp?.status === 'not-evaluated') notes.push(`Certification (DocMDP): ${out.docMdp.detail}`);
   }
-  if (!coversWholeFile && !laterSignaturesOnly) {
+  const since = permittedLater ? 'The document was changed after certification only in ways the certification allows.' : 'The document has not been changed since.';
+  if (!coversWholeFile && !laterSignaturesOnly && !permittedLater) {
     out.verdict = 'modified';
-    out.summary = 'The signature is valid, but the document was changed after it was signed.';
+    out.summary = `The signature matches what was signed, but the document was changed after it was signed${out.docMdp?.status === 'violated' ? ', in a way its certification does not allow' : ''}.`;
   } else if (identity) {
     out.verdict = 'valid';
-    out.summary = `Signed by ${signer?.commonName}. The document has not been changed since.`;
+    out.summary = `Signed by ${signer?.commonName}, whose certificate chains to one you trust. ${since} Revocation was not checked.`;
   } else {
     out.verdict = 'valid-untrusted';
-    out.summary = `The document has not been changed since it was signed by ${signer?.commonName}, but the signer's identity is not trusted${chain.status === 'expired' ? ' (the certificate expired)' : ''}.`;
+    out.summary = `${since} It was signed by ${signer?.commonName}, but the signer's identity is not trusted${chain.status === 'expired' ? ' (the certificate expired)' : ''}.`;
   }
   return out;
 }
