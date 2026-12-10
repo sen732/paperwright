@@ -54,6 +54,8 @@ export interface EncryptionInfo {
   perms?: Uint8Array;
   p: number;
   encryptMetadata: boolean;
+  /** Public-key security handler: the recipients' enveloped-data blobs (then /O, /U are empty and there is no password). */
+  pub?: { recipients: Uint8Array[] };
   stmMethod: Method;
   strMethod: Method;
   id0: Uint8Array;

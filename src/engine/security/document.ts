@@ -6,6 +6,9 @@
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, type PDFContext, type PDFObject } from 'pdf-lib';
 import { PaperwrightError, makeError } from '../../shared/errors';
 import { N, arrayOf, dictOf, nameOf, numberOf, resolve } from '../edit/pdf-objects';
+import type { Credentials } from '../signature/pkcs12';
+import type { Certificate } from '../signature/x509';
+import { PUBSEC_FILTER, createPublicKeyEncryption, openPublicKey } from './public-key';
 import { concat, equalBytes, randomBytes } from './primitives';
 import { ALL_PERMISSIONS, authorize, permissionBits as permissionBitsOf, createEncryption, decryptData, encryptData, permissionsOf, type EncryptionInfo, type Method, type Permissions } from './standard-handler';
 
@@ -71,6 +74,19 @@ function cfm(method: Method): string {
 /** The /Encrypt dictionary for `info`, written the way the standard security handler expects it. */
 function encryptDictionary(ctx: PDFContext, info: EncryptionInfo): PDFDict {
   const cfLength = (m: Method): number => (m === 'AESV3' ? 32 : m === 'AESV2' ? 16 : info.keyBits / 8);
+  if (info.pub) {
+    // Public-key handler, SubFilter s5: one crypt filter that carries the recipients.
+    return ctx.obj({
+      Filter: PUBSEC_FILTER,
+      SubFilter: 'adbe.pkcs7.s5',
+      V: info.v,
+      Length: info.keyBits,
+      CF: { DefaultCryptFilter: { Type: 'CryptFilter', CFM: cfm(info.stmMethod), Length: cfLength(info.stmMethod), AuthEvent: 'DocOpen', Recipients: info.pub.recipients.map((r) => PDFHexString.of(hex(r))), ...(info.encryptMetadata ? {} : { EncryptMetadata: false }) } },
+      StmF: 'DefaultCryptFilter',
+      StrF: 'DefaultCryptFilter',
+      ...(info.encryptMetadata ? {} : { EncryptMetadata: false }),
+    } as never) as unknown as PDFDict;
+  }
   const base: Record<string, unknown> = {
     Filter: 'Standard',
     V: info.v,
@@ -147,6 +163,25 @@ export async function encryptDocument(doc: PDFDocument, options: EncryptOptions)
   await applyEncryption(doc, info, key);
 }
 
+export interface CertificateEncryptOptions {
+  recipients: Certificate[];
+  permissions?: Partial<Permissions>;
+  strength?: 'aes256' | 'aes128';
+}
+
+/** Makes the document encrypted for the given certificates when it is saved (the caller saves without object streams). */
+export async function encryptDocumentForCertificates(doc: PDFDocument, options: CertificateEncryptOptions): Promise<void> {
+  const ctx = doc.context;
+  if (ctx.trailerInfo.Encrypt) throw new PaperwrightError('edit-invalid-selection', 'This document is already protected.');
+  const permissions: Permissions = { ...ALL_PERMISSIONS, ...options.permissions };
+  if (!isString(arrayOf(ctx, ctx.trailerInfo.ID)?.get(0))) {
+    const id0 = randomBytes(16);
+    ctx.trailerInfo.ID = ctx.obj([PDFHexString.of(hex(id0)), PDFHexString.of(hex(id0))]);
+  }
+  const { info, key } = await createPublicKeyEncryption({ recipients: options.recipients, permissions, strength: options.strength ?? 'aes256' });
+  await applyEncryption(doc, info, key);
+}
+
 // -------------------------------- reading ------------------------------------
 
 function methodOf(ctx: PDFContext, enc: PDFDict, which: 'StmF' | 'StrF', v: number): Method {
@@ -165,10 +200,50 @@ export interface EncryptionSummary {
   permissions?: Permissions;
 }
 
+/** The /Encrypt information of a public-key protected file: the recipients (from the crypt filter for s5, from /Recipients for s3 and s4) and the methods. */
+function readPublicKeyEncryption(ctx: PDFContext, enc: PDFDict): EncryptionInfo {
+  const damaged = (): PaperwrightError => new PaperwrightError('edit-invalid-selection', 'The protection information of this document is damaged.');
+  const v = numberOf(ctx, enc.get(N('V'))) ?? 0;
+  if (![1, 2, 3, 4, 5].includes(v)) throw new PaperwrightError('edit-invalid-selection', 'This document uses a protection version that Paperwright does not support.');
+  const sub = nameOf(ctx, enc.get(N('SubFilter')))?.decodeText();
+  if (!sub || !['adbe.pkcs7.s3', 'adbe.pkcs7.s4', 'adbe.pkcs7.s5'].includes(sub)) throw new PaperwrightError('edit-invalid-selection', 'This document uses a certificate protection format that Paperwright does not support.');
+  const blobsOf = (holder: PDFDict | undefined): Uint8Array[] => {
+    const list = arrayOf(ctx, holder?.get(N('Recipients')));
+    const out: Uint8Array[] = [];
+    for (let i = 0; list && i < list.size(); i++) {
+      const s = resolve(ctx, list.get(i));
+      if (isString(s)) out.push(rawBytes(s));
+    }
+    return out;
+  };
+  let recipients: Uint8Array[];
+  let stm: Method;
+  let str: Method;
+  let em: PDFObject | undefined;
+  if (sub === 'adbe.pkcs7.s5') {
+    const stmName = nameOf(ctx, enc.get(N('StmF')))?.decodeText() ?? 'DefaultCryptFilter';
+    const cf = dictOf(ctx, dictOf(ctx, enc.get(N('CF')))?.get(N(stmName)));
+    recipients = blobsOf(cf);
+    stm = methodOf(ctx, enc, 'StmF', Math.max(v, 4));
+    str = methodOf(ctx, enc, 'StrF', Math.max(v, 4));
+    em = resolve(ctx, cf?.get(N('EncryptMetadata')) ?? enc.get(N('EncryptMetadata')));
+  } else {
+    recipients = blobsOf(enc);
+    stm = 'RC4';
+    str = 'RC4';
+  }
+  if (recipients.length === 0) throw damaged();
+  const keyBits = v === 5 ? 256 : v === 4 ? 128 : numberOf(ctx, enc.get(N('Length'))) ?? 40;
+  if (keyBits % 8 !== 0 || keyBits < 40 || keyBits > 256) throw damaged();
+  const metadataOff = em instanceof Object && 'value' in em && (em as { value?: unknown }).value === false;
+  return { v, r: 0, keyBits, o: new Uint8Array(0), u: new Uint8Array(0), p: 0, encryptMetadata: !metadataOff, pub: { recipients }, stmMethod: stm, strMethod: str, id0: new Uint8Array(0) };
+}
+
 export function readEncryption(ctx: PDFContext): EncryptionInfo | null {
   const ref = ctx.trailerInfo.Encrypt;
   const enc = dictOf(ctx, ref);
   if (!enc) return null;
+  if (nameOf(ctx, enc.get(N('Filter')))?.decodeText() === PUBSEC_FILTER) return readPublicKeyEncryption(ctx, enc);
   if (nameOf(ctx, enc.get(N('Filter')))?.decodeText() !== 'Standard') throw new PaperwrightError('edit-invalid-selection', 'This document uses a password system that Paperwright does not support (only the standard one is supported).');
   const v = numberOf(ctx, enc.get(N('V'))) ?? 0;
   const r = numberOf(ctx, enc.get(N('R'))) ?? 0;
@@ -269,17 +344,36 @@ export interface Decrypted {
 
 /** Removes the encryption from a file. Throws `password-required` when a password is needed and `incorrect-password` when it is wrong. */
 export async function decryptBytes(bytes: Uint8Array, password: string): Promise<Decrypted> {
+  return decryptCore(bytes, async (info) => {
+    if (info.pub) throw new PaperwrightError('edit-invalid-selection', 'This document is protected for specific certificates, not by a password. Open it with your certificate file.', { cause: 'certificate-required' });
+    const auth = await authorize(info, password);
+    if (!auth) throw makeError(password === '' ? 'password-required' : 'incorrect-password');
+    return auth;
+  });
+}
+
+/** Removes the encryption from a file protected for certificates, with the credentials (private key and certificate) of one recipient. */
+export async function decryptBytesWithCertificate(bytes: Uint8Array, credentials: Credentials): Promise<Decrypted> {
+  return decryptCore(bytes, async (info) => {
+    if (!info.pub) throw new PaperwrightError('edit-invalid-selection', 'This document is protected by a password, not by certificates.');
+    const opened = await openPublicKey(info, credentials);
+    if (!opened) throw new PaperwrightError('edit-invalid-selection', 'This certificate is not one of the recipients of this document, or its private key does not match.', { cause: 'not-a-recipient' });
+    info.p = permissionBitsOf(opened.permissions);
+    return { key: opened.key, as: 'user' as const };
+  });
+}
+
+async function decryptCore(bytes: Uint8Array, authorise: (info: EncryptionInfo) => Promise<{ key: Uint8Array; as: 'user' | 'owner' }>): Promise<Decrypted> {
   let doc: PDFDocument;
   try {
     doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
   } catch (e) {
-    throw new PaperwrightError('edit-invalid-selection', 'This password protected file could not be read (it may store its objects in a way that cannot be unlocked yet).', { cause: e });
+    throw new PaperwrightError('edit-invalid-selection', 'This protected file could not be read (it may store its objects in a way that cannot be unlocked yet).', { cause: e });
   }
   let ctx = doc.context;
   const info = readEncryption(ctx);
-  if (!info) throw new PaperwrightError('edit-invalid-selection', 'This document is not password protected.');
-  const auth = await authorize(info, password);
-  if (!auth) throw makeError(password === '' ? 'password-required' : 'incorrect-password');
+  if (!info) throw new PaperwrightError('edit-invalid-selection', 'This document is not protected.');
+  const auth = await authorise(info);
   const rewritten = await decryptObjectStreams(bytes, info, auth.key);
   if (rewritten.bytes !== bytes) {
     doc = await PDFDocument.load(rewritten.bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
