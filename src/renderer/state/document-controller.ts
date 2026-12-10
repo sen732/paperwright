@@ -31,6 +31,8 @@ export interface ProtectSettings {
   ownerPassword: string;
   permissions: Permissions;
   strength: 'aes256' | 'aes128';
+  /** Protect for these recipient certificates (DER) instead of with passwords. */
+  certificates?: Uint8Array[];
 }
 /** What the reader decided for a new file that would otherwise lose its protection. */
 export type OutputChoice = { kind: 'plain' } | { kind: 'fresh'; settings: ProtectSettings };
@@ -237,7 +239,7 @@ export class DocumentController {
       return false;
     }
     const before = doc.protection ?? null;
-    this.store.patch(id, { protection: { ...(before?.original ? { original: before.original } : {}), fresh: { userPassword: settings.userPassword, ownerPassword: settings.ownerPassword } } });
+    this.store.patch(id, { protection: { ...(before?.original ? { original: before.original } : {}), fresh: { userPassword: settings.userPassword, ownerPassword: settings.ownerPassword, ...(settings.certificates?.length ? { certificates: settings.certificates } : {}) } } });
     const ok = await this.edit(id, { kind: 'set-protection', permissions: settings.permissions, strength: settings.strength }, page);
     if (!ok) this.store.patch(id, { protection: before });
     return ok;
@@ -389,7 +391,7 @@ export class DocumentController {
           return false;
         }
         if (choice.kind === 'fresh') {
-          plan = { marker: { mode: 'fresh', permissions: choice.settings.permissions, strength: choice.settings.strength }, state: { fresh: { userPassword: choice.settings.userPassword, ownerPassword: choice.settings.ownerPassword } }, access: null };
+          plan = { marker: { mode: 'fresh', permissions: choice.settings.permissions, strength: choice.settings.strength }, state: { fresh: { userPassword: choice.settings.userPassword, ownerPassword: choice.settings.ownerPassword, ...(choice.settings.certificates?.length ? { certificates: choice.settings.certificates } : {}) } }, access: null };
         }
       }
       const result = await defaultEditRunner().merge(plain.map((i) => ({ name: i.name, bytes: i.bytes })));

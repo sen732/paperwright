@@ -28,6 +28,19 @@ async function fileKey(v: number, keyBits: number, seed: Uint8Array, recipients:
 
 const be32 = (n: number): Uint8Array => Uint8Array.of((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
 
+/**
+ * Why a certificate cannot be used to protect a document, or null when it can: only RSA keys are supported (no elliptic
+ * curve recipients), the key must be meant for encryption, and the certificate must be valid now (a mistyped or lapsed
+ * certificate would lock the document for a key nobody can rely on).
+ */
+export function recipientProblem(cert: Certificate, now: Date = new Date()): string | null {
+  if (cert.keyAlgorithm !== OIDS.rsaEncryption) return `The certificate of ${cert.commonName} does not hold an RSA key. Only RSA certificates are supported for protecting documents.`;
+  if (cert.keyUsage && !cert.keyUsage.has('keyEncipherment') && !cert.keyUsage.has('dataEncipherment')) return `The certificate of ${cert.commonName} is not meant for encryption.`;
+  if (now < cert.notBefore) return `The certificate of ${cert.commonName} is not valid yet.`;
+  if (now > cert.notAfter) return `The certificate of ${cert.commonName} has expired.`;
+  return null;
+}
+
 /** New encryption for `recipients`: the /Encrypt information and the file key. Everyone gets the same permissions. */
 export async function createPublicKeyEncryption(options: { recipients: Certificate[]; permissions: Permissions; strength: 'aes256' | 'aes128'; encryptMetadata?: boolean }): Promise<{ info: EncryptionInfo; key: Uint8Array }> {
   if (options.recipients.length === 0) throw new PaperwrightError('edit-invalid-selection', 'Choose at least one recipient certificate.');
@@ -39,8 +52,8 @@ export async function createPublicKeyEncryption(options: { recipients: Certifica
   const plain = concat(seed, be32(p));
   const blobs: Uint8Array[] = [];
   for (const cert of options.recipients) {
-    if (cert.keyAlgorithm !== OIDS.rsaEncryption) throw new PaperwrightError('edit-invalid-selection', `The certificate of ${cert.commonName} does not hold an RSA key; only RSA recipients are supported.`);
-    if (cert.keyUsage && !cert.keyUsage.has('keyEncipherment') && !cert.keyUsage.has('dataEncipherment')) throw new PaperwrightError('edit-invalid-selection', `The certificate of ${cert.commonName} is not meant for encryption.`);
+    const problem = recipientProblem(cert);
+    if (problem) throw new PaperwrightError('edit-invalid-selection', problem);
     blobs.push(await buildEnvelopedData(plain, cert, aes256 ? 'aes256' : 'aes128'));
   }
   const v = aes256 ? 5 : 4;

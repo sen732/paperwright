@@ -11,6 +11,8 @@ import type { Permissions } from './standard-handler';
 export interface Access {
   openedAs: 'user' | 'owner';
   permissions: Permissions;
+  /** Opened with a recipient certificate rather than a password: there is no owner password to lift restrictions with. */
+  byCertificate?: boolean;
 }
 
 type Need = { all: Array<keyof Permissions> } | { any: Array<keyof Permissions> } | 'owner';
@@ -65,10 +67,11 @@ const WORDS: Record<keyof Permissions, string> = {
 
 function check(need: Need, access: Access | null): string | null {
   if (!access || access.openedAs === 'owner') return null;
+  if (need === 'owner' && access.byCertificate) return 'This document is protected for specific certificates. Changing or removing that protection is not supported here.';
   if (need === 'owner') return 'Only the owner password can change or remove the protection of this document. It was opened with the password for reading.';
   const missing = 'all' in need ? need.all.filter((k) => !access.permissions[k]) : need.any.some((k) => access.permissions[k]) ? [] : need.any;
   if (missing.length === 0) return null;
-  return `This document's permissions do not allow ${missing.map((k) => WORDS[k]).join(' and ')}. Open it with the owner password to do this.`;
+  return `This document's permissions do not allow ${missing.map((k) => WORDS[k]).join(' and ')}. ${access.byCertificate ? 'Those permissions were set when the document was protected for its recipients.' : 'Open it with the owner password to do this.'}`;
 }
 
 /** The reason an edit is not allowed on this document, or `null` when it is. */

@@ -9,6 +9,7 @@ import { N, arrayOf, dictOf, nameOf, numberOf, resolve } from '../edit/pdf-objec
 import type { Credentials } from '../signature/pkcs12';
 import type { Certificate } from '../signature/x509';
 import { PUBSEC_FILTER, createPublicKeyEncryption, openPublicKey } from './public-key';
+import { parseCertificate } from '../signature/x509';
 import { concat, equalBytes, randomBytes } from './primitives';
 import { ALL_PERMISSIONS, authorize, permissionBits as permissionBitsOf, createEncryption, decryptData, encryptData, permissionsOf, type EncryptionInfo, type Method, type Permissions } from './standard-handler';
 
@@ -410,6 +411,7 @@ async function decryptCore(bytes: Uint8Array, authorise: (info: EncryptionInfo) 
 }
 
 function methodName(info: EncryptionInfo): string {
+  if (info.pub) return `${info.stmMethod === 'AESV3' ? 'AES-256' : info.stmMethod === 'AESV2' ? 'AES-128' : `RC4 ${info.keyBits}-bit`}, certificate`;
   return info.stmMethod === 'AESV3' ? 'AES-256' : info.stmMethod === 'AESV2' ? 'AES-128' : `RC4 ${info.keyBits}-bit`;
 }
 
@@ -441,7 +443,8 @@ const MARKER = 'PaperwrightProtect';
  */
 export interface ProtectionState {
   original?: OriginalEncryption;
-  fresh?: { userPassword: string; ownerPassword: string };
+  /** New protection: passwords, or (with `certificates`, as DER) protection for those recipients, in which case the passwords are unused. */
+  fresh?: { userPassword: string; ownerPassword: string; certificates?: Uint8Array[] };
 }
 export type ProtectionMode = 'original' | 'fresh';
 
@@ -495,7 +498,8 @@ export async function protectBytes(bytes: Uint8Array, state: ProtectionState | n
     if (!state?.fresh) throw new PaperwrightError('edit-invalid-selection', 'The document should be saved password protected, but its passwords are not available. Nothing was written.');
     const permissions = permissionsOf(numberOf(doc.context, marker?.get(N('P'))) ?? permissionBitsOf(ALL_PERMISSIONS));
     const strength = nameOf(doc.context, marker?.get(N('S')))?.decodeText() === 'aes128' ? 'aes128' : 'aes256';
-    await encryptDocument(doc, { ...state.fresh, permissions, strength });
+    if (state.fresh.certificates && state.fresh.certificates.length > 0) await encryptDocumentForCertificates(doc, { recipients: state.fresh.certificates.map((c) => parseCertificate(c)), permissions, strength });
+    else await encryptDocument(doc, { userPassword: state.fresh.userPassword, ownerPassword: state.fresh.ownerPassword, permissions, strength });
   }
   return doc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false });
 }
@@ -506,5 +510,16 @@ export function wipeProtection(state: ProtectionState | null | undefined): void 
   if (state) {
     delete state.original;
     delete state.fresh;
+  }
+}
+
+/** How a protected file is unlocked: with a password, or with the private key of one of its recipient certificates. Null when it is not protected (or not readable). */
+export async function encryptionKind(bytes: Uint8Array): Promise<'password' | 'certificate' | null> {
+  try {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
+    const info = readEncryption(doc.context);
+    return info ? (info.pub ? 'certificate' : 'password') : null;
+  } catch {
+    return null;
   }
 }

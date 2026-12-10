@@ -50,6 +50,9 @@ Adobe.PubSec (s5, AES-128/256, RSA recipients) create and open in the engine, wi
 ## Checkpoint: LTV/DSS (Linux only)
 Reads and writes /DSS and /VRI, parses and cryptographically checks OCSP responses and CRLs (OpenSSL as oracle), and reports embedded / data-checked / trust / revocation / independently-verified separately; Signatures dialog gets the line and "Add validation data". Revocation is `good` only from verified, fresh data; never from embedded data alone. Not done: DocTimeStamp/LTA, Acrobat interoperability. Next: certificate-encryption UI, more redaction tests.
 
+## Checkpoint: certificate protection UI (Linux only)
+Protect… can protect for recipient certificates; opening asks for a .pfx/.p12 and password; refusals (ECC, no encryption usage, expired, outsiders); saved again for the same recipients. Experimental; still no third-party reader check, so NOT complete. 2 browser tests, 14 engine tests.
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
 

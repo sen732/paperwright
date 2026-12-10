@@ -17,13 +17,13 @@ import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
 import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampArt, type StampSpec } from '../../engine/edit';
-import { ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
+import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
 import { scanSignatures } from '../state/open-files';
 import { protectionDenial, textCopyDenial } from '../../engine/security/permissions';
 import type { OutputChoice } from '../state/document-controller';
-import { setPasswordAsker } from '../state/open-files';
+import { setCertificateAsker, setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
 import { CustomStampDialog } from './CustomStampDialog';
 import { TabBar } from './TabBar';
@@ -350,6 +350,11 @@ export function App() {
   useEffect(() => {
     setPasswordAsker((name, wrong) => new Promise<string | null>((resolve) => setPasswordAsk({ name, wrong, resolve })));
     return () => setPasswordAsker(null);
+  }, []);
+  const [certificateAsk, setCertificateAsk] = useState<{ name: string; problem: string | null; resolve(value: { data: Uint8Array; password: string } | null): void } | null>(null);
+  useEffect(() => {
+    setCertificateAsker((name, problem) => new Promise((resolve) => setCertificateAsk({ name, problem, resolve })));
+    return () => setCertificateAsker(null);
   }, []);
   const copyRestricted = textCopyDenial(activeDoc?.access ?? null) !== null;
   useEffect(() => {
@@ -927,6 +932,20 @@ export function App() {
           onConfirm={(pw) => {
             passwordAsk.resolve(pw);
             setPasswordAsk(null);
+          }}
+        />
+      )}
+      {certificateAsk && (
+        <CertificateDialog
+          fileName={certificateAsk.name}
+          problem={certificateAsk.problem}
+          onCancel={() => {
+            certificateAsk.resolve(null);
+            setCertificateAsk(null);
+          }}
+          onConfirm={(data, password) => {
+            certificateAsk.resolve({ data, password });
+            setCertificateAsk(null);
           }}
         />
       )}

@@ -7,8 +7,9 @@ import { EditSession } from '../../engine/edit';
 import type { PdfEngine } from '../../engine/pdf/engine';
 import { PaperwrightError, classifyPdfError, USER_MESSAGES } from '../../shared/errors';
 import { assertPdfBytes } from '../../shared/pdf-bytes';
-import { decryptBytes, isEncrypted, markProtected, type Decrypted, type ProtectionState } from '../../engine/security/document';
+import { decryptBytes, decryptBytesWithCertificate, encryptionKind, isEncrypted, markProtected, type Decrypted, type ProtectionState } from '../../engine/security/document';
 import type { Access } from '../../engine/security/permissions';
+import { readCredentials } from '../../engine/signature/pkcs12';
 import type { DocumentStore } from './document-store';
 import { verifySignatures } from '../../engine/signature/inspect';
 import { loadTrusted } from './trust-store';
@@ -51,6 +52,13 @@ export type PasswordAsker = (fileName: string, wrong: boolean) => Promise<string
 let askPassword: PasswordAsker | null = null;
 export function setPasswordAsker(fn: PasswordAsker | null): void {
   askPassword = fn;
+}
+
+/** Asked for the certificate (with its private key) and password that open a file protected for recipients; resolves to null when the reader gives up. */
+export type CertificateAsker = (fileName: string, problem: string | null) => Promise<{ data: Uint8Array; password: string } | null>;
+let askCertificate: CertificateAsker | null = null;
+export function setCertificateAsker(fn: CertificateAsker | null): void {
+  askCertificate = fn;
 }
 
 export interface OpenFileInput {
@@ -114,6 +122,7 @@ export async function openFileBytes(
  * password, up to five tries. Returns the failure message when the reader gives up or the file cannot be unlocked.
  */
 export async function unlockWithPrompts(name: string, data: Uint8Array): Promise<Decrypted | OpenFailure> {
+  if ((await encryptionKind(data)) === 'certificate') return unlockWithCertificate(name, data);
   let wrong = false;
   let password = '';
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -133,6 +142,24 @@ export async function unlockWithPrompts(name: string, data: Uint8Array): Promise
   return { name, message: USER_MESSAGES['incorrect-password'] };
 }
 
+/** Opens a file protected for certificates: asks for a certificate file (with its private key) and password, and tries again until it fits or the reader gives up. */
+async function unlockWithCertificate(name: string, data: Uint8Array): Promise<Decrypted | OpenFailure> {
+  if (!askCertificate) return { name, message: 'This document is protected for specific certificates. It can be opened in the Paperwright desktop app with a certificate file (.pfx or .p12) that holds your private key.' };
+  let problem: string | null = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const given = await askCertificate(name, problem);
+    if (given === null) return { name, message: 'No certificate was chosen, so the file was not opened.' };
+    try {
+      const credentials = await readCredentials(given.data, given.password);
+      return await decryptBytesWithCertificate(data, credentials);
+    } catch (error) {
+      const e = error instanceof PaperwrightError ? error : classifyPdfError(error);
+      problem = e.userMessage || e.message || USER_MESSAGES[e.code];
+    }
+  }
+  return { name, message: problem ?? 'The document could not be opened with that certificate.' };
+}
+
 export function isFailure(x: Decrypted | OpenFailure): x is OpenFailure {
   return 'message' in x;
 }
@@ -143,14 +170,15 @@ const WEAK_CIPHERS = /^RC4/;
 async function openProtected(engine: PdfEngine, store: DocumentStore, file: OpenFileInput): Promise<OpenFailure | null> {
   const unlocked = await unlockWithPrompts(file.name, file.data);
   if (isFailure(unlocked)) return unlocked;
-  const access: Access = { openedAs: unlocked.openedAs, permissions: unlocked.permissions };
+  const byCertificate = Boolean(unlocked.encryption.info.pub);
+  const access: Access = { openedAs: unlocked.openedAs, permissions: unlocked.permissions, ...(byCertificate ? { byCertificate } : {}) };
   const marked = await markProtected(unlocked.bytes, 'original', unlocked.permissions, 'aes256');
   const failure = await openFileBytes(engine, store, { ...file, data: marked }, { protection: { original: unlocked.encryption }, access, method: unlocked.method, signedBytes: file.data });
   if (!failure) {
     const lines = [
-      `This document is password protected (${unlocked.method}). It was opened with the ${unlocked.openedAs === 'owner' ? 'owner' : 'opening'} password and is held unlocked in memory; saving writes it protected again with its own passwords and permissions.`,
+      byCertificate ? `This document is protected for specific certificates (${unlocked.method}). It was opened with your certificate and is held unlocked in memory; saving writes it protected again for the same recipients. This protection was not checked with other PDF software.` : `This document is password protected (${unlocked.method}). It was opened with the ${unlocked.openedAs === 'owner' ? 'owner' : 'opening'} password and is held unlocked in memory; saving writes it protected again with its own passwords and permissions.`,
     ];
-    if (unlocked.openedAs === 'user') {
+    if (unlocked.openedAs === 'user' && !byCertificate) {
       const denied = Object.entries(unlocked.permissions).filter(([, ok]) => !ok).length;
       if (denied > 0) lines.push('Some actions are restricted by the document\'s permissions; open it with the owner password to lift that.');
     }

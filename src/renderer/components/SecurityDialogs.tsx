@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { recipientProblem } from '../../engine/security/public-key';
 import { ALL_PERMISSIONS, type Permissions } from '../../engine/security/standard-handler';
+import { derBlobs } from '../../engine/signature/revocation';
+import { parseCertificate, type Certificate } from '../../engine/signature/x509';
 import { Dialog } from './Dialog';
 import type { OutputChoice, ProtectSettings } from '../state/document-controller';
 
@@ -38,6 +41,48 @@ export function PasswordDialog(props: { fileName: string; wrong: boolean; onConf
   );
 }
 
+/** Asks for the certificate file (with its private key) and password that open a document protected for recipients. */
+export function CertificateDialog(props: { fileName: string; problem: string | null; onConfirm(file: Uint8Array, password: string): void; onCancel(): void }) {
+  const [file, setFile] = useState<Uint8Array | null>(null);
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  return (
+    <Dialog
+      title="Certificate required"
+      testId="certificate-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" disabled={file === null} onClick={() => file && props.onConfirm(file, password)}>Open</button>
+        </>
+      }
+    >
+      <p>{props.fileName} is protected for specific certificates, not by a password. Choose the file that holds your certificate and private key.</p>
+      <label>
+        Certificate file (.pfx, .p12)
+        <input
+          type="file"
+          aria-label="Certificate file"
+          accept=".pfx,.p12"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            setName(f.name);
+            setFile(new Uint8Array(await f.arrayBuffer()));
+          }}
+        />
+      </label>
+      {name && <p className="pw-hint">{name}</p>}
+      <label>
+        Password of the certificate file
+        <input aria-label="Certificate password" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && file && (e.preventDefault(), props.onConfirm(file, password))} />
+      </label>
+      {props.problem && <p className="pw-error" role="alert">{props.problem}</p>}
+    </Dialog>
+  );
+}
+
 const LABELS: Array<[keyof Permissions, string]> = [
   ['print', 'Printing'],
   ['printHighQuality', 'High-quality printing'],
@@ -56,8 +101,13 @@ export function ProtectDialog(props: { onConfirm(settings: ProtectSettings): voi
   const [owner, setOwner] = useState('');
   const [strength, setStrength] = useState<'aes256' | 'aes128'>('aes256');
   const [permissions, setPermissions] = useState<Permissions>({ ...ALL_PERMISSIONS });
+  const [mode, setMode] = useState<'password' | 'certificates'>('password');
+  const [recipients, setRecipients] = useState<Array<{ cert: Certificate; problem: string | null }>>([]);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
   const restricted = Object.values(permissions).some((v) => !v);
+  const usable = recipients.filter((r) => r.problem === null);
   const invalid =
+    mode === 'certificates' ? (usable.length === 0 ? 'Add at least one recipient certificate that can be used.' : recipients.some((r) => r.problem) ? 'Remove the certificates that cannot be used.' : null) :
     user !== again ? 'The two opening passwords are not the same.' :
     owner === '' ? 'Give a permissions password: it is what keeps the restrictions in force.' :
     owner === user && restricted ? 'Use a different permissions password, or the restrictions mean nothing: anyone who can open the document could lift them.' :
@@ -70,12 +120,61 @@ export function ProtectDialog(props: { onConfirm(settings: ProtectSettings): voi
       actions={
         <>
           <button type="button" onClick={props.onCancel}>Cancel</button>
-          <button type="button" disabled={invalid !== null} onClick={() => props.onConfirm({ userPassword: user, ownerPassword: owner, permissions, strength })}>
+          <button type="button" disabled={invalid !== null} onClick={() => props.onConfirm(mode === 'certificates' ? { userPassword: '', ownerPassword: '', permissions, strength, certificates: usable.map((r) => r.cert.der) } : { userPassword: user, ownerPassword: owner, permissions, strength })}>
             Protect
           </button>
         </>
       }
     >
+      <label>
+        Protect with
+        <select aria-label="Protect with" value={mode} onChange={(e) => setMode(e.target.value as 'password' | 'certificates')}>
+          <option value="password">A password</option>
+          <option value="certificates">Certificates (experimental)</option>
+        </select>
+      </label>
+      {mode === 'certificates' && (
+        <>
+          <label>
+            Recipient certificates (.cer, .crt, .pem)
+            <input
+              type="file"
+              multiple
+              aria-label="Recipient certificates"
+              accept=".cer,.crt,.pem,.der"
+              onChange={async (e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                const added: Array<{ cert: Certificate; problem: string | null }> = [];
+                let unreadable = 0;
+                for (const f of files) {
+                  for (const blob of derBlobs(new Uint8Array(await f.arrayBuffer()), /CERTIFICATE/)) {
+                    try {
+                      const cert = parseCertificate(blob);
+                      if (![...recipients, ...added].some((r) => r.cert.serialHex === cert.serialHex && r.cert.issuer === cert.issuer)) added.push({ cert, problem: recipientProblem(cert) });
+                    } catch {
+                      unreadable++;
+                    }
+                  }
+                }
+                setFileProblem(unreadable ? `${unreadable} item(s) were not readable certificates.` : null);
+                setRecipients([...recipients, ...added]);
+              }}
+            />
+          </label>
+          {fileProblem && <p className="pw-error">{fileProblem}</p>}
+          <ul data-testid="recipient-list">
+            {recipients.map((r) => (
+              <li key={`${r.cert.issuer}-${r.cert.serialHex}`}>
+                {r.cert.commonName} (until {r.cert.notAfter.toLocaleDateString()}) {r.problem && <span className="pw-error">{r.problem}</span>}{' '}
+                <button type="button" aria-label={`Remove ${r.cert.commonName}`} onClick={() => setRecipients(recipients.filter((x) => x !== r))}>Remove</button>
+              </li>
+            ))}
+          </ul>
+          <p className="pw-hint">Only people holding the private key of a listed certificate can open the document. Experimental: not checked with Acrobat or other PDF software, so keep an unprotected original. Only RSA certificates meant for encryption are accepted.</p>
+        </>
+      )}
+      {mode === 'password' && (<>
       <label>
         Password to open (leave empty to let anyone open it)
         <input aria-label="Opening password" type="password" autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} />
@@ -88,6 +187,7 @@ export function ProtectDialog(props: { onConfirm(settings: ProtectSettings): voi
         Password to change the permissions
         <input aria-label="Permissions password" type="password" autoComplete="off" value={owner} onChange={(e) => setOwner(e.target.value)} />
       </label>
+      </>)}
       <label>
         Strength
         <select aria-label="Strength" value={strength} onChange={(e) => setStrength(e.target.value as 'aes256' | 'aes128')}>

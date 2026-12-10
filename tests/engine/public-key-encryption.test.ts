@@ -6,10 +6,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { after, describe, it } from 'node:test';
 import { PDFDocument } from 'pdf-lib';
-import { decryptBytesWithCertificate, decryptBytes, encryptDocumentForCertificates, readEncryption } from '../../src/engine/security/document';
-import { permissionsOf } from '../../src/engine/security/standard-handler';
+import { decryptBytesWithCertificate, decryptBytes, encryptDocumentForCertificates, encryptionKind, markProtected, protectBytes, readEncryption } from '../../src/engine/security/document';
+import { recipientProblem } from '../../src/engine/security/public-key';
+import { makePki } from '../support/signing-fixtures';
+import { ALL_PERMISSIONS as ALL, permissionsOf } from '../../src/engine/security/standard-handler';
+import { parseCertificate as parseCert } from '../../src/engine/signature/x509';
 import { buildPdf, helvetica } from '../support/text-edit-fixtures';
 import { cleanup, makeRecipient, type Recipient } from '../support/recipients';
 
@@ -129,5 +133,90 @@ describe('certificate-based encryption', () => {
   it('refuses no recipients and a certificate that cannot encrypt', async () => {
     const doc = await PDFDocument.load(await plain(), { updateMetadata: false });
     await assert.rejects(encryptDocumentForCertificates(doc, { recipients: [] }), /at least one recipient/);
+  });
+});
+
+describe('certificate protection: kinds, refusals and writing it again', () => {
+  it('tells password files from certificate files and plain files', async () => {
+    assert.equal(await encryptionKind(await plain()), null);
+    assert.equal(await encryptionKind(await protect([alice], 'aes256')), 'certificate');
+    const doc = await PDFDocument.load(await plain(), { updateMetadata: false });
+    const { encryptDocument } = await import('../../src/engine/security/document');
+    await encryptDocument(doc, { userPassword: 'u', ownerPassword: 'o' });
+    assert.equal(await encryptionKind(await doc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false })), 'password');
+    assert.equal(await encryptionKind(Uint8Array.of(1, 2, 3)), null);
+  });
+
+  it('refuses certificates that cannot be recipients, each with its reason', () => {
+    const pki = makePki();
+    try {
+      const ecc = parseCert(pki.bobEc.certDer);
+      assert.match(recipientProblem(ecc) ?? '', /does not hold an RSA key/);
+      const signingOnly = parseCert(pki.alice.certDer); // digitalSignature / nonRepudiation only
+      assert.match(recipientProblem(signingOnly) ?? '', /not meant for encryption/);
+      assert.equal(recipientProblem(alice.certificate), null);
+      assert.match(recipientProblem(alice.certificate, new Date('2100-01-01')) ?? '', /has expired/);
+      assert.match(recipientProblem(alice.certificate, new Date('2000-01-01')) ?? '', /not valid yet/);
+    } finally {
+      pki.cleanup();
+    }
+  });
+
+  it('refuses to encrypt for them, naming the certificate', async () => {
+    const pki = makePki();
+    try {
+      const doc = await PDFDocument.load(await plain(), { updateMetadata: false });
+      await assert.rejects(encryptDocumentForCertificates(doc, { recipients: [alice.certificate, parseCert(pki.bobEc.certDer)] }), /Bob Elliptic.*RSA/);
+    } finally {
+      pki.cleanup();
+    }
+  });
+
+  it('protectBytes: new protection for certificates, then the same protection kept when saved again', async () => {
+    const marked = await markProtected(await plain(), 'fresh', { ...ALL, print: false }, 'aes256');
+    const first = await protectBytes(marked, { fresh: { userPassword: '', ownerPassword: '', certificates: [alice.certDer, bob.certDer] } });
+    assert.equal(await encryptionKind(first), 'certificate');
+    const opened = await decryptBytesWithCertificate(first, creds(alice));
+    assert.equal(opened.permissions.print, false);
+    // Open, mark as original, save again: the recipients and the file key are the same, so Bob can still open it.
+    const again = await markProtected(opened.bytes, 'original', opened.permissions, 'aes256');
+    const second = await protectBytes(again, { original: opened.encryption });
+    assert.equal(await encryptionKind(second), 'certificate');
+    assert.ok(!pdftotext(second).includes(TEXT), 'not readable without a certificate');
+    const bobOpen = await decryptBytesWithCertificate(second, creds(bob));
+    assert.match(pdftotext(bobOpen.bytes), new RegExp(TEXT));
+  });
+
+  it('AES-128: the file key and a page content stream decrypt independently (OpenSSL opens the blob, Node does the rest)', async () => {
+    const locked = await protect([alice], 'aes128');
+    const doc = await PDFDocument.load(locked, { ignoreEncryption: true, updateMetadata: false });
+    const info = readEncryption(doc.context);
+    assert.ok(info?.pub && info.v === 4 && info.stmMethod === 'AESV2');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-pk-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'b.der'), info.pub.recipients[0]!);
+      const r = spawnSync('openssl', ['cms', '-decrypt', '-inform', 'DER', '-in', path.join(dir, 'b.der'), '-inkey', alice.keyPem, '-recip', alice.certPem], { encoding: null });
+      assert.equal(r.status, 0, String(r.stderr));
+      const seed = new Uint8Array(r.stdout).slice(0, 20);
+      const fileKey = crypto.createHash('sha1').update(Buffer.concat([seed, ...info.pub.recipients.map((b) => Buffer.from(b))])).digest().subarray(0, 16);
+      // Find the first content stream object with a Length and decrypt it with the per-object key (MD5(key + objnum[3] + gen[2] + "sAlT")).
+      const text = Buffer.from(locked).toString('latin1');
+      let found = false;
+      for (const m of text.matchAll(/(\d+) (\d+) obj\s*<<([^>]*?)>>\s*stream\r?\n/g)) {
+        const dict = m[3] as string;
+        if (/\/Type\s*\/(XRef|ObjStm|Metadata)|\/Subtype|\/Length1/.test(dict)) continue;
+        const len = Number(/\/Length (\d+)/.exec(dict)?.[1]);
+        const start = (m.index as number) + m[0].length;
+        const body = Buffer.from(locked.subarray(start, start + len));
+        const objKey = crypto.createHash('md5').update(Buffer.concat([fileKey, Buffer.from([Number(m[1]) & 255, (Number(m[1]) >> 8) & 255, (Number(m[1]) >> 16) & 255, Number(m[2]) & 255, (Number(m[2]) >> 8) & 255]), Buffer.from('sAlT')])).digest().subarray(0, 16);
+        const d = crypto.createDecipheriv('aes-128-cbc', objKey, body.subarray(0, 16));
+        const decrypted = Buffer.concat([d.update(body.subarray(16)), d.final()]);
+        const plainText = (/\/FlateDecode/.test(dict) ? zlib.inflateSync(decrypted) : decrypted).toString('latin1');
+        if (plainText.includes(TEXT)) found = true;
+      }
+      assert.ok(found, 'a content stream decrypts to the page text with an independently derived key');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
