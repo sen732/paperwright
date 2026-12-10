@@ -53,6 +53,12 @@ Reads and writes /DSS and /VRI, parses and cryptographically checks OCSP respons
 ## Checkpoint: certificate protection UI (Linux only)
 Protect… can protect for recipient certificates; opening asks for a .pfx/.p12 and password; refusals (ECC, no encryption usage, expired, outsiders); saved again for the same recipients. Experimental; still no third-party reader check, so NOT complete. 2 browser tests, 14 engine tests.
 
+## Checkpoint: redaction adversarial set 3 (Linux only)
+32 new cases with OCR (tesseract), pdfimages, raw-pixel carving through all filters; four leaks fixed (script/XFA/untyped streams, unused resource pictures, content-stream comments, names containing the words). Redaction still NOT claimed secure; see PHASE-2-EDITING.md for limits.
+
+## After an environment restart
+The workspace can restart mid-session (background shells end; files stay). Resume with: `cd /home/claude/paperwright && git status && git log -1 && git ls-remote origin refs/heads/dev/phase2-editing-continuation`. If the local branch is behind or the clone is missing, re-add the repo and check out `dev/phase2-editing-continuation`. Bash has no network or installs; run scratch scripts as `.mts` inside the repo and delete them; run the full suite in the background (`(nohup npm test > /tmp/full-suite.log 2>&1 &)`, ~20 min) and never edit `src` or tests while it runs. Unchanged rules: never touch main, no releases, no Windows claims.
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
 

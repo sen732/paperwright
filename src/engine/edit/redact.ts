@@ -16,7 +16,7 @@ import { PDFArray, PDFDict, PDFName, PDFRawStream, PDFRef, decodePDFRawStream, t
 import { PaperwrightError } from '../../shared/errors';
 import { invert, readPageObjects, type PageObject } from '../content/objects';
 import { multiply, pageContentStreams, type Matrix, type TextRun } from '../content/text-runs';
-import { hexString, parseContent, replaceRanges, type Op, type Token } from '../content/tokenizer';
+import { hexString, parseContent, replaceRanges, stripContentComments, type Op, type Token } from '../content/tokenizer';
 import { freshName, privatePageResources, privateSubDict, resourceNameStillUsed, writeContentStreams, xobjectStillUsed } from './content-write';
 import { visibleBox } from './page-boxes';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, resolve } from './pdf-objects';
@@ -387,10 +387,33 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
   // Write: all changes to the content together, proved by reading the page back.
   const check = session.commit(planned, edits);
   void check;
+  // Comments inside the content stream can quote what was removed: the page content is rewritten as its operations alone.
+  {
+    const changed = new Map<number, Uint8Array>();
+    const streams = pageContentStreams(ctx, leaf);
+    streams.forEach((stream, index) => {
+      const clean = stripContentComments(stream.bytes);
+      if (clean && clean.length !== stream.bytes.length && new TextDecoder('latin1').decode(stream.bytes).includes('%')) changed.set(index, clean);
+    });
+    if (changed.size > 0) writeContentStreams(ctx, leaf, streams, changed);
+  }
   // A picture nothing draws any more must not stay in the file under its resource name.
   const nowStreams = pageContentStreams(ctx, leaf);
   for (const object of objects) {
     if (object.resource !== null && xobjects.has(N(object.resource)) && !xobjectStillUsed(nowStreams, object.resource)) xobjects.delete(N(object.resource));
+  }
+  // Pictures and forms in the page's resources that its content never draws are hidden copies (for example a picture an earlier
+  // editor "deleted" by no longer drawing it): they stay in the file otherwise. They show nothing, so dropping them changes no
+  // page. Left alone when a drawn form has no resources of its own (it would then use the page's).
+  {
+    const drawn = new Set<string>();
+    for (const stream of nowStreams) for (const op of parseContent(stream.bytes)) if (op.op === 'Do' && op.args[0]?.t === 'name') drawn.add(op.args[0].v);
+    let inherits = false;
+    for (const name of drawn) {
+      const x = resolve(ctx, xobjects.get(N(name)));
+      if (x instanceof PDFRawStream && nameOf(ctx, x.dict.get(N('Subtype')))?.decodeText() === 'Form' && !x.dict.has(N('Resources'))) inherits = true;
+    }
+    if (!inherits) for (const key of [...xobjects.keys()]) if (!drawn.has(key.decodeText())) xobjects.delete(key);
   }
   // A pattern or shading nothing paints with any more (the shape that used it was removed) stays in the file otherwise, and a
   // tiling pattern is a small page of its own that can hold text.

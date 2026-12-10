@@ -282,3 +282,62 @@ export function replaceRanges(source: Uint8Array, edits: Array<{ s: number; e: n
   for (const p of parts) (out.set(p, o), (o += p.length));
   return out;
 }
+
+/** The bytes of one operation with any `%` comments (outside strings) cut out. Inline images are copied untouched. */
+function withoutComments(raw: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  let depth = 0; // nesting inside a literal string
+  let hex = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i] as number;
+    if (depth > 0) {
+      out.push(c);
+      if (c === 92 && i + 1 < raw.length) out.push(raw[++i] as number);
+      else if (c === 40) depth++;
+      else if (c === 41) depth--;
+      continue;
+    }
+    if (hex) {
+      out.push(c);
+      if (c === 62) hex = false;
+      continue;
+    }
+    if (c === 40) {
+      depth = 1;
+      out.push(c);
+    } else if (c === 60 && raw[i + 1] !== 60) {
+      hex = true;
+      out.push(c);
+    } else if (c === 37) {
+      while (i < raw.length && raw[i] !== 10 && raw[i] !== 13) i++;
+      out.push(10);
+    } else out.push(c);
+  }
+  return Uint8Array.from(out);
+}
+
+/**
+ * The content stream rewritten as its operations alone, one per line: comments, stray whitespace and anything else between
+ * operations is dropped (a comment can quote text that was removed). Null when the stream cannot be read.
+ */
+export function stripContentComments(bytes: Uint8Array): Uint8Array | null {
+  let ops: Op[];
+  try {
+    ops = parseContent(bytes);
+  } catch {
+    return null;
+  }
+  const parts: Uint8Array[] = [];
+  for (const op of ops) {
+    const raw = bytes.subarray(op.s, op.e);
+    parts.push(op.op === 'BI' ? raw : withoutComments(raw), Uint8Array.of(10));
+  }
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}

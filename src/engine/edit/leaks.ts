@@ -163,6 +163,56 @@ export function findLeaks(doc: PDFDocument, secrets: readonly string[]): string[
       if (map instanceof PDFStream) checkContent(map, 'the character map of a font', true);
     }
   }
+  // Names a producer gave to resources (fonts, pictures, property lists ...) and to fonts: a name can quote the words.
+  const nameHits = (name: string): boolean => hits(name.replace(/[_\-+.#]/g, ' ')) || hits(name);
+  const resourceDicts: PDFDict[] = [];
+  for (const page of doc.getPages()) {
+    const r = dictOf(ctx, page.node.get(N('Resources')));
+    if (r) resourceDicts.push(r);
+  }
+  for (const [, object] of ctx.enumerateIndirectObjects()) {
+    if (object instanceof PDFDict || object instanceof PDFStream) {
+      const d = object instanceof PDFStream ? object.dict : object;
+      const r = dictOf(ctx, d.get(N('Resources')));
+      if (r) resourceDicts.push(r);
+      if (nameOf(ctx, d.get(N('Type')))?.decodeText() === 'Font' || d.has(N('BaseFont')) || nameOf(ctx, d.get(N('Type')))?.decodeText() === 'FontDescriptor') {
+        for (const key of ['BaseFont', 'FontName']) {
+          const n = nameOf(ctx, d.get(N(key)))?.decodeText();
+          if (n && nameHits(n)) found.add('the name of a font');
+        }
+      }
+    }
+  }
+  for (const r of resourceDicts) {
+    for (const category of r.keys()) {
+      const sub = dictOf(ctx, r.get(category));
+      if (sub) for (const key of sub.keys()) if (nameHits(key.decodeText())) found.add('the name of a resource of a page (font, picture, layer ...)');
+    }
+  }
+  // Streams that belong to no page, picture, font or known structure: scripts, form data (XFA), private data kept by other
+  // applications. Page content, pictures, forms, fonts and colour profiles are left to the page redaction itself.
+  const pageContent = new Set<PDFObject>();
+  for (const page of doc.getPages()) {
+    const c = resolve(ctx, page.node.get(N('Contents')));
+    if (c instanceof PDFStream) pageContent.add(c);
+    else if (c instanceof PDFArray) for (let i = 0; i < c.size(); i++) pageContent.add(resolve(ctx, c.get(i)) as PDFObject);
+  }
+  for (const [, object] of ctx.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFStream) || pageContent.has(object)) continue;
+    const d = object.dict;
+    const type = nameOf(ctx, d.get(N('Type')))?.decodeText();
+    const sub = nameOf(ctx, d.get(N('Subtype')))?.decodeText();
+    if (sub !== undefined && sub !== 'XML') continue; // Image, Form, font programs, annotations' streams
+    if (type === 'ObjStm' || type === 'XRef' || type === 'Metadata' || type === 'EmbeddedFile') continue; // metadata and attachments are checked above
+    if (d.has(N('Length1')) || d.has(N('Length2')) || d.has(N('Length3')) || d.has(N('N')) || d.has(N('PatternType')) || d.has(N('FunctionType'))) continue;
+    if (d.has(N('Width')) && d.has(N('Height'))) continue;
+    const texts = streamText(object as PDFRawStream);
+    if (texts === null) {
+      found.add('a data stream that could not be read');
+      continue;
+    }
+    if (texts.some(hits)) found.add('a script, form data or other data stream');
+  }
   // Appearance streams of comments and form fields.
   for (const page of doc.getPages()) {
     const annots = resolve(ctx, page.node.get(N('Annots')));
