@@ -21,6 +21,7 @@ export type PaperwrightErrorCode =
   | 'edit-refused-encrypted'
   | 'edit-refused-signed'
   | 'edit-refused-unsupported'
+  | 'edit-refused-font-residue'
   | 'edit-invalid-selection'
   | 'edit-failed'
   | 'save-failed'
@@ -61,6 +62,8 @@ export const USER_MESSAGES: Record<PaperwrightErrorCode, string> = {
     'This PDF is encrypted. Paperwright cannot edit encrypted documents yet, so it will not change this file.',
   'edit-refused-signed':
     'This PDF contains digital signatures. Editing it would invalidate them, so Paperwright will not change this file.',
+  'edit-refused-font-residue':
+    'Redaction would leave the shapes of some removed characters in an embedded font file.',
   'edit-refused-unsupported':
     'This PDF uses a structure Paperwright cannot edit safely, so it will not change this file.',
   'edit-invalid-selection': 'The selected pages cannot be used for this operation.',

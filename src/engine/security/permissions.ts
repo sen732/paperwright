@@ -46,6 +46,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   'fill-form': { any: ['fillForms', 'annotate'] },
   'import-form-data': { any: ['fillForms', 'annotate'] },
   'flatten-form': { all: ['modify'] },
+  'remove-watermarks': { all: ['modify'] },
   'add-form-field': { all: ['modify', 'annotate'] },
   'edit-form-field': { all: ['modify'] },
   'delete-form-field': { all: ['modify'] },

@@ -44,6 +44,8 @@ export interface RedactOutcome {
   annotations: number;
   /** The text that was removed (one string per run), for checking that it is not still readable elsewhere. */
   removed: string[];
+  /** Codes removed from text set in embedded fonts, by font (the font object's key, or its name for a direct dictionary). */
+  fontCodes: Map<string, { name: string; chars: Map<number, string> }>;
 }
 
 const MAX_RECTS = 5000;
@@ -208,7 +210,7 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
   const streams = session.streams;
   const edits: ByteEdit[] = [];
   const planned: Array<{ run: TextRun; text: string }> = [];
-  const outcome: RedactOutcome = { glyphs: 0, images: 0, shapes: 0, annotations: 0, removed: [] };
+  const outcome: RedactOutcome = { glyphs: 0, images: 0, shapes: 0, annotations: 0, removed: [], fontCodes: new Map() };
   const filled: Box[] = [...areas];
   let lineAdvanceWarning = false;
 
@@ -232,6 +234,12 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
     {
       let segment = '';
       g.glyphs.forEach((gl, i) => {
+        if (doomed[i] && font.embedded) {
+          const key = font.ref ?? `direct:${font.baseFont}`;
+          const entry = outcome.fontCodes.get(key) ?? { name: font.baseFont, chars: new Map<number, string>() };
+          entry.chars.set(gl.code, font.decode(gl.code) ?? '?');
+          outcome.fontCodes.set(key, entry);
+        }
         if (doomed[i]) segment += font.decode(gl.code) ?? '';
         else if (segment) (outcome.removed.push(segment), (segment = ''));
       });
@@ -480,31 +488,43 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
     }
     if (g.glyphs.some((gl) => hit(gl, areas))) throw refuse('text under the area could not be removed, so nothing was changed');
   }
-  if (outcome.glyphs > 0 && pageHasEmbeddedFont(doc, leaf)) {
-    warnings.push({
-      code: 'redact-font-outlines',
-      message:
-        'This page uses embedded fonts. The removed text is gone, but a font file can still hold the shapes of the characters it used, including characters that appear nowhere else in the document. Paperwright does not rewrite font files; treat very rare characters in the removed text as still recoverable from the font.',
-    });
-  }
   if (lineAdvanceWarning) warnings.push({ code: 'redact-line-removed', message: 'Some text was set with a command that moves to a new line first; those lines were removed whole, and text that followed them may have moved.' });
   return outcome;
 }
 
-/** Whether any font the page lists carries an embedded font program (directly or through a CID font). */
-function pageHasEmbeddedFont(doc: PDFDocument, leaf: PDFDict): boolean {
-  const ctx = doc.context;
-  const carries = (font: PDFDict | undefined, depth = 0): boolean => {
-    if (!font || depth > 3) return false;
-    const descriptor = dictOf(ctx, font.get(N('FontDescriptor')));
-    if (descriptor && (descriptor.has(N('FontFile')) || descriptor.has(N('FontFile2')) || descriptor.has(N('FontFile3')))) return true;
-    return items(arrayOf(ctx, font.get(N('DescendantFonts')))).some((d) => carries(dictOf(ctx, d), depth + 1));
-  };
-  let node: PDFDict | undefined = leaf;
-  for (let i = 0; node && i < 40; i++) {
-    const fonts = dictOf(ctx, dictOf(ctx, node.get(N('Resources')))?.get(N('Font')));
-    if (fonts) return [...fonts.entries()].some(([, v]) => carries(dictOf(ctx, v)));
-    node = dictOf(ctx, node.get(N('Parent')));
+export interface FontResidue {
+  font: string;
+  characters: string;
+}
+
+/**
+ * Characters that were removed from text set in an embedded font and are shown nowhere else in the document with that font.
+ * The font file (and its ToUnicode map) still holds their shapes, which says what the removed text contained. Shown text is
+ * looked for on every page, so a character that only a form or an annotation uses is reported too: more refusals, never fewer.
+ */
+export function fontResidue(doc: PDFDocument, removed: Map<string, { name: string; chars: Map<number, string> }>): FontResidue[] {
+  if (removed.size === 0) return [];
+  const stillShown = new Map<string, Set<number>>();
+  for (const page of doc.getPages()) {
+    let session: TextEditSession;
+    try {
+      session = new TextEditSession(doc, page.node);
+    } catch {
+      continue;
+    }
+    for (const run of session.page.runs) {
+      if (!run.font.embedded) continue;
+      const key = run.font.ref ?? `direct:${run.font.baseFont}`;
+      const set = stillShown.get(key) ?? new Set<number>();
+      for (const code of run.codes) set.add(code);
+      stillShown.set(key, set);
+    }
   }
-  return false;
+  const out: FontResidue[] = [];
+  for (const [key, entry] of removed) {
+    const shown = stillShown.get(key);
+    const chars = [...entry.chars].filter(([code, ch]) => ch.trim() !== '' && !shown?.has(code)).map(([, ch]) => ch);
+    if (chars.length > 0) out.push({ font: entry.name.replace(/^[A-Z]{6}\+/, ''), characters: [...new Set(chars)].join('') });
+  }
+  return out;
 }

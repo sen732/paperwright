@@ -518,3 +518,54 @@ order, so no word or sentence can be read from either. **But** characters used o
 Greek letters) remain in the font program and in `ToUnicode` after redaction. Paperwright does not rewrite font programs or
 `ToUnicode` maps, so it now emits the warning `redact-font-outlines` whenever text is removed from a page that uses an embedded
 font. That is a recorded residual risk, not secure removal. `tests/engine/redact-fonts.test.ts` pins this behaviour.
+
+
+## Watermark removal (Linux-tested)
+
+`src/engine/edit/watermark.ts`; operation `remove-watermarks` (ids chosen by the reader); `findWatermarks` is a read-only runner task.
+Removal deletes drawing instructions from the page content, then the resource entries only they used; the objects only those used
+(a picture, a form, a font, a graphics state) are dropped when the file is written. Nothing is covered with a rectangle.
+
+*Evidence and confidence.* `certain`: marked content `/Artifact` with `/Subtype /Watermark`, or a Watermark annotation.
+`likely`: an optional-content layer named "watermark", or one text/picture/form drawn on most pages (or three or more times on a page)
+that is translucent, set at an angle, or covers over a quarter of the page. `ambiguous`: a single translucent and slanted (or page-sized)
+drawing. Only `certain` ones are ticked in the dialog at the start; the rest are the reader's explicit choice, with a before/after preview
+of a page. Headers, footers, page numbers and small opaque logos are never offered. Unmarked drawings are only taken as a unit when an
+outermost `q…Q` block holds exactly that one thing; text next to a mark is never swept up (a group of several text blocks needs each to be
+slanted or translucent).
+
+*Safety.* Before changing a page the engine records everything the page shows (every text run with font, size and position; every drawn
+object) and after removal requires that all of it except the removed ranges is identical, else it restores the page and refuses. A marked
+watermark whose instructions set colour, font or transform outside a `q…Q` (state that later content may depend on) is listed as not
+removable and refused. Pages whose content cannot be parsed are skipped with a note. Signed and encrypted documents follow the existing
+editing rules.
+
+*Verification (independent).* Each fixture is also built without the watermark; after removal poppler renders the pages pixel-identical to
+that twin (and a precondition proves the watermark was visible). Raw carving through every filter shows the watermark words or picture
+pixels are gone from the file. Producers other than Paperwright's builder: pikepdf overlays (form objects) and pypdf merged pages (both with
+reportlab-made translucent diagonal text). Browser test: dialog, preview canvases, Remove, Undo, Redo, Save, reopen in a fresh application.
+
+*Not covered / limits.* Watermarks baked into a form or picture that also holds real page content; watermarks only inside forms the page
+draws (only the page's own content and watermark annotations are searched); tiled watermarks made of many different shapes; any
+watermark applied as a pattern fill or soft mask; vector-shape watermarks without an `/Artifact` marker (they are classed `shape` only when
+marked). Heuristic detection can be wrong in both directions, which is why unmarked ones are never removed without a choice.
+No Acrobat, Word or InDesign corpus was available, so real-world producer variation is untested.
+
+## Redaction: embedded-font residue is now a refusal
+
+After redaction, characters that the removed text used in an embedded font and that no other text in the document shows with that font
+would remain in the font file (and its ToUnicode map). Paperwright cannot rewrite font programs, so the redaction is **refused**
+(`edit-refused-font-residue`, nothing changed) unless the reader accepts the known residue explicitly (`keepFontShapes`; the application asks
+"Redact anyway?"). Accepted redactions carry a `redact-font-outlines` warning. This replaces the earlier always-on warning. Characters all of
+which still appear elsewhere in the same font do not trigger it. The check looks at page text only: a character used only by a form or comment
+counts as residue (more refusals, never fewer). Tests: `redact-fonts.test.ts`, `redact-font-ui.test.ts`.
+
+## Adversarial set 4 and the stamps UI flake
+
+`redact-adversarial4.test.ts` (8): junk before the header and after the last `%%EOF`; a secret in a comment between objects; an orphan object;
+a superseded object; wrong `/Length` and wrong xref offsets (recovery mode); three revisions; the title in an earlier revision; an older
+object stream with trailing data; a page tree that loops (pdf-lib cannot even write it, so it is a later revision of the page tree node).
+Each case ends clean (independent recovery) or refused; the test does not require which, and records only that the secret is never left.
+Root cause of the intermittent stamps UI failure: the picture stamp is armed asynchronously after the file is read, and a later tool choice
+could be overwritten by that late completion (and the test waited on a 'stamp' layer that already existed). Fixed in the application
+(stale completions are ignored; the Stamp control exposes `data-armed`) and the test waits for it; 16/16 consecutive runs pass.

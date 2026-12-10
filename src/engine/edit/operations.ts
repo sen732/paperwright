@@ -17,7 +17,8 @@ import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
 import { findLeaks, secretsFrom } from './leaks';
-import { redactPage } from './redact';
+import { fontResidue, redactPage } from './redact';
+import { removeWatermarks } from './watermark';
 import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
 import { parseFormData } from './forms-data';
@@ -127,6 +128,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Fill in form';
     case 'flatten-form':
       return 'Flatten form';
+    case 'remove-watermarks':
+      return op.ids.length === 1 ? 'Remove watermark' : `Remove ${op.ids.length} watermarks`;
     case 'set-protection':
       return 'Set password protection';
     case 'clear-protection':
@@ -512,6 +515,12 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       doc.catalog.delete(PDFName.of('PaperwrightProtect'));
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
+    case 'remove-watermarks': {
+      if (!Array.isArray(op.ids) || op.ids.length === 0 || op.ids.length > 500 || op.ids.some((x) => typeof x !== 'string')) throw invalidSelection('choose at least one watermark');
+      const done = removeWatermarks(doc, op.ids);
+      warnings.push({ code: 'watermark-removed', message: `Removed ${done.removed} watermark drawing${done.removed === 1 ? '' : 's'} from ${done.pages.length} page${done.pages.length === 1 ? '' : 's'}.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: done.pages, warnings };
+    }
     case 'flatten-form': {
       const n = flattenForm(doc);
       warnings.push({ code: 'form-flattened', message: `Flattened ${n} form field${n === 1 ? '' : 's'}.` });
@@ -532,6 +541,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const seen = new Set<number>();
       let total = { glyphs: 0, images: 0, shapes: 0, annotations: 0 };
       const removedText: string[] = [];
+      const fontCodes: Map<string, { name: string; chars: Map<number, string> }> = new Map();
       for (const entry of op.areas) {
         const i = (normalizeSelection([entry.page], n) as number[])[0] as number;
         if (seen.has(i)) throw invalidSelection('a page is listed twice');
@@ -541,7 +551,18 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
         const outcome = await redactPage(doc, leaf, normalizeAngle(before[i]?.rotation ?? 0), { rects: entry.rects, color: op.color ?? { r: 0, g: 0, b: 0 } }, warnings);
         total = { glyphs: total.glyphs + outcome.glyphs, images: total.images + outcome.images, shapes: total.shapes + outcome.shapes, annotations: total.annotations + outcome.annotations };
         removedText.push(...outcome.removed);
+        for (const [key, v] of outcome.fontCodes) {
+          const have = fontCodes.get(key) ?? { name: v.name, chars: new Map<number, string>() };
+          for (const [code, ch] of v.chars) have.chars.set(code, ch);
+          fontCodes.set(key, have);
+        }
         changed.push(i);
+      }
+      const residue = fontResidue(doc, fontCodes);
+      if (residue.length > 0) {
+        const what = residue.map((r) => `${r.font} (${r.characters.length > 12 ? `${r.characters.slice(0, 12)}…` : r.characters})`).join(', ');
+        if (!op.keepFontShapes) throw new PaperwrightError('edit-refused-font-residue', `Nothing was changed. The embedded font file${residue.length === 1 ? '' : 's'} ${what} would still hold the shapes of characters that appear nowhere else in the document, which shows what the removed text contained. Paperwright cannot rewrite font files`);
+        warnings.push({ code: 'redact-font-outlines', message: `Kept on request: the embedded font file${residue.length === 1 ? '' : 's'} ${what} still hold${residue.length === 1 ? 's' : ''} the shapes (and text mapping) of characters that were in the removed text, but it does not say where or in what order they were used. This is a known residual risk.` });
       }
       pruneUnreachable(doc);
       const leaks = findLeaks(doc, secretsFrom(removedText));

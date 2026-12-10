@@ -71,12 +71,16 @@ describe('redaction and embedded subset fonts', () => {
     }
   });
 
-  it('removes the text, warns about the font, and the findings about what the font still holds are recorded', async () => {
+  it('refuses by default; when the reader accepts the residue the text goes, a warning is issued and what the font still holds is recorded', async () => {
     assert.match(extractedText(original), /ՔՕΩ/, 'precondition');
     const before = inspect(original);
     assert.ok(before.mapped.includes('Ք'), 'precondition: the rare characters are mapped');
     // the second line is at y = 650 (page coordinates, A4 = 842 high); the box is top-based in the operation
-    const out = await applyOperation(original, { kind: 'redact', areas: [{ page: 0, rects: [{ x: 60, y: 842 - 650 - 20, width: 300, height: 30 }] }] });
+    const area = { page: 0, rects: [{ x: 60, y: 842 - 650 - 20, width: 300, height: 30 }] };
+    // Safe refusal: characters only the removed text used would stay in the font file.
+    await assert.rejects(applyOperation(original, { kind: 'redact', areas: [area] }), (e: Error & { code?: string }) => e.code === 'edit-refused-font-residue' && /font file/.test(e.message) && /\u0554/.test(e.message));
+    // Explicit acceptance of the residue.
+    const out = await applyOperation(original, { kind: 'redact', areas: [area], keepFontShapes: true });
     const text = extractedText(out.bytes);
     assert.ok(!/Ք|Օ|Ω|Secret/.test(text), text);
     assert.match(text, /Public line/);
@@ -85,5 +89,24 @@ describe('redaction and embedded subset fonts', () => {
     // Recorded limitation: the font program and ToUnicode map are untouched, so the rare characters are still listed.
     assert.equal(after.outlines, before.outlines, 'font program not rewritten');
     assert.ok(after.mapped.includes('ՔՕΩ'), 'ToUnicode still maps the characters of the removed text (known residual, warned about)');
+  });
+
+  it('goes ahead without any question when every removed character is still shown elsewhere with that font', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-font-'));
+    try {
+      const script = LINES.replace("'Public line about nothing'", "'alpha beta'").replace("'Secret \\u0554\\u0555\\u03a9 code'", "'alpha beta gamma'");
+      assert.notEqual(script, LINES);
+      const r = spawnSync('python3', ['-I', '-c', script, path.join(dir, 'g.pdf')], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const bytes = fs.readFileSync(path.join(dir, 'g.pdf'));
+      // the first line (y = 700) goes; every one of its characters is also in the second line
+      const out = await applyOperation(bytes, { kind: 'redact', areas: [{ page: 0, rects: [{ x: 60, y: 842 - 700 - 20, width: 300, height: 30 }] }] });
+      const text = extractedText(out.bytes);
+      assert.ok(text.includes('alpha beta gamma'), text);
+      assert.equal(text.match(/alpha beta/g)?.length, 1, text);
+      assert.ok(!out.warnings.some((w) => w.code === 'redact-font-outlines'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

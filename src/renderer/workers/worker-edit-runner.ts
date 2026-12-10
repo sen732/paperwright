@@ -25,6 +25,7 @@ import type { FormFieldInfo } from '../../engine/edit/forms';
 import type { XfdfExport } from '../../engine/edit/annotations-xfdf';
 import type { FormDataFormat } from '../../engine/edit/forms-data';
 import type { HiddenItem } from '../../engine/edit/sanitize';
+import type { WatermarkListing } from '../../engine/edit/watermark';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
 import { PaperwrightError, USER_MESSAGES, makeError, type PaperwrightErrorCode } from '../../shared/errors';
@@ -104,6 +105,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'hidden-inspect', bytes }, options) as Promise<HiddenItem[]>;
   }
 
+  findWatermarks(bytes: Uint8Array, options: RunOptions = {}): Promise<WatermarkListing> {
+    return this.submit({ type: 'watermark-find', bytes }, options) as Promise<WatermarkListing>;
+  }
+
   listAnnotations(bytes: Uint8Array, options: RunOptions = {}): Promise<AnnotationInfo[]> {
     return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
   }
@@ -164,6 +169,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.listFormFields(task.bytes, options);
       case 'hidden-inspect':
         return inline.inspectHidden(task.bytes, options);
+      case 'watermark-find':
+        return inline.findWatermarks(task.bytes, options);
       case 'annotation-list':
         return inline.listAnnotations(task.bytes, options);
       case 'bookmarks':

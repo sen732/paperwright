@@ -12,6 +12,7 @@ import {
   type EditWarning,
 } from '../../engine/edit';
 import type { PdfEngine } from '../../engine/pdf/engine';
+import { renderPage } from '../../engine/render/page-renderer';
 import { PaperwrightError, USER_MESSAGES, classifyPdfError } from '../../shared/errors';
 import type { PaperwrightApi } from '../../shared/ipc';
 import type { DocumentStore, OpenDocument } from './document-store';
@@ -174,6 +175,11 @@ export class DocumentController {
       try {
         result = await doc.edit.apply(operation);
       } catch (error) {
+        if (error instanceof PaperwrightError && error.code === 'edit-refused-font-residue' && operation.kind === 'redact' && !operation.keepFontShapes) {
+          // Safe refusal first; the reader may accept the known residue explicitly and the edit is run again with that choice.
+          const go = await this.confirm(`${error.userMessage}. Redact anyway and leave those shapes in the font file? The text itself is removed either way.`, 'Redact anyway');
+          return go ? this.runRedactKeepingFonts(id, operation, currentPage) : false;
+        }
         // A cancelled edit (the tab was closed, the work was stopped on purpose) is not a failure to report.
         if (!(error instanceof PaperwrightError && error.code === 'cancelled')) this.store.setNotice(messageOf(error));
         return false;
@@ -197,6 +203,27 @@ export class DocumentController {
       this.store.setNotice(note);
       return true;
     });
+  }
+
+  private async runRedactKeepingFonts(id: string, operation: Extract<EditOperation, { kind: 'redact' }>, currentPage: (result: EditResult) => number): Promise<boolean> {
+    const doc = this.editable(id);
+    if (!doc?.edit) return false;
+    let result: EditResult;
+    try {
+      result = await doc.edit.apply({ ...operation, keepFontShapes: true });
+    } catch (error) {
+      this.store.setNotice(messageOf(error));
+      return false;
+    }
+    try {
+      await this.reload(id, currentPage(result), result);
+    } catch (error) {
+      doc.edit.undo();
+      this.store.setNotice(`${result.description} was undone because the result could not be displayed. ${messageOf(error)}`);
+      return false;
+    }
+    this.store.setNotice(warningsText(result.warnings));
+    return true;
   }
 
   private step(id: string, direction: 'undo' | 'redo'): Promise<boolean> {
@@ -248,6 +275,18 @@ export class DocumentController {
   /** Saves the document without any password (only the owner may). The caller has asked the reader to confirm. */
   async unprotect(id: string, page: () => number): Promise<boolean> {
     return this.edit(id, { kind: 'clear-protection' }, page);
+  }
+
+  /** Draws one page of the given bytes (not necessarily the open document) onto a canvas, `width` CSS pixels wide, for previews. */
+  async renderPreview(bytes: Uint8Array, pageIndex: number, canvas: HTMLCanvasElement, width: number): Promise<void> {
+    const session = await this.deps.engine.open(bytes);
+    try {
+      const page = await session.getPage(Math.min(Math.max(pageIndex, 0), Math.max(0, (await session.getInfo()).pageCount - 1)) + 1);
+      const natural = page.getViewport({ scale: 1 });
+      await renderPage(page, { scale: width / natural.width, viewRotation: 0, canvas }).promise;
+    } finally {
+      await session.destroy();
+    }
   }
 
   /** Asks the reader to confirm a step that weakens protection; false when there is no way to ask. */

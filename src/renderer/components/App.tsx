@@ -9,14 +9,14 @@ import { InfoPanel } from './InfoPanel';
 import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
-import { HeaderFooterDialog, HiddenDataDialog, MarkTextDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
+import { HeaderFooterDialog, HiddenDataDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
-import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampArt, type StampSpec } from '../../engine/edit';
+import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampArt, type StampSpec, type WatermarkListing } from '../../engine/edit';
 import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
@@ -71,7 +71,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -86,9 +86,13 @@ export function App() {
   const [annotTool, setAnnotTool] = useState<AnnotationTool | null>(null);
   const [marks, setMarks] = useState<{ key: string; list: RedactionMark[] }>({ key: '', list: [] });
   const [hidden, setHidden] = useState<HiddenItem[] | null>(null);
+  const [watermarks, setWatermarks] = useState<WatermarkListing | null>(null);
   const [annotColor, setAnnotColor] = useState('Yellow');
   const [annotOpacity, setAnnotOpacity] = useState(1);
   const [stampChoice, setStampChoice] = useState('');
+  /** What the stamp tool will place right now (empty until the choice, a custom wording or a picture is ready). */
+  const [stampArmed, setStampArmed] = useState('');
+  const stampRequest = useRef(0);
   const stampArtRef = useRef<StampArt | null>(null);
   const pictureInput = useRef<HTMLInputElement>(null);
   const [author, setAuthor] = useState(() => {
@@ -626,6 +630,12 @@ export function App() {
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
         onWatermark={() => setModal({ kind: 'watermark' })}
+        onRemoveWatermark={() => {
+          setWatermarks(null);
+          setModal({ kind: 'remove-watermark' });
+          const bytes = activeDoc?.edit?.bytes;
+          if (bytes) void defaultEditRunner().findWatermarks(bytes).then(setWatermarks, () => setWatermarks({ candidates: [], notes: ['The document could not be searched.'] }));
+        }}
         onReplaceText={() => setModal({ kind: 'replace-text' })}
         editingText={editText}
         addingText={addText && editText}
@@ -696,10 +706,14 @@ export function App() {
           if (bytes) void defaultEditRunner().inspectHidden(bytes).then(setHidden, () => setHidden([]));
         }}
         stampChoice={stampChoice}
+        stampArmed={stampArmed}
         onStampChoice={(choice) => {
           setStampChoice(choice);
+          stampRequest.current++;
+          setStampArmed('');
           const arm = (art: StampArt, colour: string): void => {
             stampArtRef.current = art;
+            setStampArmed(art.name);
             setAnnotTool('stamp');
             setCommentBar(true);
             setEditText(false);
@@ -716,7 +730,11 @@ export function App() {
           else arm({ name: choice }, ['Approved', 'Completed', 'Final'].includes(choice) ? 'Green' : 'Red');
         }}
         onAnnotTool={(tool) => {
-          if (tool !== 'stamp') setStampChoice('');
+          if (tool !== 'stamp') {
+            setStampChoice('');
+            stampRequest.current++;
+            setStampArmed('');
+          }
           setAnnotTool(tool);
           if (tool !== 'field') setFieldType(null);
           if (tool) {
@@ -1073,7 +1091,10 @@ export function App() {
             setStampChoice('');
             return store.setNotice('That picture is larger than 20 MB.');
           }
+          const request = stampRequest.current;
           void file.arrayBuffer().then((buffer) => {
+            // A different stamp (or tool) was chosen while the picture was being read: this one is stale and must not re-arm the stamp tool.
+            if (request !== stampRequest.current) return;
             const bytes = new Uint8Array(buffer);
             const format = bytes[0] === 0x89 && bytes[1] === 0x50 ? 'png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'jpeg' : null;
             if (!format) {
@@ -1081,6 +1102,7 @@ export function App() {
               return store.setNotice('Choose a PNG or JPEG picture.');
             }
             stampArtRef.current = { name: 'Picture', image: { format, bytes } };
+            setStampArmed('Picture');
             setAnnotTool('stamp');
             setCommentBar(true);
           });
@@ -1096,6 +1118,7 @@ export function App() {
           onConfirm={(lines) => {
             setModal(null);
             stampArtRef.current = { name: 'Custom', lines };
+            setStampArmed('Custom');
             setAnnotTool('stamp');
             setCommentBar(true);
           }}
@@ -1145,6 +1168,24 @@ export function App() {
             setModal(null);
             const has = (k: (typeof kinds)[number]): boolean => kinds.includes(k);
             runEdit({ kind: 'sanitize', metadata: has('metadata'), attachments: has('attachments'), javascript: has('javascript'), thumbnails: has('thumbnails'), comments: has('comments'), bookmarks: has('bookmarks'), unusedResources: has('unusedResources') });
+          }}
+        />
+      )}
+      {modal?.kind === 'remove-watermark' && activeId && (
+        <RemoveWatermarkDialog
+          listing={watermarks}
+          onCancel={() => setModal(null)}
+          preview={async (ids, pageIndex, beforeCanvas, afterCanvas) => {
+            const bytes = activeDoc?.edit?.bytes;
+            if (!bytes) return;
+            await controller.renderPreview(bytes, pageIndex, beforeCanvas, 260);
+            if (ids.length === 0) return controller.renderPreview(bytes, pageIndex, afterCanvas, 260);
+            const result = await defaultEditRunner().apply(bytes, { kind: 'remove-watermarks', ids });
+            await controller.renderPreview(result.bytes, pageIndex, afterCanvas, 260);
+          }}
+          onConfirm={(ids) => {
+            setModal(null);
+            runEdit({ kind: 'remove-watermarks', ids });
           }}
         />
       )}

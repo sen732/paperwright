@@ -210,3 +210,8 @@ button[aria-pressed='true'] { background: var(--accent-dim); border-color: var(-
 .pw-formfield:disabled { background: rgba(200, 200, 200, 0.5); }
 input.pw-formfield[type='checkbox'], input.pw-formfield[type='radio'] { padding: 0; }
 textarea.pw-formfield { resize: none; padding: 2px; }
+
+/* Remove watermarks: before/after preview */
+.pw-wm-preview { display: flex; gap: 12px; justify-content: center; margin-top: 6px; }
+.pw-wm-preview figure { margin: 0; text-align: center; }
+.pw-wm-preview canvas { border: 1px solid var(--border); background: #fff; max-width: 260px; height: auto; }

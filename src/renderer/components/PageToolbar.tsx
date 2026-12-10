@@ -59,6 +59,7 @@ export interface PageToolbarProps {
   onHeaderFooter(): void;
   onPageNumbers(): void;
   onWatermark(): void;
+  onRemoveWatermark(): void;
   onReplaceText(): void;
   editingText: boolean;
   onToggleEditText(): void;
@@ -72,6 +73,7 @@ export interface PageToolbarProps {
   onAnnotTool(tool: AnnotationTool | null): void;
   /** The chosen stamp: a standard stamp's name, 'custom', 'picture', or '' for none. */
   stampChoice: string;
+  stampArmed: string;
   onStampChoice(choice: string): void;
   fieldType: NewFieldType | null;
   onFieldType(type: NewFieldType | null): void;
@@ -166,6 +168,9 @@ export function PageToolbar(p: PageToolbarProps) {
         <button type="button" disabled={off} onClick={p.onWatermark} title="Add a text watermark">
           Watermark…
         </button>
+        <button type="button" disabled={off} onClick={p.onRemoveWatermark} title="Find watermarks in the document and remove them from the page content">
+          Remove watermark…
+        </button>
       </div>
       <div className="pw-group" role="group" aria-label="Edit content">
         <button type="button" disabled={off} aria-pressed={p.editingText} onClick={p.onToggleEditText} title="Click text on the page to change it">
@@ -220,7 +225,7 @@ export function PageToolbar(p: PageToolbarProps) {
             {t.label}
           </button>
         ))}
-        <select aria-label="Stamp" value={p.stampChoice} onChange={(e) => p.onStampChoice(e.target.value)} disabled={off} title="Choose a stamp, then click or drag on the page where it goes">
+        <select aria-label="Stamp" data-armed={p.stampArmed} value={p.stampChoice} onChange={(e) => p.onStampChoice(e.target.value)} disabled={off} title="Choose a stamp, then click or drag on the page where it goes">
           <option value="">Stamp…</option>
           {Object.entries(STANDARD_STAMPS).map(([name, wording]) => (
             <option key={name} value={name}>

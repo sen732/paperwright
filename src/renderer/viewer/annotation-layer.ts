@@ -162,6 +162,7 @@ export class AnnotationLayer {
     const layer = doc.createElement('div');
     layer.className = 'pw-annotlayer';
     layer.dataset.page = String(page);
+    layer.dataset.key = key; // which state of the document this layer belongs to (a layer from an older state is replaced, never reused)
     layer.dataset.tool = this.tool ?? '';
     layer.classList.toggle('is-busy', busy);
     const preview = doc.createElementNS(SVG, 'svg');

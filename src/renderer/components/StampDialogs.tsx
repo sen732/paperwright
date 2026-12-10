@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { HiddenItem, HiddenKind, StampAnchor, StampSpec } from '../../engine/edit';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { HiddenItem, HiddenKind, StampAnchor, StampSpec, WatermarkCandidate, WatermarkListing } from '../../engine/edit';
 import { UNIT_LABELS, parseLength, toPoints, type LengthUnit } from '../../shared/units';
 import { Dialog } from './Dialog';
 import { ScopeFields, UnitSelect, usePageScope } from './PageSetupDialogs';
@@ -431,3 +431,98 @@ export function HiddenDataDialog(props: { items: HiddenItem[] | null; onConfirm(
 }
 
 export { UNIT_LABELS };
+
+
+const CONFIDENCE_TEXT: Record<WatermarkCandidate['confidence'], string> = {
+  certain: 'Marked as a watermark in the file',
+  likely: 'Probably a watermark',
+  ambiguous: 'Might be a watermark: check the preview',
+};
+const KIND_TEXT: Record<WatermarkCandidate['kind'], string> = { text: 'Text', image: 'Picture', form: 'Drawing', shape: 'Shapes' };
+
+/**
+ * Remove watermarks: what was found, how sure it is, a before/after picture of a page, and an explicit choice. Only watermarks
+ * the file itself marks are ticked at the start; the rest are the reader's decision.
+ */
+export function RemoveWatermarkDialog(props: {
+  listing: WatermarkListing | null;
+  preview(ids: string[], page: number, before: HTMLCanvasElement, after: HTMLCanvasElement): Promise<void>;
+  onConfirm(ids: string[]): void;
+  onCancel(): void;
+}) {
+  const candidates = props.listing?.candidates ?? [];
+  const [chosen, setChosen] = useState<Set<string> | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const selected = chosen ?? new Set(candidates.filter((c) => c.confidence === 'certain' && c.removable).map((c) => c.id));
+  const focused = candidates.find((c) => c.id === focus) ?? candidates[0];
+  const page = focused?.pages[0] ?? 0;
+  const before = useRef<HTMLCanvasElement>(null);
+  const after = useRef<HTMLCanvasElement>(null);
+  const key = [...selected].sort().join(',');
+  useEffect(() => {
+    if (!props.listing || candidates.length === 0 || !before.current || !after.current) return;
+    let live = true;
+    setProblem(null);
+    props.preview([...selected], page, before.current, after.current).catch((e: unknown) => {
+      if (live) setProblem(e instanceof Error ? e.message : 'The preview could not be drawn.');
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.listing, key, page]);
+  return (
+    <Dialog
+      title="Remove watermarks"
+      testId="remove-watermark-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" disabled={selected.size === 0} data-autofocus onClick={() => props.onConfirm([...selected])}>
+            Remove selected
+          </button>
+        </>
+      }
+    >
+      {props.listing === null && <p className="pw-hint">Looking for watermarks…</p>}
+      {props.listing !== null && candidates.length === 0 && <p className="pw-hint">No watermark was found that can be removed from the page content.</p>}
+      {candidates.map((c) => (
+        <label key={c.id} data-confidence={c.confidence} onMouseEnter={() => setFocus(c.id)}>
+          <input
+            type="checkbox"
+            aria-label={`${KIND_TEXT[c.kind]} ${c.label}`}
+            checked={selected.has(c.id)}
+            disabled={!c.removable}
+            onFocus={() => setFocus(c.id)}
+            onChange={(e) => {
+              const next = new Set(selected);
+              if (e.target.checked) next.add(c.id);
+              else next.delete(c.id);
+              setChosen(next);
+              setFocus(c.id);
+            }}
+          />{' '}
+          <strong>{KIND_TEXT[c.kind]}</strong> “{c.label.length > 60 ? `${c.label.slice(0, 60)}…` : c.label}” — {c.occurrences} time{c.occurrences === 1 ? '' : 's'} on {c.pages.length} page{c.pages.length === 1 ? '' : 's'}
+          <br />
+          <span className="pw-hint">{CONFIDENCE_TEXT[c.confidence]}{c.removable ? '' : ` (cannot be removed: ${c.reason})`}</span>
+        </label>
+      ))}
+      {candidates.length > 0 && (
+        <div className="pw-wm-preview" aria-label={`Preview of page ${page + 1}`}>
+          <figure>
+            <canvas ref={before} data-testid="wm-before" />
+            <figcaption className="pw-hint">Now, page {page + 1}</figcaption>
+          </figure>
+          <figure>
+            <canvas ref={after} data-testid="wm-after" />
+            <figcaption className="pw-hint">After removing the ticked ones</figcaption>
+          </figure>
+        </div>
+      )}
+      {problem && <p className="pw-error">{problem}</p>}
+      {props.listing && props.listing.notes.length > 0 && <p className="pw-hint">{props.listing.notes[props.listing.notes.length - 1]}</p>}
+    </Dialog>
+  );
+}

@@ -63,6 +63,14 @@ Hidden data can now list and remove unused pictures/fonts/other resources across
 are not rewritten, so characters used only by removed text stay recoverable from the font (recorded in `redact-fonts.test.ts`).
 Redaction is still NOT claimed secure. Windows still unverified (Merged2.pdf editing, selection highlighting).
 
+## Checkpoint: watermark removal, font-residue refusal, adversarial set 4 (Linux only)
+
+New: `watermark.ts` (find/remove; toolbar "Remove watermark…" with explicit selection and before/after preview; 18 engine tests + browser
+test), redaction refuses when an embedded font would keep shapes of characters only the removed text used (override: "Redact anyway"),
+unused-resource browser test, adversarial set 4, stamps UI race fixed in the app. Still true: redaction is NOT claimed secure; Windows,
+Merged2.pdf paragraph editing and unusual text-selection highlighting are unverified/unresolved; certificate-encryption interoperability
+is open. Observed once in a full-suite run (not reproducible in 18 isolated and loaded runs): `page-setup.test.ts` crop test, 'no page flashed blank' (1 blank frame); still open, not weakened. `bookmarks-ui` 'adds a bookmark' also failed once (known). The stamps test passed 8/8 under 6 CPU hogs after the layer-key fix. Lesson: check a path exists before `cat >` (I overwrote tests/support/render.ts once; restored from git).
+
 ## After an environment restart
 The workspace can restart mid-session (background shells end; files stay). Resume with: `cd /home/claude/paperwright && git status && git log -1 && git ls-remote origin refs/heads/dev/phase2-editing-continuation`. If the local branch is behind or the clone is missing, re-add the repo and check out `dev/phase2-editing-continuation`. Bash has no network or installs; run scratch scripts as `.mts` inside the repo and delete them; run the full suite in the background (`(nohup npm test > /tmp/full-suite.log 2>&1 &)`, ~20 min) and never edit `src` or tests while it runs. Unchanged rules: never touch main, no releases, no Windows claims.
 

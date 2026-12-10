@@ -34,6 +34,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.move(rect.x + to.x * s, rect.y + to.y * s, { steps: 6 });
   await page.mouse.up();
 }
+const armed = (page: Page, art: string) => page.waitForSelector(`select[aria-label="Stamp"][data-armed="${art}"]`);
 const waitLayer = (page: Page, tool?: string) => page.waitForSelector(`.pw-page-host:not([hidden]) .pw-annotlayer${tool ? `[data-tool="${tool}"]` : ''}`);
 
 describe('stamps and callouts in the application', () => {
@@ -46,6 +47,7 @@ describe('stamps and callouts in the application', () => {
       await button(page, 'Comment').click();
 
       await page.getByLabel('Stamp', { exact: true }).selectOption('Approved');
+      await armed(page, 'Approved');
       await waitLayer(page, 'stamp');
       await click(page, { x: 120, y: 100 });
       await expectDirty(page, true);
@@ -57,24 +59,31 @@ describe('stamps and callouts in the application', () => {
       await dialog.getByLabel('Stamp wording', { exact: true }).fill('REVIEWED');
       await dialog.getByLabel('Stamp second line', { exact: true }).fill('José');
       await dialog.getByRole('button', { name: 'Use this stamp' }).click();
+      await armed(page, 'Custom');
       await waitLayer(page, 'stamp');
       await click(page, { x: 330, y: 100 });
       await page.waitForFunction(() => document.querySelectorAll('.pw-page-host:not([hidden]) .pw-annotlayer').length > 0);
 
       await page.getByLabel('Stamp', { exact: true }).selectOption('picture');
       await page.getByLabel('Stamp picture').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(quarters()) });
+      await armed(page, 'Picture'); // the picture is read asynchronously; placing before it is armed would use the previous stamp
       await waitLayer(page, 'stamp');
+      const keyBefore = await page.locator('.pw-page-host:not([hidden]) .pw-annotlayer').first().getAttribute('data-key');
       await click(page, { x: 500, y: 170 });
+      // the placement is committed when the document has a new state and the layer for it has been built: only then can a gesture land
+      await page.waitForFunction((k) => {
+        const l = document.querySelector<HTMLElement>('.pw-page-host:not([hidden]) .pw-annotlayer');
+        return !!l && l.dataset.key !== k && !l.classList.contains('is-busy');
+      }, keyBefore);
 
       await button(page, 'Callout').click();
       await waitLayer(page, 'callout');
-      // The page layer is rebuilt when the previous placement finishes committing; under heavy load the first drag can land on the old layer, so try once more if no text box opened.
+      // Root cause of the earlier intermittent failure: while the previous placement (the picture stamp) is still being committed the
+      // layer is marked busy and ignores pointer presses on purpose, so a drag that starts too early is dropped. Wait for the layer
+      // to be idle instead of retrying.
       const area = page.getByLabel('Text', { exact: true });
-      for (let attempt = 0; attempt < 2; attempt++) {
-        await waitLayer(page, 'callout');
-        await drag(page, { x: 60, y: 170 }, { x: 260, y: 170 });
-        if (await area.waitFor({ timeout: attempt === 0 ? 4000 : 30000 }).then(() => true, () => false)) break;
-      }
+      await page.waitForSelector('.pw-page-host:not([hidden]) .pw-annotlayer[data-tool="callout"]:not(.is-busy)');
+      await drag(page, { x: 60, y: 170 }, { x: 260, y: 170 });
       await area.waitFor();
       await page.keyboard.type('Check the date');
       await page.keyboard.press('Enter');
