@@ -56,6 +56,13 @@ Protect… can protect for recipient certificates; opening asks for a .pfx/.p12 
 ## Checkpoint: redaction adversarial set 3 (Linux only)
 32 new cases with OCR (tesseract), pdfimages, raw-pixel carving through all filters; four leaks fixed (script/XFA/untyped streams, unused resource pictures, content-stream comments, names containing the words). Redaction still NOT claimed secure; see PHASE-2-EDITING.md for limits.
 
+## Checkpoint: unused resources in Hidden data; embedded-font warning (Linux only)
+
+Hidden data can now list and remove unused pictures/fonts/other resources across the whole document (`unused-resources.ts`, option
+`unusedResources`, 6 tests). Redaction on a page with embedded fonts warns `redact-font-outlines`: font programs and ToUnicode maps
+are not rewritten, so characters used only by removed text stay recoverable from the font (recorded in `redact-fonts.test.ts`).
+Redaction is still NOT claimed secure. Windows still unverified (Merged2.pdf editing, selection highlighting).
+
 ## After an environment restart
 The workspace can restart mid-session (background shells end; files stay). Resume with: `cd /home/claude/paperwright && git status && git log -1 && git ls-remote origin refs/heads/dev/phase2-editing-continuation`. If the local branch is behind or the clone is missing, re-add the repo and check out `dev/phase2-editing-continuation`. Bash has no network or installs; run scratch scripts as `.mts` inside the repo and delete them; run the full suite in the background (`(nohup npm test > /tmp/full-suite.log 2>&1 &)`, ~20 min) and never edit `src` or tests while it runs. Unchanged rules: never touch main, no releases, no Windows claims.
 

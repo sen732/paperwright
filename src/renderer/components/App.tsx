@@ -1144,7 +1144,7 @@ export function App() {
           onConfirm={(kinds) => {
             setModal(null);
             const has = (k: (typeof kinds)[number]): boolean => kinds.includes(k);
-            runEdit({ kind: 'sanitize', metadata: has('metadata'), attachments: has('attachments'), javascript: has('javascript'), thumbnails: has('thumbnails'), comments: has('comments'), bookmarks: has('bookmarks') });
+            runEdit({ kind: 'sanitize', metadata: has('metadata'), attachments: has('attachments'), javascript: has('javascript'), thumbnails: has('thumbnails'), comments: has('comments'), bookmarks: has('bookmarks'), unusedResources: has('unusedResources') });
           }}
         />
       )}

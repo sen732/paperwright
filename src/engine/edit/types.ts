@@ -132,7 +132,7 @@ export type EditOperation =
   /** Draws annotations into the page content and removes them as annotations (pages: all when left out). */
   | { kind: 'flatten-annotations'; pages?: number[] }
   /** Removes hidden data: document information and metadata, attachments, JavaScript, thumbnails, comments, bookmarks. */
-  | { kind: 'sanitize'; metadata: boolean; attachments: boolean; javascript: boolean; thumbnails: boolean; comments: boolean; bookmarks: boolean }
+  | { kind: 'sanitize'; metadata: boolean; attachments: boolean; javascript: boolean; thumbnails: boolean; comments: boolean; bookmarks: boolean; /** Pictures, fonts and other resources nothing draws. */ unusedResources?: boolean }
   /** Permanently removes whatever is under the marked areas (text, picture pixels, shapes, comments) and paints them over. Areas are points on the displayed page from its top-left. */
   | { kind: 'redact'; areas: Array<{ page: number; rects: Array<{ x: number; y: number; width: number; height: number }> }>; color?: { r: number; g: number; b: number } }
   /** Sets form field values by field name (text, checkbox true/false, radio/dropdown option, list box options) and redraws the fields. */

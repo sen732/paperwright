@@ -518,13 +518,13 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
     }
     case 'sanitize': {
-      const chosen = { metadata: op.metadata, attachments: op.attachments, javascript: op.javascript, thumbnails: op.thumbnails, comments: op.comments, bookmarks: op.bookmarks };
+      const chosen = { metadata: op.metadata, attachments: op.attachments, javascript: op.javascript, thumbnails: op.thumbnails, comments: op.comments, bookmarks: op.bookmarks, unusedResources: op.unusedResources === true };
       if (!Object.values(chosen).some(Boolean)) throw invalidSelection('choose what to remove');
       const removed = sanitizeDocument(doc, chosen);
       const total = Object.values(removed).reduce((a, b) => a + (b ?? 0), 0);
       if (total === 0) throw invalidSelection('none of the chosen kinds of hidden data is in this document');
       warnings.push({ code: 'sanitized', message: `Removed ${total} piece${total === 1 ? '' : 's'} of hidden data.` });
-      return { leaves: refs, pageMap: identity, inPlace: true, changed: chosen.comments || chosen.thumbnails ? identity : [], warnings };
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: chosen.comments || chosen.thumbnails || chosen.unusedResources ? identity : [], warnings };
     }
     case 'redact': {
       if (!Array.isArray(op.areas) || op.areas.length === 0 || op.areas.length > 5000) throw invalidSelection('mark at least one area to redact');

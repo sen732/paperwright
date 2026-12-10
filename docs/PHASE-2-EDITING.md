@@ -493,3 +493,28 @@ Five statements are kept apart, in code, report and UI; none implies another:
 - **Real leaks found and fixed**: (1) words in a script, form-data (XFA) or other data stream were not looked for: redaction now refuses and names "a script, form data or other data stream" (page content, pictures, forms, fonts, profiles excluded); (2) a picture the page no longer draws but still lists in its resources (an earlier "delete") stayed in the file: resources of a redacted page that its content does not draw are dropped (unless a drawn form inherits the page's resources); (3) `%` comments in a content stream could quote removed text: redacted pages are rewritten as their operations alone; (4) resource names and font names that contain the words are refused.
 - **Limits, stated plainly**: OCR proves only what OCR can read; unused pictures are dropped only on pages that are redacted (not on other pages, and not offered yet by Hidden data); font programs keep the outlines of subsetted glyphs; text recorded in producer-specific private data is only found when stored as readable strings; no Acrobat/Word/InDesign-made corpus. Redaction is still **not** claimed secure.
 
+
+
+## Hidden data: unused pictures and resources; embedded-font findings
+
+**Unused resources (whole document).** Hidden data has a new kind, "unused pictures, fonts or other resources that nothing draws"
+(`src/engine/edit/unused-resources.ts`). It looks at every page, every form a page draws (nested forms too) and the appearance
+streams of comments and form fields, and lists resources (pictures and forms, fonts, graphics states, patterns, shadings, colour
+spaces, property lists) that the content never names. Removal gives the page (or form) its own copy of the resource dictionary
+without them, so a dictionary shared with other pages is never changed for those pages; the objects only they used are dropped when
+the file is written. Deliberately conservative: a page whose content cannot be parsed, a page whose resources are inherited from
+the page tree, and any page where a drawn form or Type 3 font has no resources of its own (it would use the page's) are left alone;
+inline images keep colour spaces. Tests (`tests/engine/unused-resources.test.ts`, 6): listing counts; raw-byte carving through all
+filters proves the unused pixels are gone and the drawn pictures stay; qpdf --check; poppler renders byte-identical before and after;
+object-stream files; a page with unreadable content; shared resource dictionaries; forms that inherit page resources.
+Limits: this is name-based, not a proof that a picture is semantically unused (a name built by other means does not exist in PDF, but
+a producer that relies on non-standard behaviour could be mis-judged); it does not cover pictures held by other structures (patterns
+whose content draws pictures are treated as used if named); it is opt-in in the Hidden data dialog, not automatic.
+
+**Embedded fonts (findings).** Using reportlab-made DejaVu subsets inspected with python fontTools and pikepdf: the subset keeps
+outlines for every character the producer included (reportlab keeps the whole ASCII range, so letters of a secret are not
+identifying), glyph names are `glyphNNNNN` (post format 3, no readable names), and `ToUnicode` maps one entry per code, not in text
+order, so no word or sentence can be read from either. **But** characters used only by removed text (the fixture uses Armenian and
+Greek letters) remain in the font program and in `ToUnicode` after redaction. Paperwright does not rewrite font programs or
+`ToUnicode` maps, so it now emits the warning `redact-font-outlines` whenever text is removed from a page that uses an embedded
+font. That is a recorded residual risk, not secure removal. `tests/engine/redact-fonts.test.ts` pins this behaviour.

@@ -480,6 +480,31 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
     }
     if (g.glyphs.some((gl) => hit(gl, areas))) throw refuse('text under the area could not be removed, so nothing was changed');
   }
+  if (outcome.glyphs > 0 && pageHasEmbeddedFont(doc, leaf)) {
+    warnings.push({
+      code: 'redact-font-outlines',
+      message:
+        'This page uses embedded fonts. The removed text is gone, but a font file can still hold the shapes of the characters it used, including characters that appear nowhere else in the document. Paperwright does not rewrite font files; treat very rare characters in the removed text as still recoverable from the font.',
+    });
+  }
   if (lineAdvanceWarning) warnings.push({ code: 'redact-line-removed', message: 'Some text was set with a command that moves to a new line first; those lines were removed whole, and text that followed them may have moved.' });
   return outcome;
+}
+
+/** Whether any font the page lists carries an embedded font program (directly or through a CID font). */
+function pageHasEmbeddedFont(doc: PDFDocument, leaf: PDFDict): boolean {
+  const ctx = doc.context;
+  const carries = (font: PDFDict | undefined, depth = 0): boolean => {
+    if (!font || depth > 3) return false;
+    const descriptor = dictOf(ctx, font.get(N('FontDescriptor')));
+    if (descriptor && (descriptor.has(N('FontFile')) || descriptor.has(N('FontFile2')) || descriptor.has(N('FontFile3')))) return true;
+    return items(arrayOf(ctx, font.get(N('DescendantFonts')))).some((d) => carries(dictOf(ctx, d), depth + 1));
+  };
+  let node: PDFDict | undefined = leaf;
+  for (let i = 0; node && i < 40; i++) {
+    const fonts = dictOf(ctx, dictOf(ctx, node.get(N('Resources')))?.get(N('Font')));
+    if (fonts) return [...fonts.entries()].some(([, v]) => carries(dictOf(ctx, v)));
+    node = dictOf(ctx, node.get(N('Parent')));
+  }
+  return false;
 }

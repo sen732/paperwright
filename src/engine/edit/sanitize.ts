@@ -5,6 +5,7 @@
  */
 
 import { PDFArray, PDFDict, PDFName, PDFRawStream, PDFRef, PDFStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
+import { dropUnusedResources, unusedResources } from './unused-resources';
 import { N, arrayOf, dictOf, items, nameOf, resolve } from './pdf-objects';
 
 export interface SanitizeOptions {
@@ -14,6 +15,8 @@ export interface SanitizeOptions {
   thumbnails: boolean;
   comments: boolean;
   bookmarks: boolean;
+  /** Pictures, forms, fonts and other resources that no page, form or comment draws. */
+  unusedResources?: boolean;
 }
 export type HiddenKind = keyof SanitizeOptions;
 export interface HiddenItem {
@@ -100,6 +103,8 @@ export function inspectHidden(doc: PDFDocument): HiddenItem[] {
   if (comments > 0) out.push({ kind: 'comments', label: `${comments} comment${comments === 1 ? '' : 's'} and mark${comments === 1 ? '' : 's'}`, count: comments });
   const outlines = dictOf(ctx, catalog.get(N('Outlines')));
   if (outlines) out.push({ kind: 'bookmarks', label: 'Bookmarks', count: 1 });
+  const unused = unusedResources(doc);
+  if (unused > 0) out.push({ kind: 'unusedResources', label: `${unused} unused picture${unused === 1 ? '' : 's'}, font${unused === 1 ? '' : 's'} or other resource${unused === 1 ? '' : 's'} that nothing draws (they show nothing but can still hold content that was "deleted")`, count: unused });
   return out;
 }
 
@@ -161,6 +166,10 @@ export function sanitizeDocument(doc: PDFDocument, options: SanitizeOptions): Pa
   if (options.bookmarks && catalog.has(N('Outlines'))) {
     catalog.delete(N('Outlines'));
     bump('bookmarks');
+  }
+  if (options.unusedResources) {
+    const n = dropUnusedResources(doc);
+    if (n > 0) bump('unusedResources', n);
   }
   void PDFArray;
   void PDFRef;
