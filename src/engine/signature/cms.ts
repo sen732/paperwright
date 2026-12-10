@@ -112,6 +112,8 @@ export interface CmsCheck {
   /** A /SigningCertificateV2 attribute was present (it is not checked against the certificate). */
   hasSigningCertificateAttribute: boolean;
   hasRevocationArchive: boolean;
+  /** The Adobe revocation-information attribute (OCSP responses and CRLs the signer embedded), as read. */
+  revocationArchive: Asn1 | null;
 }
 export interface TimestampCheck {
   valid: boolean;
@@ -129,16 +131,16 @@ export async function checkCms(der: Uint8Array, content: Uint8Array | null): Pro
   try {
     cms = parseCms(der);
   } catch (e) {
-    return { valid: false, problem: (e as Error).message, certificates: [], digest: 'SHA-256', hasSigningCertificateAttribute: false, hasRevocationArchive: false };
+    return { valid: false, problem: (e as Error).message, certificates: [], digest: 'SHA-256', hasSigningCertificateAttribute: false, hasRevocationArchive: false, revocationArchive: null };
   }
   const signer = cms.signers[0];
-  const base = { certificates: cms.certificates, hasSigningCertificateAttribute: false, hasRevocationArchive: false };
+  const base = { certificates: cms.certificates, hasSigningCertificateAttribute: false, hasRevocationArchive: false, revocationArchive: null as Asn1 | null };
   if (!signer) return { ...base, valid: false, problem: 'the signature has no signer', digest: 'SHA-256' };
   const digest = HASH_BY_OID[signer.digestOid];
   if (!digest) return { ...base, valid: false, problem: `the digest algorithm ${signer.digestOid} is not supported`, digest: 'SHA-256' };
   const cert = findSignerCertificate(cms.certificates, signer.sid);
   const attrsOf = signer.signedAttrs;
-  const result: CmsCheck = { ...base, valid: false, digest, hasSigningCertificateAttribute: attribute(attrsOf, CMS_OIDS.signingCertificateV2) !== null, hasRevocationArchive: attribute(attrsOf, CMS_OIDS.revocationArchival) !== null };
+  const result: CmsCheck = { ...base, valid: false, digest, hasSigningCertificateAttribute: attribute(attrsOf, CMS_OIDS.signingCertificateV2) !== null, hasRevocationArchive: attribute(attrsOf, CMS_OIDS.revocationArchival) !== null, revocationArchive: attribute(attrsOf, CMS_OIDS.revocationArchival)?.[0] ?? null };
   if (!cert) return { ...result, problem: "the signer's certificate is not in the signature" };
   result.signer = cert;
   const signed = content ?? cms.content;

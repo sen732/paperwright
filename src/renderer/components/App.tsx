@@ -973,6 +973,15 @@ export function App() {
               return 'That file is not a certificate.';
             }
           }}
+          onAddValidation={async (files) => {
+            const outcome = await controller.addValidation(activeId, await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer()))));
+            if (outcome.ok) {
+              setModal(null);
+              store.setNotice(outcome.summary);
+              return null;
+            }
+            return outcome.message === '' ? null : outcome.message;
+          }}
           onUntrust={(fp) => {
             void removeTrusted(fp).then(async () => {
               setTrustedList(await describeTrusted());

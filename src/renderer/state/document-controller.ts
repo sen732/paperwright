@@ -22,6 +22,7 @@ import { isEncrypted } from '../../engine/security/document';
 import { isFailure, openFileBytes, scanSignatures, unlockWithPrompts } from './open-files';
 import { readCredentials } from '../../engine/signature/pkcs12';
 import { signPdf } from '../../engine/signature/sign-pdf';
+import { addValidationData, sortValidationFiles } from '../../engine/signature/ltv-write';
 import type { HashName } from '../../engine/signature/x509';
 
 /** New passwords and permissions for a document or a file made from protected material. */
@@ -462,6 +463,27 @@ export class DocumentController {
       });
       const ok = await this.exportAndOpen(signed.bytes, `${baseName(doc.name)} (signed)`);
       return ok ? { ok: true } : { ok: false, message: '' };
+    } catch (error) {
+      return { ok: false, message: messageOf(error) };
+    }
+  }
+
+  /**
+   * Adds certificates, OCSP responses and CRLs from files the reader chose to the document security store (an incremental
+   * update: earlier signatures stay valid) and opens the result as a copy. The data is embedded, not vouched for: the
+   * signatures dialog reports separately whether it checks out.
+   */
+  async addValidation(id: string, files: readonly Uint8Array[]): Promise<{ ok: true; summary: string } | { ok: false; message: string }> {
+    const doc = this.store.get(id);
+    if (!doc?.edit) return { ok: false, message: 'This document cannot be changed.' };
+    if (doc.savesProtected) return { ok: false, message: 'This document is password protected: validation data cannot be added to it here.' };
+    const sorted = sortValidationFiles(files);
+    if (sorted.certificates.length + sorted.ocsps.length + sorted.crls.length === 0) return { ok: false, message: 'None of the chosen files is a certificate, an OCSP response or a revocation list (CRL).' };
+    try {
+      const added = await addValidationData(doc.edit.bytes, { certificates: sorted.certificates, ocsps: sorted.ocsps, crls: sorted.crls });
+      const ok = await this.exportAndOpen(added.bytes, `${baseName(doc.name)} (validation data)`);
+      if (!ok) return { ok: false, message: '' };
+      return { ok: true, summary: `Added ${added.added.certificates} certificates, ${added.added.ocsps} OCSP responses and ${added.added.crls} revocation lists.${sorted.unrecognised ? ` ${sorted.unrecognised} item(s) were not recognised and were left out.` : ''}` };
     } catch (error) {
       return { ok: false, message: messageOf(error) };
     }

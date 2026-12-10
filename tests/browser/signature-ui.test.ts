@@ -84,6 +84,10 @@ describe('digital signatures in the application', () => {
       fs.writeFileSync(junk, 'nothing');
       await dialog.getByLabel('Certificate to trust').setInputFiles(junk);
       await dialog.getByText('That file is not a certificate.').waitFor();
+      // Validation data: the long-term-validation line is there, and a file that is none of the three kinds is refused.
+      await checks.getByTestId('validation-data').getByText(/independently verified: no/).waitFor();
+      await dialog.getByLabel('Validation data files').setInputFiles(junk);
+      await dialog.getByText('None of the chosen files is a certificate, an OCSP response or a revocation list').waitFor();
       await dialog.getByRole('button', { name: 'Stop trusting Paperwright Test Root' }).click();
       await dialog.getByText('Intact, but the signer is not trusted').waitFor();
       assert.deepEqual(app.problems, []);

@@ -9,7 +9,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStrea
 import { N, arrayOf, dictOf, items, nameOf, resolve } from '../edit/pdf-objects';
 
 /** What a later revision did, in the terms a certified document's permission levels (DocMDP) are written in. */
-export type ChangeKind = 'signature' | 'form-fill' | 'annotation';
+export type ChangeKind = 'signature' | 'form-fill' | 'annotation' | 'validation-data';
 
 export interface UpdateAnalysis {
   /** Nothing differs from the signed revision other than additions that signing makes. */
@@ -57,11 +57,31 @@ export async function analyzeUpdates(bytes: Uint8Array, signedEnd: number): Prom
   }
   const other: string[] = [];
   const kinds = new Set<ChangeKind>();
+  // The document security store (/DSS): certificates, OCSP responses and CRLs. Adding them changes nothing a signer saw.
+  const dssKeys = new Set<string>();
+  {
+    const walk = (o: PDFObject | undefined, depth: number): void => {
+      if (!o || depth > 6) return;
+      if (o instanceof PDFRef) {
+        const key = `${o.objectNumber} ${o.generationNumber}`;
+        if (dssKeys.has(key)) return;
+        dssKeys.add(key);
+        walk(a.lookup(o), depth + 1);
+      } else if (o instanceof PDFArray) for (const x of o.asArray()) walk(x, depth + 1);
+      else if (o instanceof PDFDict) for (const k of o.keys()) walk(o.get(k), depth + 1);
+    };
+    walk(after.catalog.get(N('DSS')), 0);
+  }
   if (added.size + changed.size === 0) other.push('extra data was appended after the signature');
   const addedOk = new Set<string>(); // signatures and the drawings, fonts and tables that come with them
   const addedAnnot = new Set<string>(); // new comments and other annotations that are not form fields
   const addedSig = new Set<string>();
   for (const [key, obj] of added) {
+    if (dssKeys.has(key)) {
+      addedOk.add(key);
+      kinds.add('validation-data');
+      continue;
+    }
     const d = obj instanceof PDFStream ? obj.dict : obj instanceof PDFDict ? obj : null;
     const type = d ? nameOf(a, d.get(N('Type')))?.decodeText() : undefined;
     const sub = d ? nameOf(a, d.get(N('Subtype')))?.decodeText() : undefined;
@@ -123,12 +143,17 @@ export async function analyzeUpdates(bytes: Uint8Array, signedEnd: number): Prom
   };
   const pageKeys = new Set(after.getPages().map((p) => `${p.ref.objectNumber} ${p.ref.generationNumber}`));
   for (const [key, { old, now }] of changed) {
+    if (dssKeys.has(key)) {
+      kinds.add('validation-data');
+      continue;
+    }
     const oldD = old instanceof PDFDict ? old : undefined;
     const newD = now instanceof PDFDict ? now : undefined;
     const sub = newD ? nameOf(a, newD.get(N('Subtype')))?.decodeText() : undefined;
     const ft = newD ? nameOf(a, newD.get(N('FT')))?.decodeText() : undefined;
     const num = key.split(' ')[0];
     if (key === rootKey && oldD && newD) {
+      if (text(oldD.get(N('DSS'))) !== text(newD.get(N('DSS')))) kinds.add('validation-data');
       const catalogOk = sameExcept(oldD, newD, ['AcroForm', 'Perms', 'DSS', 'Extensions']) && (acroRef instanceof PDFRef ? text(oldD.get(N('AcroForm'))) === text(newD.get(N('AcroForm'))) : acroOk(dictOf(b, oldD.get(N('AcroForm'))), dictOf(a, newD.get(N('AcroForm')))));
       if (!catalogOk) other.push('the document catalog was changed');
     } else if (key === acroKey && oldD && newD) {
@@ -152,6 +177,6 @@ export async function analyzeUpdates(bytes: Uint8Array, signedEnd: number): Prom
   void resolve;
   void items;
   void arrayOf;
-  const only = other.length === 0 && [...kinds].every((k) => k === 'signature');
+  const only = other.length === 0 && [...kinds].every((k) => k === 'signature' || k === 'validation-data');
   return { onlySignatures: only, changedObjects: added.size + changed.size, other, kinds: [...kinds] };
 }

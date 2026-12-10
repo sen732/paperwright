@@ -5,7 +5,7 @@ import type { TrustedInfo } from '../state/trust-store';
 import { Dialog } from './Dialog';
 
 const VERDICT_LABEL: Record<Verdict, string> = {
-  valid: 'Intact and signer trusted (revocation not checked)',
+  valid: 'Intact and signer trusted',
   'valid-untrusted': 'Intact, but the signer is not trusted',
   modified: 'Document changed after signing',
   invalid: 'Not valid',
@@ -24,6 +24,26 @@ const TRUST_LABEL: Record<string, string> = {
   unchecked: 'Not checked',
 };
 
+const REVOCATION_SHORT: Record<SignatureReport['revocation'], string> = {
+  'not-checked': 'revocation not checked',
+  good: 'embedded revocation data: not revoked',
+  revoked: 'embedded revocation data: REVOKED',
+  inconclusive: 'revocation data does not settle it',
+};
+
+function revocationLine(r: SignatureReport): string {
+  switch (r.revocation) {
+    case 'not-checked':
+      return 'Revocation: not checked (offline, and the file carries no revocation data), so a revoked certificate would not be noticed';
+    case 'good':
+      return 'Revocation: embedded OCSP/CRL data, signed by the issuer or an authorised responder, says no certificate of the chain was revoked (this does not make the signer trusted)';
+    case 'revoked':
+      return 'Revocation: embedded, checked data says a certificate of the chain was REVOKED';
+    default:
+      return 'Revocation: the file carries revocation data, but it does not establish the status of every certificate of the chain';
+  }
+}
+
 const when = (iso: string | null): string => {
   if (!iso) return 'not stated';
   const d = new Date(iso);
@@ -36,9 +56,11 @@ export function SignaturesDialog(props: {
   trusted: readonly TrustedInfo[];
   onTrustFile(file: File): Promise<string | null>;
   onUntrust(fingerprint: string): void;
+  onAddValidation(files: File[]): Promise<string | null>;
   onClose(): void;
 }) {
   const [message, setMessage] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   return (
     <Dialog title="Digital signatures" testId="signatures-dialog" onCancel={props.onClose} actions={<button type="button" onClick={props.onClose} data-autofocus>Close</button>}>
       {props.reports === undefined && <p>Checking…</p>}
@@ -46,7 +68,7 @@ export function SignaturesDialog(props: {
       <ul className="pw-signatures">
         {props.reports?.map((r, i) => (
           <li key={`${r.fieldName}-${i}`} data-verdict={r.verdict}>
-            <strong>{r.fieldName || 'Signature'}</strong>: <span className="pw-verdict">{VERDICT_LABEL[r.verdict]}</span>
+            <strong>{r.fieldName || 'Signature'}</strong>: <span className="pw-verdict">{VERDICT_LABEL[r.verdict]}{r.verdict === 'valid' ? ` (${REVOCATION_SHORT[r.revocation]})` : ''}</span>
             <div>{r.summary}</div>
             {r.signer && (
               <dl>
@@ -66,9 +88,14 @@ export function SignaturesDialog(props: {
                   <ul className="pw-sigchecks" data-testid="signature-checks">
                     <li>Cryptographic signature: {r.integrity ? 'correct for the bytes it covers' : 'does not match the bytes it covers'}</li>
                     <li>Certificate chain: {TRUST_LABEL[r.trust] ?? r.trust}</li>
-                    <li>Revocation: not checked (offline), so a revoked certificate would not be noticed</li>
+                    <li>{revocationLine(r)}</li>
+                    {r.validation && (
+                      <li data-testid="validation-data">
+                        Long-term validation data: embedded {r.validation.embedded.certificates} certificates, {r.validation.embedded.ocsps + r.validation.embedded.inSignature.ocsps} OCSP responses, {r.validation.embedded.crls + r.validation.embedded.inSignature.crls} revocation lists{r.validation.embedded.vriEntry ? ' (with an entry for this signature)' : ''}{r.validation.embedded.addedAfterSigning ? ', added after signing' : ''}; cryptographically checked: OCSP {r.validation.dataChecked.ocsp.verified} of {r.validation.dataChecked.ocsp.total}, CRL {r.validation.dataChecked.crl.verified} of {r.validation.dataChecked.crl.total}; independently verified: no (nothing outside Paperwright has judged this file)
+                      </li>
+                    )}
                     <li>Timestamp: {!r.timestamp ? "none; the signing time is only what the signer's computer stated" : !r.timestamp.valid ? `token not valid${r.timestamp.problem ? `: ${r.timestamp.problem}` : ''}` : r.timestamp.authority === 'trusted' ? `token correct for this signature, by ${r.timestamp.authorityName ?? 'an authority'} that you trust (${when(r.timestamp.time)})` : `token correct for this signature, but its authority${r.timestamp.authorityName ? ` (${r.timestamp.authorityName})` : ''} is not trusted (${TRUST_LABEL[r.timestamp.authority] ?? r.timestamp.authority}), so its time is not relied on`}</li>
-                    <li>Changes after signing: {r.coversWholeFile ? 'none' : r.laterChanges === 'signatures-only' ? 'only other signatures were added' : r.laterChanges === 'permitted' ? 'changed in ways the certification allows (not covered by the signature)' : r.laterChanges === 'other' ? 'the document was changed or extended' : 'the signature does not cover the whole file'}</li>
+                    <li>Changes after signing: {r.coversWholeFile ? 'none' : r.laterChanges === 'signatures-only' ? 'only other signatures were added' : r.laterChanges === 'validation-data' ? 'only validation data (certificates, OCSP, CRLs) was added; it does not change what was signed' : r.laterChanges === 'permitted' ? 'changed in ways the certification allows (not covered by the signature)' : r.laterChanges === 'other' ? 'the document was changed or extended' : 'the signature does not cover the whole file'}</li>
                     <li>Document permissions (DocMDP): {!r.docMdp ? 'this is not a certifying signature, so it sets no permissions' : `certification level ${r.docMdp.level} (${r.docMdp.level === 1 ? 'no changes allowed' : r.docMdp.level === 2 ? 'form filling and signing allowed' : 'form filling, signing and comments allowed'}): ${r.docMdp.status === 'respected' ? 'respected' : r.docMdp.status === 'violated' ? 'VIOLATED' : 'could not be evaluated'}. ${r.docMdp.detail}`}</li>
                   </ul>
                 </dd>
@@ -109,6 +136,32 @@ export function SignaturesDialog(props: {
         />
       </label>
       {message && <p className="pw-error">{message}</p>}
+      {props.reports && props.reports.some((r) => r.verdict !== 'unsigned') && (
+        <>
+          <h3>Validation data</h3>
+          <p className="pw-hint">
+            Paperwright never goes online. Obtain certificates, OCSP responses and revocation lists (CRLs) from the certificate authority, then add them here: they are stored in the document without touching existing signatures. Adding data does not make it
+            valid. The checks above say, separately, whether the data is signed by the right issuer, whether the chain is trusted and whether it settles revocation.
+          </p>
+          <label>
+            Add validation data (certificates, OCSP responses, CRLs)
+            <input
+              type="file"
+              multiple
+              aria-label="Validation data files"
+              accept=".cer,.crt,.pem,.der,.crl,.ocsp,.ors,.resp"
+              onChange={async (e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (files.length === 0) return;
+                setNote(null);
+                setMessage(await props.onAddValidation(files));
+              }}
+            />
+          </label>
+          {note && <p role="status">{note}</p>}
+        </>
+      )}
     </Dialog>
   );
 }

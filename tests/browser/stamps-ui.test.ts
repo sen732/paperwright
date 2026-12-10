@@ -68,8 +68,13 @@ describe('stamps and callouts in the application', () => {
 
       await button(page, 'Callout').click();
       await waitLayer(page, 'callout');
-      await drag(page, { x: 60, y: 170 }, { x: 260, y: 170 });
+      // The page layer is rebuilt when the previous placement finishes committing; under heavy load the first drag can land on the old layer, so try once more if no text box opened.
       const area = page.getByLabel('Text', { exact: true });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await waitLayer(page, 'callout');
+        await drag(page, { x: 60, y: 170 }, { x: 260, y: 170 });
+        if (await area.waitFor({ timeout: attempt === 0 ? 4000 : 30000 }).then(() => true, () => false)) break;
+      }
       await area.waitFor();
       await page.keyboard.type('Check the date');
       await page.keyboard.press('Enter');

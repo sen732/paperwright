@@ -47,8 +47,13 @@ Standard, custom-wording and picture stamps (upright on turned pages) and FreeTe
 ## Checkpoint: certificate-based encryption, engine only (Linux only)
 Adobe.PubSec (s5, AES-128/256, RSA recipients) create and open in the engine, with OpenSSL-checked CMS and an independently re-derived file key; 21 tests. Experimental: not verified with Acrobat or any other reader, no UI yet. Next: UI for it, then LTV/DSS.
 
+## Checkpoint: LTV/DSS (Linux only)
+Reads and writes /DSS and /VRI, parses and cryptographically checks OCSP responses and CRLs (OpenSSL as oracle), and reports embedded / data-checked / trust / revocation / independently-verified separately; Signatures dialog gets the line and "Add validation data". Revocation is `good` only from verified, fresh data; never from embedded data alone. Not done: DocTimeStamp/LTA, Acrobat interoperability. Next: certificate-encryption UI, more redaction tests.
+
 ## Build and verify
 `npm ci`, `npm test` (bounded runner `scripts/run-tests.ts`, fails on skips), typechecks as above, `npm run build`. Browser tests need Chromium (Playwright); fixtures validate with qpdf, poppler and pdf.js. Bash in the assistant workspace has no network.
+
+Flaky test note (2026-12-10, LTV run): `tests/browser/stamps-ui.test.ts` failed once in a full run (callout drag did not open the text box) and reproduced 1 in ~10 under 4 busy-loop processes; the test now retries the drag once if no text box opens. Full run otherwise 993/994 with all else green; that file alone passes. Possible real cause: the page layer is rebuilt right after the previous placement commits.
 
 Flaky test note (2026-12-10): the full run for the XFDF checkpoint (928/929) failed the same bookmarks test once more ("timed out waiting for the name to revert"; rows showed the renamed bookmark with the add already undone, which fits an Undo that ran before the rename was applied); it then passed 3/3 alone and 6/6 under CPU load. Cause still not proven; not hidden.
 

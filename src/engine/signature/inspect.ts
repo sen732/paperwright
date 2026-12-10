@@ -8,6 +8,7 @@ import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, PDFString, type PD
 import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, resolve, textOf } from '../edit/pdf-objects';
 import { checkCms, type TimestampCheck } from './cms';
 import { analyzeUpdates } from './updates';
+import { archivedRevocation, assessValidation, readValidationStore, vriKey, type RevocationStatus, type ValidationReport, type ValidationStore } from './ltv';
 import { certificateSignedBy, fingerprint, parseCertificate, type Certificate } from './x509';
 
 export interface FoundSignature {
@@ -164,10 +165,15 @@ export interface SignatureReport {
    */
   timestamp: { valid: boolean; time: string; authority: TrustStatus; authorityName?: string; problem?: string } | null;
   certificationLevel: number | null;
-  /** Revocation is never checked offline. */
-  revocation: 'not-checked';
+  /**
+   * What embedded, checked revocation data says about the certificate chain; 'not-checked' when none is embedded (Paperwright never
+   * goes online). Separate from `trust`, and never established by data that was not cryptographically checked.
+   */
+  revocation: RevocationStatus;
+  /** The long-term validation data in the file and what was done with it. */
+  validation?: ValidationReport;
   /** What came after the signed revision, when the signature does not reach the end of the file. */
-  laterChanges?: 'signatures-only' | 'permitted' | 'other';
+  laterChanges?: 'signatures-only' | 'validation-data' | 'permitted' | 'other';
   /**
    * The document permissions a certifying signature sets (DocMDP), and whether the changes made after it respect them.
    * 'not-evaluated' when the later revisions could not be analysed.
@@ -253,11 +259,12 @@ export async function verifySignatures(bytes: Uint8Array, options: VerifyOptions
   }
   const now = options.now ?? new Date();
   const reports: SignatureReport[] = [];
-  for (const sig of found) reports.push(await verifyOne(bytes, sig, trusted, now));
+  const store = await readValidationStore(bytes);
+  for (const sig of found) reports.push(await verifyOne(bytes, sig, trusted, now, store));
   return reports;
 }
 
-async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certificate[], now: Date): Promise<SignatureReport> {
+async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certificate[], now: Date, store: ValidationStore): Promise<SignatureReport> {
   const base: SignatureReport = {
     fieldName: sig.fieldName,
     page: sig.page,
@@ -317,7 +324,29 @@ async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certif
   out.chain = chain.chain.map((x) => x.commonName);
   notes.push(...chain.notes);
   if (!stampTrusted && signer && now > signer.notAfter && chain.status !== 'expired') notes.push("The signer's certificate has expired since.");
-  notes.push('Whether the certificate was revoked is not checked (Paperwright works offline).');
+  const stampTime = stampTrusted && tsr?.time ? tsr.time : null;
+  const claimed = cms.signingTime ?? (sig.signedTime ? parseSigDate(sig.signedTime) : null);
+  const storeAtSigning = coversWholeFile ? store : await readValidationStore(bytes.subarray(0, c + d));
+  const archived = archivedRevocation(cms.revocationArchive);
+  const validation = await assessValidation({
+    chain: chain.chain,
+    chainTrusted: chain.status === 'trusted',
+    store,
+    storeAtSigning,
+    key: await vriKey(sig.contents),
+    inSignature: archived,
+    extraCertificates: [...cms.certificates, ...(tsr?.certificates ?? [])],
+    referenceTime: stampTime ?? claimed,
+    timeBasis: stampTime ? 'trusted-timestamp' : 'signer-claim',
+    now,
+  });
+  out.validation = validation;
+  out.revocation = validation.revocation;
+  if (validation.revocation === 'not-checked') notes.push('Whether the certificate was revoked is not checked: the file carries no revocation data and Paperwright works offline.');
+  else if (validation.revocation === 'good') notes.push('Embedded revocation data was checked and says no certificate of the chain was revoked (see the validation details; this is separate from trust).');
+  else if (validation.revocation === 'revoked') notes.push('Embedded revocation data says a certificate of the chain was REVOKED.');
+  else notes.push('The file carries revocation data, but it does not establish the status of every certificate of the chain.');
+  notes.push(...validation.notes);
   if (!tsr) notes.push('The signing time comes from the signer\'s own computer: there is no trusted timestamp.');
   else if (!stampTrusted) notes.push('There is no trusted timestamp: the signing time shown is only what the signer\'s computer stated.');
   out.notes = notes;
@@ -328,10 +357,10 @@ async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certif
   if (level !== null) out.docMdp = { level, status: 'respected', detail: 'No changes were made after the document was certified.' };
   if (!coversWholeFile) {
     const update = await analyzeUpdates(bytes, c + d);
-    const kindWords = (): string => [update.kinds.includes('signature') ? 'signatures were added' : '', update.kinds.includes('form-fill') ? 'form fields were filled in' : '', update.kinds.includes('annotation') ? 'comments or annotations were changed' : ''].filter(Boolean).join(', ');
+    const kindWords = (): string => [update.kinds.includes('validation-data') ? 'validation data was added' : '', update.kinds.includes('signature') ? 'signatures were added' : '', update.kinds.includes('form-fill') ? 'form fields were filled in' : '', update.kinds.includes('annotation') ? 'comments or annotations were changed' : ''].filter(Boolean).join(', ');
     if (level !== null) {
       // The certifying signature says which later changes it allows: 1 none, 2 form filling and signing, 3 also annotations.
-      const allowed = new Set<string>(level === 1 ? [] : level === 2 ? ['signature', 'form-fill'] : ['signature', 'form-fill', 'annotation']);
+      const allowed = new Set<string>(level === 1 ? ['validation-data'] : level === 2 ? ['signature', 'form-fill', 'validation-data'] : ['signature', 'form-fill', 'annotation', 'validation-data']);
       const disallowed = update.kinds.filter((k) => !allowed.has(k));
       if (update.changedObjects < 0) out.docMdp = { level, status: 'not-evaluated', detail: 'The changes made after certification could not be analysed.' };
       else if (update.other.length > 0 || disallowed.length > 0) out.docMdp = { level, status: 'violated', detail: `The certification allows ${level === 1 ? 'no changes' : level === 2 ? 'form filling and signing' : 'form filling, signing and comments'}, but ${[kindWords(), update.other.length > 0 ? `other parts were changed (${update.other.slice(0, 3).join('; ')})` : ''].filter(Boolean).join(' and ')}.` };
@@ -339,9 +368,9 @@ async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certif
       permittedLater = out.docMdp.status === 'respected' && update.changedObjects > 0;
     }
     laterSignaturesOnly = update.onlySignatures && level !== 1;
-    out.laterChanges = permittedLater ? 'permitted' : update.onlySignatures ? 'signatures-only' : 'other';
+    out.laterChanges = permittedLater ? 'permitted' : update.onlySignatures ? (update.kinds.length > 0 && update.kinds.every((k) => k === 'validation-data') ? 'validation-data' : 'signatures-only') : 'other';
     if (permittedLater) notes.push(`This certified document was changed after certification, within what its certification allows (${kindWords()}). What those changes say is not covered by the signature.`);
-    else if (laterSignaturesOnly) notes.push('Signatures were added after this one. They do not change what was signed.');
+    else if (laterSignaturesOnly) notes.push(update.kinds.length === 1 && update.kinds[0] === 'validation-data' ? 'Validation data (certificates, OCSP responses or CRLs) was added after signing. It does not change what was signed, and it is not itself a proof of validity.' : 'Signatures were added after this one. They do not change what was signed.');
     else if (update.onlySignatures) notes.push('This document was certified so that no changes are allowed, but signatures were added after it.');
     else notes.push(`Changed after signing: ${[kindWords(), ...update.other.slice(0, 4)].filter(Boolean).join('; ')}${update.other.length > 4 ? '; and more' : ''}.`);
     if (out.docMdp?.status === 'violated') notes.push(`Certification (DocMDP): ${out.docMdp.detail}`);
@@ -353,12 +382,22 @@ async function verifyOne(bytes: Uint8Array, sig: FoundSignature, trusted: Certif
     out.summary = `The signature matches what was signed, but the document was changed after it was signed${out.docMdp?.status === 'violated' ? ', in a way its certification does not allow' : ''}.`;
   } else if (identity) {
     out.verdict = 'valid';
-    out.summary = `Signed by ${signer?.commonName}, whose certificate chains to one you trust. ${since} Revocation was not checked.`;
+    out.summary = `Signed by ${signer?.commonName}, whose certificate chains to one you trust. ${since} ${out.revocation === 'good' ? 'Embedded revocation data says it was not revoked.' : out.revocation === 'revoked' ? 'Embedded revocation data says a certificate was REVOKED.' : out.revocation === 'inconclusive' ? 'The embedded revocation data does not settle whether it was revoked.' : 'Revocation was not checked.'}`;
   } else {
     out.verdict = 'valid-untrusted';
     out.summary = `${since} It was signed by ${signer?.commonName}, but the signer's identity is not trusted${chain.status === 'expired' ? ' (the certificate expired)' : ''}.`;
   }
   return out;
+}
+
+/** PDF dates (D:YYYYMMDDHHmmSS...), as written in /M. */
+function parseSigDate(text: string): Date | null {
+  const m = /^D:(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?(?:([+\-Z])(\d{2})?'?(\d{2})?'?)?/.exec(text.trim());
+  if (!m) return null;
+  const base = Date.UTC(Number(m[1]), Number(m[2] ?? '1') - 1, Number(m[3] ?? '1'), Number(m[4] ?? '0'), Number(m[5] ?? '0'), Number(m[6] ?? '0'));
+  const off = m[7] === '+' || m[7] === '-' ? (m[7] === '+' ? -1 : 1) * (Number(m[8] ?? '0') * 60 + Number(m[9] ?? '0')) * 60000 : 0;
+  const d = new Date(base + off);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 void PDFName;
