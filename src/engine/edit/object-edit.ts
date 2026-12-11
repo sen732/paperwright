@@ -16,6 +16,9 @@ import { N } from './pdf-objects';
 import { visibleBox } from './page-boxes';
 import type { EditWarning } from './types';
 
+/** pdf-lib's JPEG reader looks at the whole backing buffer, so bytes that are a view into a larger (pooled) buffer are copied first. */
+const ownBytes = (b: Uint8Array): Uint8Array => (b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : b.slice());
+
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This object cannot be changed: ${detail}.`);
 
 export interface ObjectInfo {
@@ -166,7 +169,7 @@ export async function editObject(doc: PDFDocument, leaf: PDFDict, rotation: numb
   if (action.bytes.length > 200 * 1024 * 1024) throw refuse('the new picture is larger than 200 MB');
   let embedded;
   try {
-    embedded = type === 'png' ? await doc.embedPng(action.bytes) : await doc.embedJpg(action.bytes);
+    embedded = type === 'png' ? await doc.embedPng(ownBytes(action.bytes)) : await doc.embedJpg(ownBytes(action.bytes));
   } catch {
     throw refuse('the new picture could not be read; it may be damaged or use a format variant that is not supported');
   }

@@ -12,6 +12,9 @@ import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, textOf } from './p
 import { freshName, privatePageResources, privateSubDict } from './content-write';
 import type { AnnotationKind, AnnotationSpec, StampArt } from './types';
 
+/** pdf-lib's JPEG reader looks at the whole backing buffer, so bytes that are a view into a larger (pooled) buffer are copied first. */
+const ownBytes = (b: Uint8Array): Uint8Array => (b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : b.slice());
+
 const fail = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This annotation cannot be added: ${detail}.`);
 const num = (n: number): string => (Math.round(n * 10000) / 10000).toString();
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -359,7 +362,7 @@ async function build(ctx: PDFContext, doc: PDFDocument, look: Look, geo: Geometr
       extra['Name'] = N(art.name.replace(/[^A-Za-z0-9_-]/g, '_'));
       const base = { rect: box, multiply: false, extra, bbox: [0, 0, W, H] as [number, number, number, number], matrix };
       if (art.image) {
-        const image = art.image.format === 'png' ? await doc.embedPng(art.image.bytes) : await doc.embedJpg(art.image.bytes);
+        const image = art.image.format === 'png' ? await doc.embedPng(ownBytes(art.image.bytes)) : await doc.embedJpg(ownBytes(art.image.bytes));
         const scale = Math.min(W / image.width, H / image.height);
         const dw = image.width * scale;
         const dh = image.height * scale;

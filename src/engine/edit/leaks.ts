@@ -7,6 +7,7 @@
 
 import { PDFArray, PDFDict, PDFHexString, PDFName, PDFRawStream, PDFStream, PDFString, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
 import { N, dictOf, nameOf, resolve } from './pdf-objects';
+import { readPageText } from '../content/text-runs';
 
 const MIN = 4;
 const norm = (s: string): string => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -228,6 +229,15 @@ export function findLeaks(doc: PDFDocument, secrets: readonly string[]): string[
         if (!(s instanceof PDFStream)) continue;
         const texts = streamText(s as PDFRawStream);
         if (texts && texts.some((t) => hits(appearanceStrings(t)))) found.add('the drawn appearance of a comment or form field');
+        // text set in an embedded font is only readable through the font's own map (codes are not letters)
+        else if (s instanceof PDFRawStream && dictOf(ctx, s.dict.get(N('Resources')))) {
+          try {
+            const bytes = decodePDFRawStream(s).decode();
+            if (readPageText(ctx, s.dict, [{ ref: null, bytes }]).runs.some((r) => hits(r.text))) found.add('the drawn appearance of a comment or form field');
+          } catch {
+            /* an appearance that cannot be read is judged by its strings above */
+          }
+        }
       }
     }
   }

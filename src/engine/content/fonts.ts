@@ -20,6 +20,8 @@ export interface TextFont {
   readOnlyReason: string | null;
   /** The characters a code stands for, or null when that cannot be known. */
   decode(code: number): string | null;
+  /** The glyph name the PDF's own encoding gives a code (simple fonts), or null when it does not say. */
+  glyphName?(code: number): string | null;
   /** Advance of a code, in thousandths of the font size. */
   width(code: number): number;
   ascent: number;
@@ -97,6 +99,11 @@ function streamBytes(ctx: PDFContext, object: PDFObject | undefined): Uint8Array
   }
   if (s instanceof PDFStream) return null;
   return null;
+}
+
+/** The glyph name StandardEncoding gives a code, or null. */
+export function standardEncodingName(code: number): string | null {
+  return STANDARD_NAMES.get(code) ?? null;
 }
 
 /** A /ToUnicode CMap: code -> text. Null when it cannot be read. */
@@ -330,6 +337,8 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
     embedded,
     readOnlyReason: reason,
     decode: (code) => decodeTable.get(code) ?? null,
+    // only when the PDF itself names the glyph: a built-in encoding inside the font program is not consulted
+    glyphName: (code) => differences.get(code) ?? (baseName !== null ? (table?.get(code) ?? null) : null),
     width: widthOf,
     ascent: (numberOf(ctx, descriptor?.get(N('Ascent'))) ?? 780) / 1000,
     descent: (numberOf(ctx, descriptor?.get(N('Descent'))) ?? -220) / 1000,

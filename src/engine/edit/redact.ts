@@ -15,7 +15,7 @@
 import { PDFArray, PDFDict, PDFName, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { invert, readPageObjects, type PageObject } from '../content/objects';
-import { multiply, pageContentStreams, type Matrix, type TextRun } from '../content/text-runs';
+import { multiply, pageContentStreams, readPageText, type Matrix, type TextRun } from '../content/text-runs';
 import { hexString, parseContent, replaceRanges, stripContentComments, type Op, type Token } from '../content/tokenizer';
 import { freshName, privatePageResources, privateSubDict, resourceNameStillUsed, writeContentStreams, xobjectStillUsed } from './content-write';
 import { visibleBox } from './page-boxes';
@@ -499,6 +499,8 @@ export interface FontResidue {
   key: string;
   codes: Map<number, string>;
   shown: ReadonlySet<number>;
+  /** Why the font program must not be rewritten (something other than page text may still draw with it), or null. */
+  locked: string | null;
 }
 
 /**
@@ -524,12 +526,49 @@ export function fontResidue(doc: PDFDocument, removed: Map<string, { name: strin
       stillShown.set(key, set);
     }
   }
+  // Text drawn by form XObjects (letterheads, annotation appearances) and tiling patterns counts as shown too, wherever they are
+  // reached from. A drawing that has no resources of its own, and the fonts the form-filling defaults name, cannot be traced to
+  // exact characters: their fonts are locked (never rewritten).
+  const ctx = doc.context;
+  let untraceable = false;
+  const locked = new Map<string, string>();
+  for (const [, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const kind = nameOf(ctx, obj.dict.get(N('Subtype')))?.decodeText();
+    const pattern = numberOf(ctx, obj.dict.get(N('PatternType'))) === 1;
+    if (kind !== 'Form' && !pattern) continue;
+    let bytes: Uint8Array;
+    try {
+      bytes = decodePDFRawStream(obj).decode();
+    } catch {
+      untraceable = true;
+      continue;
+    }
+    if (!dictOf(ctx, obj.dict.get(N('Resources')))) {
+      if (/\bTf\b/.test(new TextDecoder('latin1').decode(bytes))) untraceable = true;
+      continue;
+    }
+    try {
+      for (const run of readPageText(ctx, obj.dict, [{ ref: null, bytes }]).runs) {
+        if (!run.font.embedded) continue;
+        const key = run.font.ref ?? `direct:${run.font.baseFont}`;
+        const set = stillShown.get(key) ?? new Set<number>();
+        for (const code of run.codes) set.add(code);
+        stillShown.set(key, set);
+      }
+    } catch {
+      untraceable = true;
+    }
+  }
+  const acro = dictOf(ctx, dictOf(ctx, ctx.trailerInfo.Root)?.get(N('AcroForm')));
+  const defaults = dictOf(ctx, dictOf(ctx, acro?.get(N('DR')))?.get(N('Font')));
+  if (defaults) for (const [, v] of defaults.entries()) if (v instanceof PDFRef) locked.set(refKey(v), 'the font is also named by the form-filling defaults, which may draw with any of its characters');
   const out: FontResidue[] = [];
   for (const [key, entry] of removed) {
     const shown = stillShown.get(key);
     const pairs = [...entry.chars].filter(([code, ch]) => ch.trim() !== '' && !shown?.has(code));
     const chars = pairs.map(([, ch]) => ch);
-    if (chars.length > 0) out.push({ font: entry.name.replace(/^[A-Z]{6}\+/, ''), characters: [...new Set(chars)].join(''), key, codes: new Map(pairs), shown: shown ?? new Set<number>() });
+    if (chars.length > 0) out.push({ font: entry.name.replace(/^[A-Z]{6}\+/, ''), characters: [...new Set(chars)].join(''), key, codes: new Map(pairs), shown: shown ?? new Set<number>(), locked: untraceable ? 'a drawing without resources of its own may use any character of it' : (locked.get(key) ?? null) });
   }
   return out;
 }

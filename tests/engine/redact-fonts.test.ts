@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { before, describe, it } from 'node:test';
 import { applyOperation } from '../../src/engine/edit/operations';
+import { withVariant } from '../support/font-variants';
 import { differingPixels, runPython } from '../support/page-render';
 import { extractedText } from '../support/recovery';
 
@@ -218,4 +219,23 @@ pdf.save(sys.argv[2])
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  for (const mode of ['form', 'nested'] as const) {
+    it(`TrueType: glyphs that a ${mode === 'nested' ? 'nested ' : ''}form XObject still draws are not emptied`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-font-'));
+      try {
+        fs.writeFileSync(path.join(dir, 'a.pdf'), original);
+        withVariant(path.join(dir, 'a.pdf'), path.join(dir, 'v.pdf'), mode, [635, 715]);
+        const doc = new Uint8Array(fs.readFileSync(path.join(dir, 'v.pdf')));
+        const before = inspect(doc);
+        const out = await applyOperation(doc, { kind: 'redact', areas: [{ page: 0, rects: [{ x: 60, y: 842 - 650 - 20, width: 300, height: 30 }] }] });
+        assert.ok(!out.warnings.some((w) => w.code === 'redact-font-scrubbed'), JSON.stringify(out.warnings));
+        const after = inspect(out.bytes);
+        assert.equal(after.outlines, before.outlines, 'no glyph emptied');
+        assert.ok(after.mapped.includes('ՔՕΩ'), 'ToUnicode untouched');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });

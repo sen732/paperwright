@@ -80,6 +80,13 @@ could not be reproduced outside full-suite runs; only failure diagnostics were a
 redaction NOT claimed secure; watermark removal NOT claimed fully compatible; Windows, Merged2.pdf paragraph editing and unusual text
 highlighting unverified; certificate-encryption interoperability open. Next ideas: CFF font scrubbing, DocTimeStamp/LTA, more fixtures.
 
+## Checkpoint: CFF/OpenType/Type 1 font scrubbing, text-elsewhere protection (Linux only)
+
+Redaction now scrubs TrueType, CFF (Type1C, CIDFontType0C, OpenType) and Type 1 font programs (see PHASE-2-EDITING). Glyphs still drawn by
+forms, nested forms, patterns or annotation appearances are kept; AcroForm /DR fonts and shared programs refuse. Redaction is still NOT
+claimed secure. Bookmarks/crop flakes: not seen again yet; diagnostics are in place (priority 5 of the 12-12 directive). Windows,
+Merged2.pdf paragraph editing and unusual text highlighting remain unverified; certificate-encryption interoperability remains open.
+
 ## After an environment restart
 The workspace can restart mid-session (background shells end; files stay). Resume with: `cd /home/claude/paperwright && git status && git log -1 && git ls-remote origin refs/heads/dev/phase2-editing-continuation`. If the local branch is behind or the clone is missing, re-add the repo and check out `dev/phase2-editing-continuation`. Bash has no network or installs; run scratch scripts as `.mts` inside the repo and delete them; run the full suite in the background (`(nohup npm test > /tmp/full-suite.log 2>&1 &)`, ~20 min) and never edit `src` or tests while it runs. Unchanged rules: never touch main, no releases, no Windows claims.
 

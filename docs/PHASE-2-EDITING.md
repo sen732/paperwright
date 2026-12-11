@@ -597,3 +597,28 @@ qpdf --check, text extraction, and a pixel-identical render of the kept line; a 
 checks other copies of the same font (e.g. in another embedded file), names in the font `name` table, or glyph shapes reproduced by other
 glyphs. OCR/forensics beyond these checks is untested, so redaction is still NOT claimed secure.
 
+## Redaction: CFF, OpenType and Type 1 font scrubbing; text drawn elsewhere (Linux-tested, not claimed secure)
+
+`font-cff.ts`, `font-type1.ts`, dispatcher in `font-scrub.ts`.
+- **CFF** (/FontFile3 Type1C, CIDFontType0C, OpenType): removed glyphs' charstrings are overwritten in place with `endchar` bytes of the same
+  length (no offset moves), subroutines no remaining glyph can reach are overwritten with `return`, charset names are cleared (format 0) or,
+  for composite (Identity-H) fonts, replaced by one standard range, unused custom strings are overwritten; OpenType also loses the glyphs
+  in cmap/hmtx/post and optional tables. Refused: glyphs built with the old accent form of endchar, computed subroutine numbers, name-keyed
+  fonts in simple PDF fonts with a compressed charset, predefined charsets, several fonts in one file.
+- **Type 1** (/FontFile): eexec decrypted, glyph entries deleted (name included), unreachable subroutines replaced by `return`, `/Encoding`
+  lines in the clear text dropped, re-encrypted, Length1/2/3 updated. Refused: PFB segments, ASCII-hex eexec, `seac` accents that need a
+  removed glyph, a PDF encoding that does not name a glyph a remaining character uses.
+- PDF side: ToUnicode entries, /Widths or /W, `/Differences` names (set to /.notdef), `/CharSet` and `/CIDSet` bits of the removed characters.
+- **Never damage other drawing:** characters drawn by any form XObject (including nested ones and annotation appearances) or tiling pattern
+  count as still shown, so their glyphs stay; a drawing without resources that sets text, an unreadable stream, or a font named by the
+  AcroForm /DR makes the font "locked" (not rewritten; refusal unless "Redact anyway"). The leak check now also reads annotation appearances
+  through the fonts (text in an embedded font was invisible to it before).
+- Tests (`redact-font-programs.test.ts`, 10; `redact-fonts.test.ts`, 6): real fixtures from pdflatex (Charter, Type 1), xelatex (Inter, CFF)
+  and an OpenType subset; independent checks with fontTools (CFF/Type 1 charstrings, cmap), pikepdf (ToUnicode, Differences, CharSet), qpdf,
+  text extraction, `assertUnrecoverable`, pixel-identical kept line; form/nested-form fixtures keep every glyph and render the same copy;
+  annotation-appearance copy refuses; AcroForm /DR and shared programs refuse; a file with an earlier revision leaves one font program.
+- Also fixed: pdf-lib reads the whole backing buffer of a JPEG, so `Buffer` views (pooled) failed with "SOI not found" depending on
+  allocation history; engine embeds now copy such views (test fixture fixed the same way).
+- NOT claimed: secure redaction. Not covered: fonts used by Type 3 glyph procedures, fonts inside embedded files, CFF2/variable fonts,
+  glyph shapes reproduced by other glyphs, producer names or font-name hints, OCR of every surviving glyph combination.
+

@@ -193,7 +193,7 @@ describe('redaction of pictures, shapes and comments', () => {
 
   it('a picture that cannot be blacked out pixel by pixel (JPEG) is removed whole and its place painted', async () => {
     const doc = await PDFDocument.create();
-    const jpg = await doc.embedJpg(Buffer.from(JPEG_RED, 'base64'));
+    const jpg = await doc.embedJpg(new Uint8Array(Buffer.from(JPEG_RED, 'base64')));
     doc.addPage([612, 792]).drawImage(jpg, { x: 100, y: 400, width: 200, height: 200 });
     const out = await applyOperation(await doc.save(), redact([{ x: 150, y: 242, width: 100, height: 100 }]));
     await assertValidPdf(out.bytes, 1, 'jpeg redacted');

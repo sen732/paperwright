@@ -564,6 +564,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
         // empty the outlines and remove every other trace of the characters where the font allows it
         const scrubbed: string[] = [];
         residue = residue.filter((r) => {
+          if (r.locked !== null) return true;
           const out = scrubFont(doc.context, { key: r.key, codes: r.codes, shown: r.shown });
           if (out.why !== null) return true;
           const left = [...r.codes].filter(([code, ch]) => !out.handled.has(code) && ch.trim() !== '');
