@@ -37,7 +37,10 @@ async function until(page: Page, check: () => Promise<boolean>, what: string): P
   const shown = await titles(page).catch(() => []);
   const dirty = await page.getByTestId('dirty-indicator').count().catch(() => -1);
   const notices = await page.locator('.pw-notice').allTextContents().catch(() => []);
-  assert.fail(`timed out waiting for ${what}. Rows: ${JSON.stringify(shown)}; dirty indicators: ${dirty}; notices: ${JSON.stringify(notices)}`);
+  const undo = await page.getByRole('button', { name: /^Undo/ }).first().evaluate((b) => ({ title: b.getAttribute('title'), disabled: (b as HTMLButtonElement).disabled })).catch(() => null);
+  const redo = await page.getByRole('button', { name: /^Redo/ }).first().evaluate((b) => ({ title: b.getAttribute('title'), disabled: (b as HTMLButtonElement).disabled })).catch(() => null);
+  const renaming = await page.getByLabel('Bookmark name').count().catch(() => -1);
+  assert.fail(`timed out waiting for ${what}. Rows: ${JSON.stringify(shown)}; dirty indicators: ${dirty}; notices: ${JSON.stringify(notices)}; undo: ${JSON.stringify(undo)}; redo: ${JSON.stringify(redo)}; rename inputs open: ${renaming}`);
 }
 
 describe('bookmarks panel', () => {

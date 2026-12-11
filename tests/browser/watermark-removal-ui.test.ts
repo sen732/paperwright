@@ -134,4 +134,52 @@ describe('Remove watermarks, in the application', () => {
       await second.app.close();
     }
   });
+
+  it('a watermark inside one shared template form: removed once for every page, the letterhead stays, undo/redo/save/reopen', async () => {
+    const build2 = async (withMark: boolean): Promise<Uint8Array> => {
+      const doc = await PDFDocument.create();
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const ctx = doc.context;
+      const gs = ctx.register(ctx.obj({ Type: 'ExtGState', ca: 0.25 }));
+      const mark = `/Artifact <</Type /Pagination /Subtype /Watermark>> BDC q /GS0 gs 1 0 0 rg BT /F1 36 Tf 0.7071 0.7071 -0.7071 0.7071 40 60 Tm (${MARKED}) Tj ET Q EMC`;
+      const tpl = ctx.register(
+        ctx.flateStream(`BT /F1 14 Tf 20 380 Td (Letterhead Company Ltd) Tj ET\n${withMark ? mark : ''}`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 400], Resources: ctx.obj({ Font: { F1: font.ref }, ExtGState: { GS0: gs } }) } as never),
+      );
+      for (let i = 0; i < 3; i++) {
+        const page = doc.addPage([300, 400]);
+        page.node.set(N('Resources'), ctx.obj({ Font: { F1: font.ref }, XObject: { Tpl: tpl } }));
+        page.node.set(N('Contents'), ctx.register(ctx.flateStream(`BT /F1 12 Tf 20 340 Td (Page ${i + 1} body text) Tj ET\n/Tpl Do`)));
+      }
+      return doc.save({ useObjectStreams: false });
+    };
+    const withMark = await build2(true);
+    const clean = await build2(false);
+    const file = writeDoc('wm-form.pdf', withMark);
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await button(page, 'Remove watermark…').click();
+      const dialog = page.getByTestId('remove-watermark-dialog');
+      const box = dialog.getByRole('checkbox', { name: new RegExp(MARKED) });
+      await box.waitFor();
+      assert.ok(await box.isChecked());
+      await button(page, 'Remove selected').click();
+      await expectDirty(page, true);
+      await button(page, 'Undo').click();
+      await expectDirty(page, false);
+      await button(page, 'Redo').click();
+      await expectDirty(page, true);
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const saved = await onDisk(file);
+      await assertValidPdf(saved, 3, 'form watermark removed');
+      await assertUnrecoverable(saved, MARKED, 'form watermark');
+      assert.match(extractedText(saved), /Letterhead Company Ltd/);
+      renderPages(saved).forEach((x, i) => assert.equal(differingPixels(x, renderPages(clean)[i]!), 0, `page ${i + 1}`));
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
 });

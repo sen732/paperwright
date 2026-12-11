@@ -25,7 +25,7 @@
 import { PDFArray, PDFDict, PDFName, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { readPageObjects } from '../content/objects';
-import { multiply, type Matrix } from '../content/text-runs';
+import { multiply, pageContentStreams, readPageText, type ContentStream, type Matrix, type TextRun } from '../content/text-runs';
 import { parseContent, replaceRanges, type Op, type Token } from '../content/tokenizer';
 import { privatePageResources, privateSubDict, resourceNameStillUsed, writeContentStreams } from './content-write';
 import { visibleBox } from './page-boxes';
@@ -63,8 +63,13 @@ export interface WatermarkListing {
   notes: string[];
 }
 
+type ScopeId = { kind: 'page' } | { kind: 'form'; ref: PDFRef };
+
 interface Unit {
   page: number;
+  scope: ScopeId;
+  /** Identifies the place the instructions are in (one per form, however many pages draw it), for removing once. */
+  target: string;
   streamIndex: number;
   s: number;
   e: number;
@@ -90,6 +95,25 @@ interface Paint {
   alpha: number;
   name: string | null;
   runs: Array<{ text: string; matrix: Matrix; box: Unit['box'] }>;
+  /** For a form drawn here: whether everything inside it looks like a mark (translucent or slanted), as opposed to real content. */
+  innerMarkLike?: boolean;
+  /** The words drawn inside a form drawn here. */
+  innerWords?: string;
+}
+
+interface ScopeInput {
+  pageIndex: number;
+  owner: PDFDict;
+  streams: ContentStream[];
+  runs: TextRun[];
+  /** Maps this scope's coordinates to the page's. */
+  base: Matrix;
+  alpha0: number;
+  scope: ScopeId;
+  pageArea: number;
+  depth: number;
+  stack: string[];
+  cache: Map<string, PageScan>;
 }
 
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
@@ -179,22 +203,33 @@ function isWatermarkArtifact(ctx: PDFContext, resources: PDFDict | undefined, op
 
 interface PageScan {
   units: Unit[];
-  /** Raw per-stream parsed operations, for removal. */
-  note: string | null;
+  /** True when every painted thing in the scope is translucent or slanted (and there is something): the scope looks like a mark, not content. */
+  markLike: boolean;
+  /** The words the scope draws, for describing it. */
+  words: string;
 }
 
-function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: TextEditSession): PageScan {
+function scanScope(doc: PDFDocument, input: ScopeInput): PageScan {
   const ctx = doc.context;
   const units: Unit[] = [];
-  let resources = dictOf(ctx, leaf.get(N('Resources')));
-  for (let node: PDFDict | undefined = leaf, i = 0; !resources && node && i < 40; i++) {
+  const { pageIndex, owner, base, pageArea } = input;
+  let resources = dictOf(ctx, owner.get(N('Resources')));
+  for (let node: PDFDict | undefined = owner, i = 0; !resources && node && i < 40; i++) {
     node = dictOf(ctx, node.get(N('Parent')));
     resources = dictOf(ctx, node?.get(N('Resources')));
   }
-  const { crop } = visibleBox(ctx, leaf);
-  const pageArea = Math.max(1, (crop.x1 - crop.x0) * (crop.y1 - crop.y0));
+  const allPaints: Paint[] = [];
+  // marks found inside a form are offered only when the form itself is not offered whole (the whole form is the cleaner removal)
+  const innerOf = new Map<Paint, Unit[]>();
+  const consumed = new Set<Paint>();
+  const toPage = (r: TextRun): { text: string; matrix: Matrix; box: Unit['box'] } => ({
+    text: r.text,
+    matrix: multiply(r.matrix, base),
+    box: boxOfPoints([apply(base, r.box.x0, r.box.y0), apply(base, r.box.x1, r.box.y0), apply(base, r.box.x0, r.box.y1), apply(base, r.box.x1, r.box.y1)]),
+  });
+  const targetOf = (streamIndex: number, s: number, e: number): string => `${input.scope.kind === 'page' ? `p${pageIndex}` : `f${input.scope.ref.tag}`}:${streamIndex}:${s}:${e}`;
 
-  session.streams.forEach((stream, streamIndex) => {
+  input.streams.forEach((stream, streamIndex) => {
     let ops: Op[];
     try {
       ops = parseContent(stream.bytes);
@@ -202,9 +237,9 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
       return;
     }
     if (ops.length > MAX_OPS) return;
-    const runsHere = session.page.runs.filter((r) => r.streamIndex === streamIndex);
-    let ctm: Matrix = IDENTITY;
-    let alpha = 1;
+    const runsHere = input.runs.filter((r) => r.streamIndex === streamIndex);
+    let ctm: Matrix = base;
+    let alpha = input.alpha0;
     const gstack: Array<{ ctm: Matrix; alpha: number; start: number; paints: number[] }> = [];
     const paints: Paint[] = [];
     const frames: Array<{ start: number; end: number; paints: number[] }> = [];
@@ -215,6 +250,7 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
 
     const addPaint = (p: Paint): void => {
       paints.push(p);
+      allPaints.push(p);
       for (const f of gstack) f.paints.push(paints.length - 1);
     };
 
@@ -275,7 +311,7 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
         case 'ET': {
           if (btStart >= 0) {
             const inside = runsHere.filter((r) => r.s >= ops[btStart]!.s && r.e <= op.e);
-            if (inside.length > 0) addPaint({ kind: 'text', op: btStart, last: i, ctm, alpha, name: null, runs: inside.map((r) => ({ text: r.text, matrix: r.matrix, box: r.box })) });
+            if (inside.length > 0) addPaint({ kind: 'text', op: btStart, last: i, ctm, alpha, name: null, runs: inside.map(toPage) });
           }
           btStart = -1;
           break;
@@ -285,7 +321,16 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
           if (name?.t !== 'name') break;
           const info = xobjectInfo(ctx, resources, name.v);
           if (info.subtype === 'Image') addPaint({ kind: 'image', op: i, last: i, ctm, alpha, name: name.v, runs: [] });
-          else if (info.subtype === 'Form') addPaint({ kind: 'form', op: i, last: i, ctm, alpha, name: name.v, runs: [] });
+          else if (info.subtype === 'Form') {
+            const paint: Paint = { kind: 'form', op: i, last: i, ctm, alpha, name: name.v, runs: [] };
+            const inner = scanForm(doc, input, resources, name.v, info.matrix, ctm, alpha);
+            if (inner) {
+              innerOf.set(paint, inner.units);
+              paint.innerMarkLike = inner.markLike;
+              paint.innerWords = inner.words;
+            }
+            addPaint(paint);
+          }
           break;
         }
         case 'BI':
@@ -297,7 +342,10 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
     });
     if (gstack.length > 0 || marks.length > 0) balanced = false;
 
-    const describe = (ps: Paint[]): { kind: WatermarkKind; signature: string; label: string; box: Unit['box']; alpha: number; slanted: boolean } | null => {
+    // the same words or picture drawn upright and opaque (real content) must never share a candidate with a faint slanted copy
+    const styled = (d: { signature: string; alpha: number; slanted: boolean; box: Unit['box'] }, explicit = false): string =>
+      `${d.signature}|${d.slanted ? 's' : 'u'}${d.alpha < 0.95 ? 't' : 'o'}${explicit || ((d.box.x1 - d.box.x0) * (d.box.y1 - d.box.y0)) / pageArea <= 0.25 ? 'S' : 'L'}`;
+    const describe = (ps: Paint[], explicit: boolean): { kind: WatermarkKind; signature: string; label: string; box: Unit['box']; alpha: number; slanted: boolean } | null => {
       const text = ps.filter((p) => p.kind === 'text');
       const pics = ps.filter((p) => p.kind === 'image' || p.kind === 'inline-image');
       const forms = ps.filter((p) => p.kind === 'form');
@@ -313,10 +361,12 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
       if (ps.length === 1 && (pics.length === 1 || forms.length === 1)) {
         const p = ps[0]!;
         if (p.kind === 'form' && p.name) {
+          // a form that also holds ordinary content is not one watermark: only the marks inside it can be offered
+          if (!explicit && p.innerMarkLike === false) return null;
           const info = xobjectInfo(ctx, resources, p.name);
           const matrix = multiply(info.matrix, p.ctm);
           const box = info.box ? boxOfPoints([apply(p.ctm, info.box.x0, info.box.y0), apply(p.ctm, info.box.x1, info.box.y0), apply(p.ctm, info.box.x0, info.box.y1), apply(p.ctm, info.box.x1, info.box.y1)]) : unitSquare(p.ctm);
-          return { kind: 'form', signature: info.signature, label: info.label, box, alpha: p.alpha, slanted: slantedMatrix(matrix) };
+          return { kind: 'form', signature: info.signature, label: p.innerWords ? `drawing (form object) with “${p.innerWords}”` : info.label, box, alpha: p.alpha, slanted: slantedMatrix(matrix) };
         }
         if (p.kind === 'image' && p.name) {
           const info = xobjectInfo(ctx, resources, p.name);
@@ -354,18 +404,23 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
     const claimed = new Set<number>();
     for (const m of markedUnits) {
       const ps = paints.slice(m.first, m.last + 1);
-      const d = describe(ps);
+      const d = describe(ps, true);
       const firstOp = ops.findIndex((o) => o.s === m.s);
       const lastOp = ops.findIndex((o) => o.e === m.e);
-      for (let k = m.first; k <= m.last; k++) claimed.add(k);
+      for (let k = m.first; k <= m.last; k++) {
+        claimed.add(k);
+        consumed.add(paints[k]!);
+      }
       if (!d || firstOp < 0 || lastOp < 0) continue;
       units.push({
         page: pageIndex,
+        scope: input.scope,
+        target: targetOf(streamIndex, m.s, m.e),
         streamIndex,
         s: m.s,
         e: m.e,
         kind: d.kind,
-        signature: d.signature,
+        signature: styled(d, true),
         label: d.label,
         evidence: m.evidence,
         box: d.box,
@@ -391,18 +446,22 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
         // several text blocks only when each is itself set at an angle or translucent: ordinary text next to a mark must never be swept up
         const textOnly = group.every((p) => p.kind === 'text' && (p.alpha < 0.95 || (p.runs.length > 0 && p.runs.every((r) => slantedMatrix(r.matrix)))));
         if (!(textOnly || single)) continue;
-        const d = describe(group);
+        const d = describe(group, false);
         if (!d) continue;
         coveredUntil = f.end;
+        for (const g of group) consumed.add(g);
         units.push({
           page: pageIndex,
+          scope: input.scope,
+          target: targetOf(streamIndex, ops[f.start]!.s, ops[f.end]!.e),
           streamIndex,
           s: ops[f.start]!.s,
           e: ops[f.end]!.e,
           kind: d.kind,
-          signature: d.signature,
+          signature: styled(d, group.some((g) => innerOf.get(g)?.some((u) => u.evidence === 'marked'))),
           label: d.label,
-          evidence: null,
+          // a form that is offered whole and holds a block the file itself marks as a watermark is marked too
+          evidence: group.some((g) => innerOf.get(g)?.some((u) => u.evidence === 'marked')) ? 'marked' : null,
           box: d.box,
           alpha: d.alpha,
           slanted: d.slanted,
@@ -413,7 +472,54 @@ function scanPage(doc: PDFDocument, pageIndex: number, leaf: PDFDict, session: T
       }
     }
   });
-  return { units, note: null };
+  for (const [paint, inner] of innerOf) if (!consumed.has(paint)) units.push(...inner);
+  const painted = allPaints.filter((p) => p.kind !== 'path');
+  const markLike =
+    painted.length > 0 &&
+    painted.every((p) => {
+      if (p.kind === 'text') return p.alpha < 0.95 || (p.runs.length > 0 && p.runs.every((r) => slantedMatrix(r.matrix)));
+      if (p.kind === 'form') return p.innerMarkLike === true;
+      return p.alpha < 0.95 || slantedMatrix(p.ctm);
+    });
+  const words = allPaints.flatMap((p) => (p.kind === 'text' ? p.runs.map((r) => r.text) : p.kind === 'form' && p.innerWords ? [p.innerWords] : [])).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return { units, markLike, words };
+}
+
+/** Scans a form drawn from a scope (once per form object; later uses reuse the result). Null when the form cannot be searched. */
+function scanForm(doc: PDFDocument, from: ScopeInput, resources: PDFDict | undefined, name: string, formMatrix: Matrix, ctm: Matrix, alpha: number): PageScan | null {
+  const ctx = doc.context;
+  const raw = dictOf(ctx, resources?.get(N('XObject')))?.get(N(name));
+  const form = resolve(ctx, raw);
+  if (!(raw instanceof PDFRef) || !(form instanceof PDFRawStream) || from.depth >= 6 || from.stack.includes(raw.tag)) return null;
+  if (!form.dict.has(N('Resources'))) return null; // would draw with the page's resources: not searched
+  const cached = from.cache.get(raw.tag);
+  if (cached) return { markLike: cached.markLike, words: cached.words, units: cached.units.map((u) => ({ ...u, page: from.pageIndex })) };
+  let bytes: Uint8Array;
+  try {
+    bytes = decodePDFRawStream(form).decode();
+  } catch {
+    return null;
+  }
+  const streams: ContentStream[] = [{ ref: raw, bytes }];
+  let runs: TextRun[] = [];
+  try {
+    runs = readPageText(ctx, form.dict as unknown as PDFDict, streams).runs;
+  } catch {
+    runs = [];
+  }
+  const scanned = scanScope(doc, {
+    ...from,
+    owner: form.dict as unknown as PDFDict,
+    streams,
+    runs,
+    base: multiply(formMatrix, ctm),
+    alpha0: alpha,
+    scope: { kind: 'form', ref: raw },
+    depth: from.depth + 1,
+    stack: [...from.stack, raw.tag],
+  });
+  from.cache.set(raw.tag, scanned);
+  return scanned;
 }
 
 function watermarkAnnotations(doc: PDFDocument): Array<{ page: number; box: Unit['box']; signature: string }> {
@@ -447,11 +553,14 @@ function listUnits(doc: PDFDocument): { units: Unit[]; annotations: ReturnType<t
   const notes: string[] = [];
   const units: Unit[] = [];
   const sessions = new Map<number, TextEditSession>();
+  const cache = new Map<string, PageScan>();
   doc.getPages().forEach((page, i) => {
     try {
       const session = new TextEditSession(doc, page.node);
       sessions.set(i, session);
-      units.push(...scanPage(doc, i, page.node, session).units);
+      const { crop } = visibleBox(doc.context, page.node);
+      const pageArea = Math.max(1, (crop.x1 - crop.x0) * (crop.y1 - crop.y0));
+      units.push(...scanScope(doc, { pageIndex: i, owner: page.node, streams: session.streams, runs: session.page.runs, base: IDENTITY, alpha0: 1, scope: { kind: 'page' }, pageArea, depth: 0, stack: [], cache }).units);
     } catch {
       notes.push(`Page ${i + 1} could not be read safely and was not searched.`);
     }
@@ -531,11 +640,10 @@ export function findWatermarks(doc: PDFDocument): WatermarkListing {
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `The watermark cannot be removed: ${detail}.`);
 
 /** A description of everything a page shows, in order, for checking that removal left the rest alone. */
-function shown(doc: PDFDocument, leaf: PDFDict): { text: Array<{ at: string; key: string }>; objects: Array<{ at: string; key: string }> } {
-  const session = new TextEditSession(doc, leaf);
+function shown(ctx: PDFContext, owner: PDFDict, streams: ContentStream[]): { text: Array<{ at: string; key: string }>; objects: Array<{ at: string; key: string }> } {
   const r = (n: number): string => (Math.round(n * 100) / 100).toString();
-  const text = session.page.runs.map((run) => ({ at: `${run.streamIndex}:${run.s}`, key: `${run.text}|${run.fontResource}|${r(run.fontSize)}|${run.quad.map((p) => `${r(p[0])},${r(p[1])}`).join(';')}` }));
-  const objects = readPageObjects(doc.context, leaf, session.streams).objects.map((o) => ({ at: `${o.streamIndex}:${o.s}`, key: `${o.kind}|${o.resource}|${o.ctm.map(r).join(',')}|${r(o.box.x0)},${r(o.box.y0)},${r(o.box.x1)},${r(o.box.y1)}` }));
+  const text = readPageText(ctx, owner, streams).runs.map((run) => ({ at: `${run.streamIndex}:${run.s}`, key: `${run.text}|${run.fontResource}|${r(run.fontSize)}|${run.quad.map((p) => `${r(p[0])},${r(p[1])}`).join(';')}` }));
+  const objects = readPageObjects(ctx, owner, streams).objects.map((o) => ({ at: `${o.streamIndex}:${o.s}`, key: `${o.kind}|${o.resource}|${o.ctm.map(r).join(',')}|${r(o.box.x0)},${r(o.box.y0)},${r(o.box.x1)},${r(o.box.y1)}` }));
   return { text, objects };
 }
 
@@ -554,7 +662,8 @@ export function removeWatermarks(doc: PDFDocument, ids: readonly string[]): Wate
   for (const id of chosen) if (!known.has(id)) throw refuse('it is no longer in the document');
   for (const c of listing.candidates) if (chosen.has(c.id) && !c.removable) throw refuse(c.reason ?? 'it is not safe to remove');
   const { units, annotations, sessions } = listUnits(doc);
-  const wanted = units.filter((u) => chosen.has(idOf(u.kind, u.signature)));
+  const wantedAll = units.filter((u) => chosen.has(idOf(u.kind, u.signature)));
+  const wanted = wantedAll.filter((u) => u.scope.kind === 'page');
   const touchedPages = new Set<number>();
   let removed = 0;
 
@@ -564,7 +673,7 @@ export function removeWatermarks(doc: PDFDocument, ids: readonly string[]): Wate
     const leaf = doc.getPage(pageIndex).node;
     const session = sessions.get(pageIndex);
     if (!session) throw refuse(`page ${pageIndex + 1} could not be read safely`);
-    const before = shown(doc, leaf);
+    const before = shown(ctx, leaf, session.streams);
     // drop ranges inside bigger ones
     const ranges = list.filter((u, i) => !list.some((v, j) => j !== i && v.streamIndex === u.streamIndex && v.s <= u.s && v.e >= u.e && (v.s < u.s || v.e > u.e || j < i)));
     const inRange = (at: string): boolean => {
@@ -581,7 +690,7 @@ export function removeWatermarks(doc: PDFDocument, ids: readonly string[]): Wate
     const originalContents = leaf.get(N('Contents'));
     const originalResources = leaf.get(N('Resources'));
     writeContentStreams(ctx, leaf, streams, changed);
-    const after = shown(doc, leaf);
+    const after = shown(ctx, leaf, pageContentStreams(ctx, leaf));
     const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
     if (!same(expectText, after.text.map((t) => t.key)) || !same(expectObjects, after.objects.map((t) => t.key))) {
       if (originalContents) leaf.set(N('Contents'), originalContents);
@@ -589,7 +698,7 @@ export function removeWatermarks(doc: PDFDocument, ids: readonly string[]): Wate
     }
     // resources only the removed drawings used
     const names = new Set(ranges.flatMap((u) => u.names));
-    const rest = pageContentStreams(session, changed);
+    const rest = withChanges(session, changed);
     const resources = dictOf(ctx, leaf.get(N('Resources')));
     if (resources && !pageHasInheritingForm(ctx, resources)) {
       const own = privatePageResources(ctx, leaf);
@@ -604,6 +713,20 @@ export function removeWatermarks(doc: PDFDocument, ids: readonly string[]): Wate
     } else if (originalResources) leaf.set(N('Resources'), originalResources);
     removed += ranges.length;
     touchedPages.add(pageIndex);
+  }
+
+  // marks inside form objects: each form is edited once, however many pages draw it
+  const byForm = new Map<string, { ref: PDFRef; list: Unit[]; pages: Set<number> }>();
+  for (const u of wantedAll) {
+    if (u.scope.kind !== 'form') continue;
+    const entry = byForm.get(u.scope.ref.tag) ?? { ref: u.scope.ref, list: [], pages: new Set<number>() };
+    if (!entry.list.some((v) => v.target === u.target)) entry.list.push(u);
+    entry.pages.add(u.page);
+    byForm.set(u.scope.ref.tag, entry);
+  }
+  for (const { ref, list, pages } of byForm.values()) {
+    removed += removeFromForm(ctx, ref, list);
+    for (const pg of pages) touchedPages.add(pg);
   }
 
   // watermark annotations
@@ -642,7 +765,7 @@ export function removeWatermarks(doc: PDFDocument, ids: readonly string[]): Wate
   return { removed, pages: [...touchedPages].sort((a, b) => a - b) };
 }
 
-function pageContentStreams(session: TextEditSession, changed: ReadonlyMap<number, Uint8Array>): Array<{ bytes: Uint8Array }> {
+function withChanges(session: TextEditSession, changed: ReadonlyMap<number, Uint8Array>): Array<{ bytes: Uint8Array }> {
   return session.streams.map((s, i) => ({ bytes: changed.get(i) ?? s.bytes }));
 }
 
@@ -687,3 +810,46 @@ function dropUnusedLayers(doc: PDFDocument): void {
 }
 void PDFName;
 void (null as unknown as PDFObject);
+
+/** Takes the chosen drawings out of one form object's content, checks that nothing else it shows changed, and tidies its resources. */
+function removeFromForm(ctx: PDFContext, ref: PDFRef, list: Unit[]): number {
+  const form = ctx.lookup(ref);
+  if (!(form instanceof PDFRawStream)) throw refuse('a form object could not be read safely');
+  const bytes = decodePDFRawStream(form).decode();
+  const streams: ContentStream[] = [{ ref, bytes }];
+  const before = shown(ctx, form.dict as unknown as PDFDict, streams);
+  const ranges = list.filter((u, i) => !list.some((v, j) => j !== i && v.s <= u.s && v.e >= u.e && (v.s < u.s || v.e > u.e || j < i)));
+  const inRange = (at: string): boolean => {
+    const s = Number(at.split(':')[1]);
+    return ranges.some((u) => s >= u.s && s < u.e);
+  };
+  const next = replaceRanges(bytes, ranges.map((u) => ({ s: u.s, e: u.e, text: '\n' })));
+  const entries: Record<string, PDFObject> = {};
+  for (const [k, v] of form.dict.entries()) {
+    const key = k.decodeText();
+    if (key === 'Length' || key === 'Filter' || key === 'DecodeParms' || key === 'DL') continue;
+    entries[key] = v;
+  }
+  const replacement = ctx.flateStream(next, entries as never);
+  ctx.assign(ref, replacement);
+  const after = shown(ctx, replacement.dict as unknown as PDFDict, [{ ref, bytes: next }]);
+  const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+  if (!same(before.text.filter((t) => !inRange(t.at)).map((t) => t.key), after.text.map((t) => t.key)) || !same(before.objects.filter((t) => !inRange(t.at)).map((t) => t.key), after.objects.map((t) => t.key))) {
+    ctx.assign(ref, form);
+    throw refuse('taking it out of a form object would also change other content in that form, so nothing was changed');
+  }
+  const names = new Set(ranges.flatMap((u) => u.names));
+  const resources = dictOf(ctx, replacement.dict.get(N('Resources')));
+  if (resources && !pageHasInheritingForm(ctx, resources)) {
+    const own = privatePageResources(ctx, replacement.dict as unknown as PDFDict);
+    for (const category of ['XObject', 'ExtGState', 'Font', 'Properties', 'Pattern', 'Shading', 'ColorSpace']) {
+      const sub = dictOf(ctx, own.get(N(category)));
+      if (!sub) continue;
+      const gone = [...sub.keys()].filter((k) => names.has(k.decodeText()) && !resourceNameStillUsed([{ bytes: next }], k.decodeText()));
+      if (gone.length === 0) continue;
+      const copy = privateSubDict(ctx, own, category);
+      for (const k of gone) copy.delete(k);
+    }
+  }
+  return ranges.length;
+}

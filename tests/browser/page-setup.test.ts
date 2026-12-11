@@ -54,7 +54,7 @@ describe('page setup', () => {
       await page.waitForTimeout(800);
       const report = await stopProbe(page);
       assert.equal(report.viewerHostsCreated + report.thumbHostsCreated, 0, 'the viewer was not rebuilt');
-      assert.equal(report.blankPageFrames, 0, 'no page flashed blank');
+      assert.equal(report.blankPageFrames, 0, `no page flashed blank (first blank: ${report.firstBlank}; every page drawn at reset: ${report.idleAtReset}; created after reset: ${JSON.stringify(report.createdLog)})`);
       assert.equal(report.blankThumbFrames, 0, 'no thumbnail flashed blank');
 
       await button(page, 'Undo').click();

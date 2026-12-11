@@ -18,6 +18,7 @@ import { loadStampFont, stampPage, validateStamp } from './stamp';
 import { replaceText } from './text-replace';
 import { findLeaks, secretsFrom } from './leaks';
 import { fontResidue, redactPage } from './redact';
+import { scrubFont } from './font-scrub';
 import { removeWatermarks } from './watermark';
 import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
@@ -558,7 +559,23 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
         }
         changed.push(i);
       }
-      const residue = fontResidue(doc, fontCodes);
+      let residue = fontResidue(doc, fontCodes);
+      if (residue.length > 0) {
+        // empty the outlines and remove every other trace of the characters where the font allows it
+        const scrubbed: string[] = [];
+        residue = residue.filter((r) => {
+          const out = scrubFont(doc.context, { key: r.key, codes: r.codes, shown: r.shown });
+          if (out.why !== null) return true;
+          const left = [...r.codes].filter(([code, ch]) => !out.handled.has(code) && ch.trim() !== '');
+          if (left.length === 0) {
+            scrubbed.push(r.font);
+            return false;
+          }
+          r.characters = [...new Set(left.map(([, ch]) => ch))].join('');
+          return true;
+        });
+        if (scrubbed.length > 0) warnings.push({ code: 'redact-font-scrubbed', message: `Emptied the outlines and removed the text mapping of the redacted characters in the embedded font${scrubbed.length === 1 ? '' : 's'} ${scrubbed.join(', ')}.` });
+      }
       if (residue.length > 0) {
         const what = residue.map((r) => `${r.font} (${r.characters.length > 12 ? `${r.characters.slice(0, 12)}…` : r.characters})`).join(', ');
         if (!op.keepFontShapes) throw new PaperwrightError('edit-refused-font-residue', `Nothing was changed. The embedded font file${residue.length === 1 ? '' : 's'} ${what} would still hold the shapes of characters that appear nowhere else in the document, which shows what the removed text contained. Paperwright cannot rewrite font files`);

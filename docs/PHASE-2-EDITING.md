@@ -569,3 +569,31 @@ Each case ends clean (independent recovery) or refused; the test does not requir
 Root cause of the intermittent stamps UI failure: the picture stamp is armed asynchronously after the file is read, and a later tool choice
 could be overwritten by that late completion (and the test waited on a 'stamp' layer that already existed). Fixed in the application
 (stale completions are ignored; the Stamp control exposes `data-armed`) and the test waits for it; 16/16 consecutive runs pass.
+
+## Watermarks inside form XObjects (Linux-tested)
+
+`watermark.ts` now scans a page as nested scopes: the page content and every indirect form XObject it draws with `Do` (own /Resources
+required, depth < 6, cycle guard, each form scanned once and cloned per use so shared templates are edited once). A form that holds real
+content is never offered whole; only its mark-like inner units are. A form whose every paint is translucent/slanted/marked is offered whole
+and suppresses its inner units. Signatures carry a style suffix so upright opaque body text with the same words never joins a faint copy.
+Removal rewrites the form stream, re-checks the "every other text run and drawn object is unchanged" invariant for that form (restore and
+refuse otherwise) and prunes the form's private resources. 11 tests (`watermark-forms.test.ts`: per-page, shared, reused six times, two
+levels, /Matrix rotation, heuristic, real-only forms not offered, forms without resources not searched, self-drawing form, same words in
+body text, annotations preserved) compare pixel-for-pixel with a twin built without the watermark and run `assertUnrecoverable`; a browser
+test covers dialog, Undo/Redo, Save, reopen. NOT claimed: complete compatibility. Not found: forms without own /Resources, forms only
+reached from annotation appearances, pattern/soft-mask/unmarked vector watermarks, watermarks baked into pictures or into forms that hold
+real content.
+
+## Redaction: embedded TrueType fonts are scrubbed (Linux-tested, not claimed secure)
+
+`font-scrub.ts`. When redacted characters are used by no remaining text, a supported font is rewritten instead of refusing: the glyph
+outlines are emptied (glyf/loca rebuilt, hmtx zeroed, glyphs that a kept composite glyph needs stay), the cmap loses those codes (formats 4
+and 6 rebuilt, checksums and head adjustment recomputed, `post` reduced to format 3, GPOS/GSUB/kern/hdmx/DSIG dropped), the font's ToUnicode
+entries and /Widths or /W entries are removed. Supported: /FontFile2 TrueType used by a simple /TrueType font or an Identity-H Type0 font
+(CIDToGIDMap Identity or stream), program referenced by exactly one descriptor, font object indirect. Everything else (CFF/OpenType, Type 1,
+shared programs, direct fonts, unresolved codes) is still refused unless the user accepts "Redact anyway". Tests (`redact-fonts.test.ts`,
+4): simple and Identity-H fixtures checked with fontTools (outline count down, still loads), pikepdf (ToUnicode no longer maps the characters),
+qpdf --check, text extraction, and a pixel-identical render of the kept line; a shared-program fixture still refuses. Limits: nothing
+checks other copies of the same font (e.g. in another embedded file), names in the font `name` table, or glyph shapes reproduced by other
+glyphs. OCR/forensics beyond these checks is untested, so redaction is still NOT claimed secure.
+

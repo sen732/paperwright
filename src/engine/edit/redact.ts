@@ -495,6 +495,10 @@ export async function redactPage(doc: PDFDocument, leaf: PDFDict, rotation: numb
 export interface FontResidue {
   font: string;
   characters: string;
+  /** Font object key, the codes that carry the residue and the codes remaining text still shows (for scrubbing). */
+  key: string;
+  codes: Map<number, string>;
+  shown: ReadonlySet<number>;
 }
 
 /**
@@ -523,8 +527,9 @@ export function fontResidue(doc: PDFDocument, removed: Map<string, { name: strin
   const out: FontResidue[] = [];
   for (const [key, entry] of removed) {
     const shown = stillShown.get(key);
-    const chars = [...entry.chars].filter(([code, ch]) => ch.trim() !== '' && !shown?.has(code)).map(([, ch]) => ch);
-    if (chars.length > 0) out.push({ font: entry.name.replace(/^[A-Z]{6}\+/, ''), characters: [...new Set(chars)].join('') });
+    const pairs = [...entry.chars].filter(([code, ch]) => ch.trim() !== '' && !shown?.has(code));
+    const chars = pairs.map(([, ch]) => ch);
+    if (chars.length > 0) out.push({ font: entry.name.replace(/^[A-Z]{6}\+/, ''), characters: [...new Set(chars)].join(''), key, codes: new Map(pairs), shown: shown ?? new Set<number>() });
   }
   return out;
 }

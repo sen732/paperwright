@@ -71,6 +71,15 @@ unused-resource browser test, adversarial set 4, stamps UI race fixed in the app
 Merged2.pdf paragraph editing and unusual text-selection highlighting are unverified/unresolved; certificate-encryption interoperability
 is open. Observed once in a full-suite run (not reproducible in 18 isolated and loaded runs): `page-setup.test.ts` crop test, 'no page flashed blank' (1 blank frame); still open, not weakened. `bookmarks-ui` 'adds a bookmark' also failed once (known). The stamps test passed 8/8 under 6 CPU hogs after the layer-key fix. Lesson: check a path exists before `cat >` (I overwrote tests/support/render.ts once; restored from git).
 
+## Checkpoint: nested-form watermarks, TrueType font scrubbing (Linux only)
+
+Watermarks inside (shared, reused, nested) form XObjects are found and removed with the rest of the page preserved (`watermark-forms.test.ts`,
+11 tests, plus a browser test). Redaction now scrubs supported embedded TrueType fonts (`font-scrub.ts`) instead of refusing; unsupported
+fonts still refuse (override "Redact anyway"). Intermittent `bookmarks-ui` 'adds a bookmark' and `page-setup` crop 'no page flashed blank'
+could not be reproduced outside full-suite runs; only failure diagnostics were added, assertions untouched, both still OPEN. Still true:
+redaction NOT claimed secure; watermark removal NOT claimed fully compatible; Windows, Merged2.pdf paragraph editing and unusual text
+highlighting unverified; certificate-encryption interoperability open. Next ideas: CFF font scrubbing, DocTimeStamp/LTA, more fixtures.
+
 ## After an environment restart
 The workspace can restart mid-session (background shells end; files stay). Resume with: `cd /home/claude/paperwright && git status && git log -1 && git ls-remote origin refs/heads/dev/phase2-editing-continuation`. If the local branch is behind or the clone is missing, re-add the repo and check out `dev/phase2-editing-continuation`. Bash has no network or installs; run scratch scripts as `.mts` inside the repo and delete them; run the full suite in the background (`(nohup npm test > /tmp/full-suite.log 2>&1 &)`, ~20 min) and never edit `src` or tests while it runs. Unchanged rules: never touch main, no releases, no Windows claims.
 
