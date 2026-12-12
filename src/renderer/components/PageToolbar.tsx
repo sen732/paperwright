@@ -93,6 +93,7 @@ export interface PageToolbarProps {
   onClearRedactions(): void;
   onHiddenData(): void;
   onOptimize(): void;
+  onAccessibility(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -289,6 +290,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
           Hidden data…
+        </button>
+        <button type="button" disabled={off} onClick={p.onAccessibility} title="Check tags, reading order, language, title, picture descriptions, tables and form fields; fix what can be fixed safely. Automated checks only: this is not a PDF/UA conformance test.">
+          Accessibility…
         </button>
         <button type="button" disabled={off} onClick={p.onOptimize} title="Make the file smaller: merge identical pictures, recompress, and optionally reduce picture resolution. Shows the size before you decide.">
           Optimize…

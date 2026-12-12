@@ -16,6 +16,7 @@ import { exportCommentsXfdf, type XfdfExport } from './annotations-xfdf';
 import { exportFormData, type FormDataFormat } from './forms-data';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
+import { inspectAccessibility, type AccessibilityReport } from './accessibility';
 import { findWatermarks, type WatermarkListing } from './watermark';
 import { findTextBoxes } from './text-find';
 import { applyOperation, mergeDocuments, splitDocument, type MergeInput, type SplitPart } from './operations';
@@ -30,6 +31,7 @@ export type EditTask =
   | { type: 'annotation-list'; bytes: Uint8Array }
   | { type: 'text-find'; bytes: Uint8Array; find: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { type: 'hidden-inspect'; bytes: Uint8Array }
+  | { type: 'accessibility-inspect'; bytes: Uint8Array }
   | { type: 'watermark-find'; bytes: Uint8Array }
   | { type: 'form-list'; bytes: Uint8Array }
   | { type: 'form-export'; bytes: Uint8Array; format: FormDataFormat }
@@ -71,6 +73,8 @@ export interface EditRunner {
   exportComments(bytes: Uint8Array, source?: string, options?: RunOptions): Promise<XfdfExport>;
   /** What hidden data the document carries. */
   inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
+  /** Automated accessibility findings: tags, language, title, pictures, headings, tables, links, fields, reading order. */
+  inspectAccessibility(bytes: Uint8Array, options?: RunOptions): Promise<AccessibilityReport>;
   /** The watermarks the document seems to carry, with how sure each is and where it is drawn. */
   findWatermarks(bytes: Uint8Array, options?: RunOptions): Promise<WatermarkListing>;
   /** The bookmark tree, for display and editing. */
@@ -141,6 +145,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const loaded = await loadForEdit(task.bytes);
       return inspectHidden(loaded.doc);
     }
+    case 'accessibility-inspect': {
+      const loaded = await loadForEdit(task.bytes);
+      return inspectAccessibility(loaded.doc);
+    }
     case 'watermark-find': {
       const loaded = await loadForEdit(task.bytes);
       return findWatermarks(loaded.doc);
@@ -195,6 +203,10 @@ export function createInlineRunner(): EditRunner {
     inspectHidden: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'hidden-inspect', bytes })) as HiddenItem[];
+    },
+    inspectAccessibility: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'accessibility-inspect', bytes })) as AccessibilityReport;
     },
     findWatermarks: async (bytes, options) => {
       checkAborted(options?.signal);

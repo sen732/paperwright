@@ -38,8 +38,7 @@ describe('Optimize file size, in the application', () => {
       await result.getByText(/smaller/).waitFor();
       const lossless = await result.innerText();
       await dialog.getByLabel('Standard (150 dpi)').check();
-      await result.getByText(/smaller/).waitFor();
-      await page.waitForFunction(() => /\d+ % smaller/.test(document.querySelector('[data-testid="optimize-result"]')?.textContent ?? ''));
+      await result.getByText(/reduced to 150 dpi/).waitFor();
       const standard = await result.innerText();
       const pct = (t: string): number => Number(/(\d+) % smaller/.exec(t)?.[1]);
       assert.ok(pct(standard) > pct(lossless), `${lossless} / ${standard}`);

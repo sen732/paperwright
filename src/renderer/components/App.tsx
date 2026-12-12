@@ -9,6 +9,7 @@ import { InfoPanel } from './InfoPanel';
 import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
+import { AccessibilityDialog } from './AccessibilityDialog';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
@@ -71,7 +72,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -706,6 +707,7 @@ export function App() {
           if (bytes) void defaultEditRunner().inspectHidden(bytes).then(setHidden, () => setHidden([]));
         }}
         onOptimize={() => setModal({ kind: 'optimize' })}
+        onAccessibility={() => setModal({ kind: 'accessibility' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
         onStampChoice={(choice) => {
@@ -1159,6 +1161,21 @@ export function App() {
               })
               .catch(() => store.setNotice('The text could not be searched.'));
           }}
+        />
+      )}
+      {modal?.kind === 'accessibility' && activeId && (
+        <AccessibilityDialog
+          inspect={async () => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            return defaultEditRunner().inspectAccessibility(bytes);
+          }}
+          apply={async (action) => {
+            const current = viewerState?.currentPage ?? 1;
+            const op = action.type === 'field-label' ? ({ kind: 'edit-form-field', name: action.field, changes: { tooltip: action.label } } as const) : ({ kind: 'accessibility', action } as const);
+            return controller.edit(activeId, op, (r) => keepPosition(current)(r));
+          }}
+          onClose={() => setModal(null)}
         />
       )}
       {modal?.kind === 'optimize' && activeId && (

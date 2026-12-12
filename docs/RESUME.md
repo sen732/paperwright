@@ -108,3 +108,6 @@ Flaky test note (2026-12-09): `tests/browser/bookmarks-ui.test.ts` "adds a bookm
 
 ## Optimize file size (section 10)
 Implemented and Linux-tested (engine tests `tests/engine/optimize.test.ts`, browser `tests/browser/optimize-ui.test.ts`). Limits and next steps (batch mode, JPEG recompression only if an encoder exists) in PHASE-2-EDITING.md. Windows: unverified.
+
+## Accessibility (section 12)
+Implemented and Linux-tested: inspection report (tags, language, title, figures, headings, tables, lists, links, fields, tab order, fonts, reading-order heuristic), remediation (metadata, alt text, retag/scope, reorder, ParentTree/MarkInfo/tab-order repair, field labels), dialog, tests `tests/engine/accessibility.test.ts` (32) and `tests/browser/accessibility-ui.test.ts`. No PDF/UA validator offline: no compliance claim. Open: tag creation for untagged files, artifact marking, language of parts, table header association, OCR, screen-reader and keyboard testing, Windows verification. Still open as before: Merged2.pdf paragraph editing and text highlighting (Windows), certificate-encryption interoperability, intermittent bookmark/crop test failures, redaction limits.

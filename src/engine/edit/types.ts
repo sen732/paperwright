@@ -156,6 +156,7 @@ export type EditOperation =
   | { kind: 'import-form-data'; format: 'json' | 'xfdf' | 'fdf'; text: string }
   | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean }
   /** Smaller file: merges identical pictures, recompresses streams and, for presets other than lossless, downsamples pictures. */
+  | { kind: 'accessibility'; action: import('./accessibility-fix').AccessibilityAction }
   | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
 
 export interface EditResult {

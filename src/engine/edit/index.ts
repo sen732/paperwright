@@ -27,3 +27,5 @@ export type { FormFieldInfo, FormFieldType, FormValue, FormWidgetInfo } from './
 export type { FieldCalculation, FieldChanges, FieldFormat, FieldLogic, FieldValidation, NewField, NewFieldType } from './forms';
 export type { CalcOp } from './forms-logic';
 export type { FormDataFormat } from './forms-data';
+export type { AccessibilityReport, AccessIssue, AccessSeverity, TagNode } from './accessibility';
+export type { AccessibilityAction } from './accessibility-fix';

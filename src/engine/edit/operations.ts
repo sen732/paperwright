@@ -25,6 +25,7 @@ import { addFormField, editFormField, fillForm, flattenForm, listFormFields, rem
 import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
 import { optimizeDocument, presetDpi } from './optimize';
+import { applyAccessibilityFix } from './accessibility-fix';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
@@ -126,6 +127,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Redact';
     case 'sanitize':
       return 'Remove hidden data';
+    case 'accessibility':
+      return op.action.type === 'metadata' ? 'Edit accessibility settings' : op.action.type === 'set-alt' ? 'Edit alternative text' : op.action.type === 'retag' ? 'Change tag' : op.action.type === 'reorder' ? 'Change reading order' : 'Repair tags';
     case 'optimize':
       return op.preset === 'lossless' ? 'Optimize (lossless)' : 'Reduce file size';
     case 'fill-form':
@@ -538,6 +541,11 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       if (total === 0) throw invalidSelection('none of the chosen kinds of hidden data is in this document');
       warnings.push({ code: 'sanitized', message: `Removed ${total} piece${total === 1 ? '' : 's'} of hidden data.` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: chosen.comments || chosen.thumbnails || chosen.unusedResources ? identity : [], warnings };
+    }
+    case 'accessibility': {
+      if (!op.action || typeof op.action !== 'object') throw invalidSelection('no accessibility change was given');
+      for (const message of applyAccessibilityFix(doc, op.action)) warnings.push({ code: 'accessibility', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
     case 'optimize': {
       if (op.preset === 'custom' && presetDpi(op) === null) throw invalidSelection('choose a resolution between 36 and 1200 dpi');

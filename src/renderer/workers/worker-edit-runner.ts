@@ -25,6 +25,7 @@ import type { FormFieldInfo } from '../../engine/edit/forms';
 import type { XfdfExport } from '../../engine/edit/annotations-xfdf';
 import type { FormDataFormat } from '../../engine/edit/forms-data';
 import type { HiddenItem } from '../../engine/edit/sanitize';
+import type { AccessibilityReport } from '../../engine/edit/accessibility';
 import type { WatermarkListing } from '../../engine/edit/watermark';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
@@ -105,6 +106,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'hidden-inspect', bytes }, options) as Promise<HiddenItem[]>;
   }
 
+  inspectAccessibility(bytes: Uint8Array, options: RunOptions = {}): Promise<AccessibilityReport> {
+    return this.submit({ type: 'accessibility-inspect', bytes }, options) as Promise<AccessibilityReport>;
+  }
+
   findWatermarks(bytes: Uint8Array, options: RunOptions = {}): Promise<WatermarkListing> {
     return this.submit({ type: 'watermark-find', bytes }, options) as Promise<WatermarkListing>;
   }
@@ -169,6 +174,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.listFormFields(task.bytes, options);
       case 'hidden-inspect':
         return inline.inspectHidden(task.bytes, options);
+      case 'accessibility-inspect':
+        return inline.inspectAccessibility(task.bytes, options);
       case 'watermark-find':
         return inline.findWatermarks(task.bytes, options);
       case 'annotation-list':
