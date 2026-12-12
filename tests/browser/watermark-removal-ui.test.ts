@@ -9,7 +9,8 @@ import { after, before, describe, it } from 'node:test';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import { assertValidPdf } from '../support/edit-assertions';
 import { differingPixels, renderPages } from '../support/page-render';
-import { assertUnrecoverable, extractedText, fileText } from '../support/recovery';
+import { assertUnrecoverable, containsBytes, extractedText, fileText } from '../support/recovery';
+import { IMAGE_MASK, buildImageDoc } from '../support/watermark-images';
 import { button, expectDirty, onDisk, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
 import { startHarness, waitForPageRendered, type Harness } from './harness';
 
@@ -176,6 +177,39 @@ describe('Remove watermarks, in the application', () => {
       await assertValidPdf(saved, 3, 'form watermark removed');
       await assertUnrecoverable(saved, MARKED, 'form watermark');
       assert.match(extractedText(saved), /Letterhead Company Ltd/);
+      renderPages(saved).forEach((x, i) => assert.equal(differingPixels(x, renderPages(clean)[i]!), 0, `page ${i + 1}`));
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a picture watermark over scans (soft-mask stencil): listed unticked, removed on request, scans untouched, undo/redo/save/reopen', async () => {
+    const withMark = buildImageDoc('stencil', true);
+    const clean = buildImageDoc('stencil', false);
+    const file = writeDoc('wm-stencil.pdf', withMark);
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await button(page, 'Remove watermark…').click();
+      const dialog = page.getByTestId('remove-watermark-dialog');
+      const box = dialog.getByRole('checkbox', { name: /picture 8/ });
+      await box.waitFor();
+      assert.ok(!(await box.isChecked()), 'a picture without a file marker is not pre-ticked');
+      assert.match(await dialog.innerText(), /mostly one picture/, 'the dialog explains marks baked into scans');
+      await box.check();
+      await button(page, 'Remove selected').click();
+      await expectDirty(page, true);
+      await button(page, 'Undo').click();
+      await expectDirty(page, false);
+      await button(page, 'Redo').click();
+      await expectDirty(page, true);
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const saved = await onDisk(file);
+      await assertValidPdf(saved, 2, 'picture watermark removed');
+      assert.ok(!containsBytes(saved, IMAGE_MASK), 'the mask data is gone from the saved file');
       renderPages(saved).forEach((x, i) => assert.equal(differingPixels(x, renderPages(clean)[i]!), 0, `page ${i + 1}`));
       assert.deepEqual(app.problems, []);
     } finally {

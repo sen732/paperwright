@@ -622,3 +622,20 @@ glyphs. OCR/forensics beyond these checks is untested, so redaction is still NOT
 - NOT claimed: secure redaction. Not covered: fonts used by Type 3 glyph procedures, fonts inside embedded files, CFF2/variable fonts,
   glyph shapes reproduced by other glyphs, producer names or font-name hints, OCR of every surviving glyph combination.
 
+## Watermarks that are pictures (Linux-tested)
+
+- **Separately stored marks** are found and removed whole: pictures drawn through a soft mask or a blend mode other than Normal count as
+  soft (a new "soft" signal beside transparency), a flat-coloured picture whose outline is only its soft mask is a "stencil picture"
+  (the usual output of watermarking tools; evidence `stencil-picture`, likely when repeated or tiled, otherwise ambiguous and never
+  pre-ticked), inline pictures and pictures inside shared forms work as before. A lone small upright stencil (a logo) is not offered.
+- **Removal is exact:** the drawing instructions go, then the picture and its mask leave the file. Resource entries that other pages list
+  without drawing (a shared resource dictionary) are swept too, otherwise the removed picture would stay in the file. Tests compare the
+  JPEG scans' raw bytes with pikepdf (never re-encoded), the other pictures, text and annotations, render against a twin built without
+  the mark, search the file for the mask data, and cover Undo/Redo/Save/Reopen in the app.
+- **Baked-in marks are not touched.** When a page is mostly one opaque picture, the dialog says that a mark inside that picture's own
+  pixels cannot be removed (it would mean guessing the picture beneath it, which Paperwright does not do) and that pictures are never
+  altered by watermark removal. Only marks stored apart from the picture are listed. No reconstruction, inpainting or re-encoding exists
+  in Paperwright, and none is described as lossless removal.
+- NOT claimed: complete compatibility. Not found: marks made by patterns, soft-mask graphics states over whole groups, shading fills,
+  marks inside pictures that also hold real content, pictures reached only from annotation appearances. The dialog now shows every note.
+

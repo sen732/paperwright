@@ -522,7 +522,11 @@ export function RemoveWatermarkDialog(props: {
         </div>
       )}
       {problem && <p className="pw-error">{problem}</p>}
-      {props.listing && props.listing.notes.length > 0 && <p className="pw-hint">{props.listing.notes[props.listing.notes.length - 1]}</p>}
+      {props.listing?.notes.map((note) => (
+        <p key={note} className="pw-hint">
+          {note}
+        </p>
+      ))}
     </Dialog>
   );
 }

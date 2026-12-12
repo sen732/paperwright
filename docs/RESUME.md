@@ -87,6 +87,13 @@ forms, nested forms, patterns or annotation appearances are kept; AcroForm /DR f
 claimed secure. Bookmarks/crop flakes: not seen again yet; diagnostics are in place (priority 5 of the 12-12 directive). Windows,
 Merged2.pdf paragraph editing and unusual text highlighting remain unverified; certificate-encryption interoperability remains open.
 
+## Checkpoint: picture watermarks (Linux only)
+
+Soft-mask/blend-mode/stencil picture marks, shared-resource sweep so a removed picture does not stay in the file, baked-in-scan note
+(nothing is ever reconstructed). Tests: `watermark-images.test.ts` (9) plus a browser test. Bookmarks 'adds a bookmark' and page-setup
+crop 'no page flashed blank' still did not reproduce in 4 loaded runs; open, diagnostics in place. Redaction scrubbing protections are
+unchanged. Windows, Merged2.pdf paragraph editing, text highlighting and certificate-encryption interoperability remain open.
+
 ## After an environment restart
 The workspace can restart mid-session (background shells end; files stay). Resume with: `cd /home/claude/paperwright && git status && git log -1 && git ls-remote origin refs/heads/dev/phase2-editing-continuation`. If the local branch is behind or the clone is missing, re-add the repo and check out `dev/phase2-editing-continuation`. Bash has no network or installs; run scratch scripts as `.mts` inside the repo and delete them; run the full suite in the background (`(nohup npm test > /tmp/full-suite.log 2>&1 &)`, ~20 min) and never edit `src` or tests while it runs. Unchanged rules: never touch main, no releases, no Windows claims.
 
