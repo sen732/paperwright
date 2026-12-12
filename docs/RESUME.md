@@ -105,3 +105,6 @@ Flaky test note (2026-12-10, LTV run): `tests/browser/stamps-ui.test.ts` failed 
 Flaky test note (2026-12-10): the full run for the XFDF checkpoint (928/929) failed the same bookmarks test once more ("timed out waiting for the name to revert"; rows showed the renamed bookmark with the add already undone, which fits an Undo that ran before the rename was applied); it then passed 3/3 alone and 6/6 under CPU load. Cause still not proven; not hidden.
 
 Flaky test note (2026-12-09): `tests/browser/bookmarks-ui.test.ts` "adds a bookmark…" failed once in a full run (the first Undo did not revert the rename in time), then passed 7/7 alone, 4/4 under CPU stress and in the next full run. Root cause still unknown; do not treat as fixed.
+
+## Optimize file size (section 10)
+Implemented and Linux-tested (engine tests `tests/engine/optimize.test.ts`, browser `tests/browser/optimize-ui.test.ts`). Limits and next steps (batch mode, JPEG recompression only if an encoder exists) in PHASE-2-EDITING.md. Windows: unverified.

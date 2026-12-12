@@ -430,6 +430,89 @@ export function HiddenDataDialog(props: { items: HiddenItem[] | null; onConfirm(
   );
 }
 
+export interface OptimizeEstimate {
+  before: number;
+  after: number;
+  notes: string[];
+}
+
+const PRESETS: Array<{ id: 'lossless' | 'standard' | 'small' | 'custom'; label: string; hint: string }> = [
+  { id: 'lossless', label: 'Lossless', hint: 'Merges identical pictures and recompresses. Nothing looks different.' },
+  { id: 'standard', label: 'Standard (150 dpi)', hint: 'Also reduces pictures above 225 dpi to 150 dpi.' },
+  { id: 'small', label: 'Smallest (96 dpi)', hint: 'Also reduces pictures above 144 dpi to 96 dpi. Fine detail in pictures is lost.' },
+  { id: 'custom', label: 'Custom resolution', hint: 'Reduces pictures above 1.5 times the resolution you choose.' },
+];
+
+const sizeText = (n: number): string => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`);
+
+export function OptimizeDialog(props: {
+  estimate(preset: 'lossless' | 'standard' | 'small' | 'custom', dpi: number): Promise<OptimizeEstimate>;
+  onConfirm(preset: 'lossless' | 'standard' | 'small' | 'custom', dpi: number): void;
+  onCancel(): void;
+}) {
+  const [preset, setPreset] = useState<'lossless' | 'standard' | 'small' | 'custom'>('lossless');
+  const [dpi, setDpi] = useState(200);
+  const [state, setState] = useState<{ kind: 'working' } | { kind: 'ready'; result: OptimizeEstimate } | { kind: 'refused'; message: string }>({ kind: 'working' });
+  useEffect(() => {
+    let live = true;
+    setState({ kind: 'working' });
+    const timer = setTimeout(() => {
+      props.estimate(preset, dpi).then(
+        (result) => live && setState({ kind: 'ready', result }),
+        (error: unknown) => live && setState({ kind: 'refused', message: error instanceof Error ? error.message : 'This setting cannot be applied.' }),
+      );
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset, dpi]);
+  return (
+    <Dialog
+      title="Optimize file size"
+      testId="optimize-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" disabled={state.kind !== 'ready'} data-autofocus onClick={() => props.onConfirm(preset, dpi)}>
+            Optimize
+          </button>
+        </>
+      }
+    >
+      {PRESETS.map((p) => (
+        <label key={p.id} title={p.hint}>
+          <input type="radio" name="optimize-preset" checked={preset === p.id} onChange={() => setPreset(p.id)} /> {p.label}
+        </label>
+      ))}
+      {preset === 'custom' && (
+        <label>
+          Resolution (dpi){' '}
+          <input type="number" min={36} max={1200} value={dpi} onChange={(e) => setDpi(Number(e.target.value))} />
+        </label>
+      )}
+      <p className="pw-hint">{PRESETS.find((p) => p.id === preset)!.hint}</p>
+      <div data-testid="optimize-result" aria-live="polite">
+        {state.kind === 'working' && <p className="pw-hint">Working out the new size…</p>}
+        {state.kind === 'refused' && <p className="pw-hint">{state.message}</p>}
+        {state.kind === 'ready' && (
+          <>
+            <p>
+              {sizeText(state.result.before)} → {sizeText(state.result.after)} ({Math.round((1 - state.result.after / state.result.before) * 100)} % smaller)
+            </p>
+            {state.result.notes.map((n) => (
+              <p key={n} className="pw-hint">{n}</p>
+            ))}
+          </>
+        )}
+      </div>
+      <p className="pw-hint">JPEG pictures are never recompressed by this version; they are kept exactly as they are.</p>
+    </Dialog>
+  );
+}
+
 export { UNIT_LABELS };
 
 

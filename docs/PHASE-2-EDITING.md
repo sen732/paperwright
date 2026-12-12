@@ -639,3 +639,13 @@ glyphs. OCR/forensics beyond these checks is untested, so redaction is still NOT
 - NOT claimed: complete compatibility. Not found: marks made by patterns, soft-mask graphics states over whole groups, shading fills,
   marks inside pictures that also hold real content, pictures reached only from annotation appearances. The dialog now shows every note.
 
+
+## Optimize file size (MASTER-VISION section 10) — implemented, Linux-tested
+
+**Where:** `src/engine/edit/optimize.ts`, op `optimize` (presets lossless / standard 150 dpi / small 96 dpi / custom 36–1200 dpi), toolbar **Optimize…** with a dialog that shows the resulting size per preset before anything is applied. One undoable step; refused when the result would not be smaller.
+
+**What it does:** merges byte-identical Image XObjects (dict + bytes compared in full, references rewritten); recompresses Flate/unfiltered streams; reduces raw-sample pictures (Flate/uncompressed, 8 bpc, Gray/RGB/CMYK) whose placed resolution exceeds 1.5× the target, by area averaging, and reduces their SMask in step.
+
+**Verified (Linux):** qpdf --check, pikepdf/pdfimages pixel sizes, poppler renders, extracted text equal, LaTeX document fonts/pages unchanged, JPEG kept byte-for-byte, browser test with Undo/Redo/Save/reopen.
+
+**Limits (recorded, not hidden):** JPEG, JPEG 2000, JBIG2 and CCITT pictures are never recompressed (no encoder available offline) and are reported as kept; pictures with Decode, Mask, stencil masks, predictors or several filters are kept with a reason; picture use is tracked through page content and forms only, so pictures listed in unscanned resources keep full size; font programs are deliberately not merged (would defeat per-font redaction scrubbing). No batch mode yet. Windows: not verified.

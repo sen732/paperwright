@@ -9,7 +9,7 @@ import { InfoPanel } from './InfoPanel';
 import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
-import { HeaderFooterDialog, HiddenDataDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
+import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
@@ -71,7 +71,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -705,6 +705,7 @@ export function App() {
           const bytes = activeDoc?.edit?.bytes;
           if (bytes) void defaultEditRunner().inspectHidden(bytes).then(setHidden, () => setHidden([]));
         }}
+        onOptimize={() => setModal({ kind: 'optimize' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
         onStampChoice={(choice) => {
@@ -1157,6 +1158,21 @@ export function App() {
                 store.setNotice(`Marked ${list.length} place${list.length === 1 ? '' : 's'}. Choose Apply redactions to remove them.`);
               })
               .catch(() => store.setNotice('The text could not be searched.'));
+          }}
+        />
+      )}
+      {modal?.kind === 'optimize' && activeId && (
+        <OptimizeDialog
+          estimate={async (preset, dpi) => {
+            const bytes = activeDoc?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            const result = await defaultEditRunner().apply(bytes, { kind: 'optimize', preset, imageDpi: dpi });
+            return { before: bytes.length, after: result.bytes.length, notes: result.warnings.filter((w) => w.code !== 'optimize-size').map((w) => w.message) };
+          }}
+          onCancel={() => setModal(null)}
+          onConfirm={(preset, dpi) => {
+            setModal(null);
+            runEdit({ kind: 'optimize', preset, imageDpi: dpi });
           }}
         />
       )}

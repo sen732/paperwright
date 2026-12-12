@@ -42,6 +42,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   'import-comments': { all: ['annotate'] },
   'flatten-annotations': { all: ['modify'] },
   sanitize: { all: ['modify'] },
+  optimize: { all: ['modify'] },
   redact: { all: ['modify'] },
   'fill-form': { any: ['fillForms', 'annotate'] },
   'import-form-data': { any: ['fillForms', 'annotate'] },

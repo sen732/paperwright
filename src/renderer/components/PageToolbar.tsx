@@ -92,6 +92,7 @@ export interface PageToolbarProps {
   onApplyRedactions(): void;
   onClearRedactions(): void;
   onHiddenData(): void;
+  onOptimize(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -288,6 +289,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
           Hidden data…
+        </button>
+        <button type="button" disabled={off} onClick={p.onOptimize} title="Make the file smaller: merge identical pictures, recompress, and optionally reduce picture resolution. Shows the size before you decide.">
+          Optimize…
         </button>
         <span className="pw-bar-sep" aria-hidden="true">|</span>
         <button type="button" disabled={off || p.protectionLocked !== null} onClick={p.onProtect} title={p.protectionLocked ?? 'Save this document with a password to open it and permissions that limit printing, copying and changing'}>

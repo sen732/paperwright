@@ -24,6 +24,7 @@ import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
 import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
+import { optimizeDocument, presetDpi } from './optimize';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
@@ -125,6 +126,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Redact';
     case 'sanitize':
       return 'Remove hidden data';
+    case 'optimize':
+      return op.preset === 'lossless' ? 'Optimize (lossless)' : 'Reduce file size';
     case 'fill-form':
       return 'Fill in form';
     case 'flatten-form':
@@ -536,6 +539,17 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       warnings.push({ code: 'sanitized', message: `Removed ${total} piece${total === 1 ? '' : 's'} of hidden data.` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: chosen.comments || chosen.thumbnails || chosen.unusedResources ? identity : [], warnings };
     }
+    case 'optimize': {
+      if (op.preset === 'custom' && presetDpi(op) === null) throw invalidSelection('choose a resolution between 36 and 1200 dpi');
+      const report = await optimizeDocument(doc, op);
+      const parts: string[] = [];
+      if (report.merged > 0) parts.push(`${report.merged} duplicate picture${report.merged === 1 ? '' : 's'} merged`);
+      if (report.downsampled > 0) parts.push(`${report.downsampled} picture${report.downsampled === 1 ? '' : 's'} reduced to ${report.targetDpi} dpi`);
+      if (report.recompressed > 0) parts.push(`${report.recompressed} stream${report.recompressed === 1 ? '' : 's'} recompressed`);
+      warnings.push({ code: 'optimized', message: parts.length > 0 ? `${parts.join('; ')}.` : 'Nothing could be made smaller.' });
+      for (const [why, n] of Object.entries(report.kept)) warnings.push({ code: 'optimize-kept', message: `Kept as they are: ${n} of ${why}.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: report.downsampled > 0 ? identity : [], warnings };
+    }
     case 'redact': {
       if (!Array.isArray(op.areas) || op.areas.length === 0 || op.areas.length > 5000) throw invalidSelection('mark at least one area to redact');
       const changed: number[] = [];
@@ -669,6 +683,10 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
   }
 }
 
+function formatBytes(n: number): string {
+  return n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`;
+}
+
 /**
  * Applies one operation. Throws a classified PaperwrightError (document
  * unchanged) when the document may not be edited, the selection is invalid,
@@ -719,6 +737,12 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     doc.setModificationDate(now);
     refreshFileIdentifier(doc);
     const out = await doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
+    if (op.kind === 'optimize') {
+      // safe fallback: a result that is not smaller is not offered, and the document stays as it is
+      if (out.length >= bytes.length) throw invalidSelection('this file is already as small as these settings can make it');
+      const pct = Math.round((1 - out.length / bytes.length) * 100);
+      warnings.unshift({ code: 'optimize-size', message: `File size: ${formatBytes(bytes.length)} → ${formatBytes(out.length)} (${pct} % smaller).` });
+    }
 
     const expectation: Expectation = {
       pageCount: planned.leaves.length,
