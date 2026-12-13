@@ -46,6 +46,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   accessibility: { all: ['modify'] },
   print: { all: ['modify'] },
   pdfa: { all: ['modify'] },
+  colour: { all: ['modify'] },
   redact: { all: ['modify'] },
   'fill-form': { any: ['fillForms', 'annotate'] },
   'import-form-data': { any: ['fillForms', 'annotate'] },
