@@ -25,8 +25,10 @@ const AREA_LABEL: Record<MeasureUnit, string> = { pt: 'sq pt', in: 'sq in', ft: 
 
 export interface MeasureScale {
   unit: MeasureUnit;
-  /** Real-world units (of `unit`) that one point of the page stands for. */
+  /** Real-world units (of `unit`) that one point of the page stands for. Ignored (and may be 0) when `paper` is set. */
   unitsPerPoint: number;
+  /** Use the page at its printed size: the engine reads the page's /UserUnit and works out `unitsPerPoint` itself. */
+  paper?: boolean;
 }
 
 type Pt = { x: number; y: number };
@@ -132,7 +134,7 @@ export function computeMeasure(kind: MeasureKind, points: Pt[], scale: MeasureSc
 export function validateMeasure(spec: MeasureSpec): void {
   if (!spec || !['distance', 'perimeter', 'area'].includes(spec.kind)) throw fail('that kind of measurement is not available');
   if (!Array.isArray(spec.points) || !spec.points.every(finitePt)) throw fail('a point is not valid');
-  if (!spec.scale || !MEASURE_UNITS.includes(spec.scale.unit) || !(spec.scale.unitsPerPoint > 1e-9 && spec.scale.unitsPerPoint < 1e9)) throw fail('the scale is not valid');
+  if (!spec.scale || !MEASURE_UNITS.includes(spec.scale.unit) || (spec.scale.paper !== true && !(spec.scale.unitsPerPoint > 1e-9 && spec.scale.unitsPerPoint < 1e9))) throw fail('the scale is not valid');
   if (!Number.isInteger(spec.decimals) || spec.decimals < 0 || spec.decimals > 6) throw fail('the number of decimals must be 0 to 6');
   for (const c of [spec.color?.r, spec.color?.g, spec.color?.b]) if (!(typeof c === 'number' && c >= 0 && c <= 1)) throw fail('the colour is not valid');
   if (typeof spec.author !== 'string' || spec.author.length > 200) throw fail('the author name is too long');
@@ -181,6 +183,10 @@ function measureDict(ctx: PDFContext, spec: MeasureSpec): PDFObject {
 export async function addMeasurement(doc: PDFDocument, leaf: PDFDict, leafRef: PDFRef, rotation: number, spec: MeasureSpec): Promise<PDFRef> {
   validateMeasure(spec);
   const ctx = doc.context;
+  if (spec.scale.paper) {
+    const userUnit = numberOf(ctx, leaf.get(N('UserUnit')));
+    spec = { ...spec, scale: paperScale(spec.scale.unit, userUnit !== undefined && userUnit > 0 ? userUnit : 1) };
+  }
   const { crop } = visibleBox(ctx, leaf);
   const landscape = rotation === 90 || rotation === 270;
   const dispH = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
@@ -365,4 +371,18 @@ export function listMeasurements(doc: PDFDocument, rotations: number[]): Measure
     }
   });
   return out;
+}
+
+/** The measurements as a CSV file (RFC 4180 quoting; text starting with = + - @ is neutralised so a spreadsheet never runs it). */
+export function measurementsCsv(rows: MeasurementInfo[]): string {
+  const cell = (v: string | number): string => {
+    let t = String(v);
+    if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+    return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const lines = [['Page', 'Type', 'Value', 'Unit', 'Written', 'Outline length', 'Scale', 'Author', 'Consistent'].join(',')];
+  for (const m of rows) {
+    lines.push([m.page + 1, m.kind, Number.isFinite(m.value) ? m.value : '', m.unit, m.written, m.perimeter ?? '', m.ratio, m.author, m.consistent ? 'yes' : 'no'].map(cell).join(','));
+  }
+  return `${lines.join('\r\n')}\r\n`;
 }

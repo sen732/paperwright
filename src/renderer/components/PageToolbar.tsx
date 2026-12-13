@@ -101,6 +101,8 @@ export interface PageToolbarProps {
   onTransparency(): void;
   onAttachments(): void;
   onBatch(): void;
+  measuring: boolean;
+  onMeasure(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -297,6 +299,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
           Hidden data…
+        </button>
+        <button type="button" disabled={off} aria-pressed={p.measuring} onClick={p.onMeasure} title="Measure distances, perimeters and areas on the page, calibrate the scale to a known length, and keep the measurements in the PDF as standard measurement annotations.">
+          Measure
         </button>
         <button type="button" onClick={p.onBatch} title="Apply one workflow (Bates numbering with continuous numbers across files, rotate, remove hidden data, flatten, reduce size) to many PDFs. Originals are never changed; results are saved as new files.">
           Batch…

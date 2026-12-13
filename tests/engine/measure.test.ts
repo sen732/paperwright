@@ -11,7 +11,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { applyOperation } from '../../src/engine/edit/operations';
-import { calibrate, computeMeasure, listMeasurements, paperScale, polygonArea, selfIntersects, type MeasureSpec } from '../../src/engine/edit/measure';
+import { calibrate, computeMeasure, listMeasurements, measurementsCsv, paperScale, polygonArea, selfIntersects, type MeasureSpec } from '../../src/engine/edit/measure';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-measure-t-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -181,6 +181,11 @@ describe('measurements in the file', () => {
     assert.equal(rows[0]!.text, '4.00 in');
   });
 
+  it('"paper" scale is resolved from the page itself', async () => {
+    const r = await applyOperation(await blank({ userUnit: 3 }), { kind: 'measure', page: 0, specs: [spec({ kind: 'distance', points: [{ x: 0, y: 100 }, { x: 72, y: 100 }], scale: { unit: 'in', unitsPerPoint: 0, paper: true } })] });
+    assert.equal(independent(r.bytes)[0]!.text, '3.00 in');
+  });
+
   it('refuses what cannot be measured, with the reason', async () => {
     const b = await blank();
     const bad = async (s: MeasureSpec): Promise<unknown> => applyOperation(b, { kind: 'measure', page: 0, specs: [s] });
@@ -224,5 +229,30 @@ pdf.save(sys.argv[1])
     assert.equal(foreign[0]!.computed, '2.000 m');
     assert.equal(foreign[0]!.consistent, true);
     assert.equal(foreign[0]!.scale?.unit, 'm');
+  });
+});
+
+describe('large shapes and the list file', () => {
+  it('a 2000-corner outline is validated, written and read back quickly; the exact area of a regular polygon is checked', async () => {
+    const N = 2000;
+    const R = 250;
+    const pts = Array.from({ length: N }, (_, i) => ({ x: 300 + R * Math.cos((2 * Math.PI * i) / N), y: 300 + R * Math.sin((2 * Math.PI * i) / N) }));
+    const t0 = performance.now();
+    const r = await applyOperation(await blank(), { kind: 'measure', page: 0, specs: [spec({ kind: 'area', points: pts, scale: paperScale('pt'), decimals: 3 })] });
+    const listed = listMeasurements(await PDFDocument.load(r.bytes), [0]);
+    const ms = performance.now() - t0;
+    const exact = (N / 2) * R * R * Math.sin((2 * Math.PI) / N);
+    assert.equal(listed[0]!.written, `${exact.toFixed(3)} sq pt`);
+    assert.equal(listed[0]!.consistent, true);
+    assert.ok(ms < 20_000, `${ms} ms`);
+    console.log(`measure: 2000-corner area written and read back in ${ms.toFixed(0)} ms`);
+  });
+
+  it('the CSV neutralises text a spreadsheet could run and quotes commas', () => {
+    const csv = measurementsCsv([{ id: '1 0', page: 2, kind: 'distance', points: [], value: 1.5, perimeter: null, unit: 'ft', written: '1.50 ft', computed: '1.50 ft', consistent: true, ratio: '1 in = 1, 2 ft', scale: null, author: '=cmd()', problems: [] }]);
+    assert.match(csv, /^Page,Type,Value,Unit,Written,Outline length,Scale,Author,Consistent\r\n/);
+    assert.ok(csv.includes('"1 in = 1, 2 ft"'));
+    assert.ok(csv.includes("'=cmd()"));
+    assert.ok(csv.includes('3,distance,1.5,ft,1.50 ft,'));
   });
 });

@@ -14,6 +14,9 @@ import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
 import { BatchDialog } from './BatchDialog';
 import { SearchPanel } from './SearchPanel';
+import { MeasurePanel, type MeasureConfig } from './MeasurePanel';
+import { MeasureLayer, type MeasureTool } from '../viewer/measure-layer';
+import { measurementsCsv, type MeasureKind } from '../../engine/edit';
 import { searchSources, type SearchSource } from '../../engine/search/multi-search';
 import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/search-highlight';
 import { isEncrypted } from '../../engine/security/document';
@@ -61,6 +64,13 @@ export function App() {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const pageParentRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [measureTool, setMeasureTool] = useState<MeasureTool | null>(null);
+  const [measureCfg, setMeasureCfg] = useState<MeasureConfig>({ unit: 'in', decimals: 2, scale: null, scaleLabel: 'page at printed size' });
+  const [measureCal, setMeasureCal] = useState<number | null>(null);
+  const [measureNote, setMeasureNote] = useState<string | null>(null);
+  const measureLayerRef = useRef<MeasureLayer | null>(null);
+  const measureCtx = useRef({ cfg: measureCfg });
+  measureCtx.current = { cfg: measureCfg };
   const [searchFiles, setSearchFiles] = useState<Array<{ key: string; name: string; data: Uint8Array; fileId: string }>>([]);
   /** The match the reader went to: marked in the pages while it is on screen. */
   const searchMark = useRef<{ docId: string; page: number; occurrence: number; query: string; matchCase: boolean; wholeWord: boolean; navigated: boolean } | null>(null);
@@ -531,6 +541,43 @@ export function App() {
       pickLayerRef.current = null;
     };
   }, [controller, store]);
+  useEffect(() => {
+    const host = pageParentRef.current;
+    if (!host) return undefined;
+    const layer = new MeasureLayer({
+      host,
+      pageSize: async (page) => {
+        const doc = store.get(store.getSnapshot().activeId ?? '');
+        if (!doc) return null;
+        const geometry = await doc.session.getPageGeometry(page);
+        const proxy = await doc.session.getPage(page);
+        return { width: geometry.size.width, height: geometry.size.height, userUnit: (proxy as unknown as { userUnit?: number }).userUnit ?? 1 };
+      },
+      scale: () => {
+        const c = measureCtx.current.cfg;
+        return { scale: c.scale ?? { unit: c.unit, unitsPerPoint: 0, paper: true }, decimals: c.decimals };
+      },
+      commit: (page, kind: MeasureKind, points) => {
+        const id = store.getSnapshot().activeId;
+        if (!id) return;
+        const c = measureCtx.current.cfg;
+        setMeasureNote(null);
+        void controller.edit(id, { kind: 'measure', page: page - 1, specs: [{ kind, points, scale: c.scale ?? { unit: c.unit, unitsPerPoint: 0, paper: true }, decimals: c.decimals, color: { r: 1, g: 0, b: 0 }, author: annotStyle.current.author }] }, () => page).then((ok) => {
+          if (!ok) setMeasureNote('That measurement could not be added. ' + (store.getSnapshot().notice ?? ''));
+        });
+      },
+      calibrate: (_page, [a, b]) => {
+        setMeasureNote(null);
+        setMeasureCal(Math.hypot(b.x - a.x, b.y - a.y));
+      },
+      note: (message) => setMeasureNote(message),
+    });
+    measureLayerRef.current = layer;
+    return () => {
+      layer.destroy();
+      measureLayerRef.current = null;
+    };
+  }, [controller, store]);
   const renderedKey = (viewerState?.renderedPages ?? []).join(',');
   useEffect(() => {
     annotLayerRef.current?.sync({
@@ -578,6 +625,29 @@ export function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickMode, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
+  useEffect(() => {
+    measureLayerRef.current?.sync({
+      tool: measureTool !== null && editable && activeId !== null ? measureTool : null,
+      key: `${activeId}:${editState?.revision ?? 0}`,
+      pages: viewerState?.renderedPages ?? [],
+      rotated: (viewerState?.rotation ?? 0) !== 0,
+      busy,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measureTool, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
+  // measuring and the other pointer modes exclude each other
+  useEffect(() => {
+    if (editText || editObjects || annotTool !== null || fillForm || pickMode) setMeasureTool(null);
+  }, [editText, editObjects, annotTool, fillForm, pickMode]);
+  useEffect(() => {
+    if (measureTool === null) {
+      setMeasureCal(null);
+      setMeasureNote(null);
+    } else {
+      setAnnotTool(null);
+      setPickMode(false);
+    }
+  }, [measureTool]);
   // another editing mode switches the watermark selection off
   useEffect(() => {
     if (editText || editObjects || annotTool !== null || fillForm) setPickMode(false);
@@ -802,6 +872,8 @@ export function App() {
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
         onWatermark={() => setModal({ kind: 'watermark' })}
+        measuring={measureTool !== null}
+        onMeasure={() => setMeasureTool((t) => (t === null ? 'distance' : null))}
         removingWatermark={pickMode}
         onRemoveWatermark={() => {
           if (pickMode) {
@@ -970,6 +1042,46 @@ export function App() {
             ×
           </button>
         </div>
+      )}
+      {measureTool !== null && activeId && (
+        <MeasurePanel
+          tool={measureTool}
+          onTool={(t) => {
+            setMeasureCal(null);
+            setMeasureNote(null);
+            measureLayerRef.current?.cancel();
+            setMeasureTool(t);
+          }}
+          config={measureCfg}
+          onConfig={setMeasureCfg}
+          calibration={measureCal}
+          onCalibrated={() => {
+            setMeasureCal(null);
+            setMeasureTool('distance');
+          }}
+          list={async () => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) return [];
+            return defaultEditRunner().listMeasurements(bytes);
+          }}
+          documentKey={`${activeId}:${editState?.revision ?? 0}`}
+          busy={busy}
+          note={measureNote}
+          onGoTo={(page) => view?.viewer.goToPage(page)}
+          onDelete={(m) => runEdit({ kind: 'delete-annotation', page: m.page, ids: [m.id] })}
+          onExport={(rows) => {
+            const api = window.paperwright;
+            if (!api) return;
+            void api.exportFile(new TextEncoder().encode(measurementsCsv(rows)), 'measurements.csv').then((r) => {
+              if (r.ok) setMeasureNote(`Saved ${r.names.join(', ')}.`);
+              else if (!r.canceled) setMeasureNote(r.message || 'The list could not be saved.');
+            });
+          }}
+          onDone={() => {
+            measureLayerRef.current?.cancel();
+            setMeasureTool(null);
+          }}
+        />
       )}
       {pickMode && activeId && (
         <WatermarkPickPanel
