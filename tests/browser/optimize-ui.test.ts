@@ -37,7 +37,14 @@ describe('Optimize file size, in the application', () => {
       const result = dialog.getByTestId('optimize-result');
       await result.getByText(/smaller/).waitFor();
       const lossless = await result.innerText();
+      const losslessText = await result.textContent();
       await dialog.getByLabel('Standard (150 dpi)').check();
+      await result.getByText(/smaller/).waitFor();
+      // The new preset's size is worked out anew: wait for that result, not the previous preset's that is still shown at first.
+      await page.waitForFunction((before) => {
+        const t = document.querySelector('[data-testid="optimize-result"]')?.textContent ?? '';
+        return /\d+ % smaller/.test(t) && !/Working out/.test(t) && t !== before;
+      }, losslessText);
       await result.getByText(/reduced to 150 dpi/).waitFor();
       const standard = await result.innerText();
       const pct = (t: string): number => Number(/(\d+) % smaller/.exec(t)?.[1]);
