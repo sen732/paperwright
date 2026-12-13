@@ -89,13 +89,107 @@ describe('shadings', () => {
     assert.ok(diff / a.length < 0.01);
   });
 
-  it('a mesh shading, a function-based shading and a PostScript function are reported and left, never half-converted', async () => {
+  it('a shading whose PostScript function is invalid is reported and left, never half-converted', async () => {
     const src = await page('/Sh1 sh', { Shading: { Sh1: { ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [0, 0, 100, 0], Function: { FunctionType: 4, Domain: [0, 1], Range: [0, 1, 0, 1, 0, 1] } } } }, (_p, ctx) => void ctx);
     const out = await convert(src);
     assert.match(out.messages.join('\n'), /NOT COMPLETE/);
-    assert.match(out.messages.join('\n'), /function is not of type 0, 2 or 3/);
+    assert.match(out.messages.join('\n'), /function is not one of types 0, 2, 3 or 4|function could not be evaluated/);
     const r = runPython("import pikepdf,sys\npdf=pikepdf.open(sys.argv[1])\nprint(pdf.pages[0].Resources.Shading.Sh1.ColorSpace)", tmp(out.bytes));
     assert.equal(r.stdout.trim(), '/DeviceRGB');
+  });
+});
+
+describe('mesh shadings', () => {
+  const be16 = (v: number): number[] => [(v >> 8) & 255, v & 255];
+  const mesh = async (type: number, data: number[], extra: Record<string, unknown>): Promise<Uint8Array> => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const ctx = doc.context;
+    const sh = ctx.register(ctx.stream(Uint8Array.from(data), { ShadingType: type, ColorSpace: 'DeviceRGB', BitsPerCoordinate: 16, BitsPerComponent: 8, Decode: [0, 300, 0, 200, 0, 1, 0, 1, 0, 1], ...extra } as never));
+    const p = doc.addPage([300, 200]);
+    p.node.set(PDFName.of('Resources'), ctx.obj({ Shading: { Sh1: sh } } as never) as unknown as PDFDict);
+    p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(enc('/Sh1 sh'))));
+    return doc.save({ useObjectStreams: false });
+  };
+  const rgbs = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [200, 100, 50]];
+  const inked = (a: Buffer, b: Buffer): number => {
+    let diff = 0;
+    for (let i = 20; i < a.length; i++) if ((a[i]! < 245) !== (b[i]! < 245)) diff++;
+    return diff / a.length;
+  };
+
+  it('a free-form triangle mesh (type 4): vertex colours are converted, coordinates and flags are copied bit for bit', async () => {
+    const vs: Array<[number, number, number[]]> = [[8000, 8000, rgbs[0]!], [56000, 8000, rgbs[1]!], [32000, 60000, rgbs[2]!], [60000, 60000, rgbs[3]!]];
+    const flags = [0, 0, 0, 1];
+    const data = vs.flatMap(([x, y, c], i) => [flags[i]!, ...be16(x), ...be16(y), ...c]);
+    const src = await mesh(4, data, { BitsPerFlag: 8 });
+    const out = await convert(src);
+    qpdfOk(out.bytes);
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nsh=pdf.pages[0].Resources.Shading.Sh1\nprint(json.dumps({'cs':str(sh.ColorSpace),'bpc':int(sh.BitsPerComponent),'d':[float(x) for x in sh.Decode],'data':list(sh.read_bytes())}))", tmp(out.bytes));
+    assert.equal(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout) as { cs: string; bpc: number; d: number[]; data: number[] };
+    assert.equal(got.cs, '/DeviceCMYK');
+    assert.equal(got.d.length, 12);
+    assert.equal(got.data.length, 4 * 9);
+    const want = lcmsCmyk(rgbs, { profile, intent: 'relative', bpc: true, optimise: false });
+    vs.forEach(([x, y], i) => {
+      const o = i * 9;
+      assert.equal(got.data[o], flags[i]);
+      assert.deepEqual(got.data.slice(o + 1, o + 5), [...be16(x), ...be16(y)]);
+      close(got.data.slice(o + 5, o + 9), want[i] as number[], 3);
+    });
+    assert.ok(inked(renderPages(src, 40)[0]!, renderPages(out.bytes, 40)[0]!) < 0.01);
+  });
+
+  it('a lattice mesh (type 5) and a Coons patch mesh (type 6) are converted too', async () => {
+    const lat = [[8000, 8000], [56000, 8000], [8000, 56000], [56000, 56000]].flatMap(([x, y], i) => [...be16(x!), ...be16(y!), ...rgbs[i]!]);
+    const o5 = await convert(await mesh(5, lat, { VerticesPerRow: 2 }));
+    qpdfOk(o5.bytes);
+    assert.doesNotMatch(o5.messages.join('\n'), /NOT COMPLETE/);
+    const pts = [[8000, 8000], [8000, 24000], [8000, 40000], [8000, 56000], [24000, 60000], [40000, 60000], [56000, 56000], [56000, 40000], [56000, 24000], [56000, 8000], [40000, 4000], [24000, 4000]];
+    const patch = [0, ...pts.flatMap(([x, y]) => [...be16(x!), ...be16(y!)]), ...rgbs.flat()];
+    const src6 = await mesh(6, patch, { BitsPerFlag: 8 });
+    const o6 = await convert(src6);
+    qpdfOk(o6.bytes);
+    assert.doesNotMatch(o6.messages.join('\n'), /NOT COMPLETE/);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nprint(json.dumps(list(pdf.pages[0].Resources.Shading.Sh1.read_bytes())))", tmp(o6.bytes));
+    const d = JSON.parse(r.stdout) as number[];
+    assert.equal(d.length, 1 + 48 + 16);
+    const want = lcmsCmyk(rgbs, { profile, intent: 'relative', bpc: true, optimise: false });
+    rgbs.forEach((_, i) => close(d.slice(49 + i * 4, 53 + i * 4), want[i] as number[], 3));
+    assert.ok(inked(renderPages(src6, 40)[0]!, renderPages(o6.bytes, 40)[0]!) < 0.01);
+  });
+
+  it('mesh data that does not parse is reported and left exactly as it was', async () => {
+    const out = await convert(await mesh(4, [9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], { BitsPerFlag: 8 }));
+    assert.match(out.messages.join('\n'), /NOT COMPLETE/);
+    const r = runPython("import pikepdf,sys\npdf=pikepdf.open(sys.argv[1])\nprint(pdf.pages[0].Resources.Shading.Sh1.ColorSpace)", tmp(out.bytes));
+    assert.equal(r.stdout.trim(), '/DeviceRGB');
+  });
+});
+
+describe('PostScript calculator functions', () => {
+  it('an axial shading whose colour comes from a type 4 function is sampled and converted; samples match LittleCMS', async () => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const ctx = doc.context;
+    const prog = '{ dup 1 exch sub exch dup 360 mul sin 0.5 mul 0.5 add }';
+    const fn2 = ctx.register(ctx.stream(enc(prog), { FunctionType: 4, Domain: [0, 1], Range: [0, 1, 0, 1, 0, 1] } as never));
+    const p = doc.addPage([300, 200]);
+    p.node.set(PDFName.of('Resources'), ctx.obj({ Shading: { Sh1: { ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [20, 0, 280, 0], Function: fn2 } } } as never) as unknown as PDFDict);
+    p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(enc('q 20 20 260 160 re W n /Sh1 sh Q'))));
+    const out = await convert(await doc.save({ useObjectStreams: false }));
+    qpdfOk(out.bytes);
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    const r = runPython(SHADING_PIKE, tmp(out.bytes));
+    const sh = JSON.parse(r.stdout).Sh1 as { cs: string; size: number[]; data: number[] };
+    assert.equal(sh.cs, '/DeviceCMYK');
+    const ts = [0, 0.2, 0.5, 0.8, 1];
+    const rgbAt = (t: number): number[] => [1 - t, t, Math.sin((t * 360 * Math.PI) / 180) * 0.5 + 0.5].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255));
+    const want = lcmsCmyk(ts.map(rgbAt), { profile, intent: 'relative', bpc: true, optimise: false });
+    ts.forEach((t, i) => {
+      const k = Math.round(t * (sh.size[0]! - 1));
+      close([0, 1, 2, 3].map((c) => sh.data[k * 4 + c] as number), want[i] as number[], 6);
+    });
   });
 });
 
@@ -332,5 +426,40 @@ Image.open('${jp2}').convert('RGB').save('${jp2}.png')
       assert.match(r.stdout.trim(), /JPXDecode$/);
       assert.doesNotMatch(r.stdout, /DeviceCMYK/);
     }
+  });
+});
+
+describe('uncoloured patterns', () => {
+  it('the pattern colour space becomes [/Pattern /DeviceCMYK] and every scn of it gets CMYK numbers (also in a form and when used twice)', async () => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const ctx = doc.context;
+    const p = doc.addPage([300, 200]);
+    const pat = ctx.register(ctx.stream(enc('0 0 4 4 re f'), { Type: 'Pattern', PatternType: 1, PaintType: 2, TilingType: 1, BBox: [0, 0, 8, 8], XStep: 8, YStep: 8, Resources: {} } as never));
+    const form = ctx.register(ctx.flateStream(enc('/CsP cs 0.1 0.5 0.9 /P1 scn 150 20 100 100 re f'), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 200], Resources: { ColorSpace: { CsP: ['Pattern', 'DeviceRGB'] }, Pattern: { P1: pat } } } as never));
+    p.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CsP: ['Pattern', 'DeviceRGB'] }, Pattern: { P1: pat }, XObject: { Fm: form } } as never) as unknown as PDFDict);
+    p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(enc('/CsP cs 0.8 0.2 0.1 /P1 scn 10 20 100 100 re f /CsP cs 0.2 0.6 0.3 /P1 scn 10 130 100 50 re f /Fm Do'))));
+    const src = await doc.save({ useObjectStreams: false });
+    const out = await convert(src);
+    qpdfOk(out.bytes);
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\np=pdf.pages[0]\nops=[[str(o.operator),[str(x) for x in o.operands]] for o in pikepdf.parse_content_stream(p)]\nf=p.Resources.XObject.Fm\nfops=[[str(o.operator),[str(x) for x in o.operands]] for o in pikepdf.parse_content_stream(f)]\nprint(json.dumps({'ops':ops,'fops':fops,'cs':[str(x) for x in p.Resources.ColorSpace.CsP],'fcs':[str(x) for x in f.Resources.ColorSpace.CsP]}))", tmp(out.bytes));
+    assert.equal(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout) as { ops: Array<[string, string[]]>; fops: Array<[string, string[]]>; cs: string[]; fcs: string[] };
+    assert.deepEqual(got.cs, ['/Pattern', '/DeviceCMYK']);
+    assert.deepEqual(got.fcs, ['/Pattern', '/DeviceCMYK']);
+    const scn = [...got.ops.filter(([o]) => o === 'scn'), ...got.fops.filter(([o]) => o === 'scn')];
+    assert.equal(scn.length, 3);
+    for (const [, a] of scn) assert.equal(a.length, 5);
+    const want = lcmsCmyk([[204, 51, 26], [51, 153, 77], [26, 128, 230]], { profile, intent: 'relative', bpc: true, optimise: false });
+    scn.forEach(([, a], i) => {
+      assert.equal(a[4], '/P1');
+      close(a.slice(0, 4).map((v) => Number(v) * 255), want[i] as number[], 3);
+    });
+    // the same places are inked
+    const a = renderPages(src, 40)[0]!;
+    const b = renderPages(out.bytes, 40)[0]!;
+    let diff = 0;
+    for (let i = 20; i < a.length; i++) if ((a[i]! < 245) !== (b[i]! < 245)) diff++;
+    assert.ok(diff / a.length < 0.01);
   });
 });

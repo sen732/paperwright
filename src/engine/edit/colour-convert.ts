@@ -75,7 +75,7 @@ const MAX_DEPTH = 14;
 const MAX_PIXELS = 120_000_000;
 const SAFE_FILTERS = new Set(['FlateDecode', 'Fl', 'LZWDecode', 'LZW', 'ASCII85Decode', 'A85', 'ASCIIHexDecode', 'AHx', 'RunLengthDecode', 'RL']);
 
-type Cs = { kind: 'other' } | { kind: 'rgb'; key: string; inherited: boolean };
+type Cs = { kind: 'other' } | { kind: 'rgb'; key: string; inherited: boolean; pattern?: PDFArray };
 interface GState {
   fill: Cs;
   stroke: Cs;
@@ -188,7 +188,8 @@ class Converter {
       }
       if (head === 'Pattern') {
         const under = r.size() > 1 ? this.classify(r.get(1), resources, false) : OTHER;
-        return under.kind === 'rgb' ? { kind: 'unsupported', why: 'an uncoloured pattern painted in RGB' } : OTHER;
+        if (under.kind === 'unsupported') return under;
+        return under.kind === 'rgb' ? { ...under, pattern: r } : OTHER;
       }
       if (head === 'Separation' || head === 'DeviceN') return OTHER;
     }
@@ -286,7 +287,12 @@ class Converter {
             else state.cur.fill = OTHER;
           } else if (c.kind === 'rgb') {
             const conv = this.convertor(c, resources);
-            if (conv) {
+            if (conv && c.pattern) {
+              // an uncoloured pattern space: the colour space entry itself becomes [/Pattern /DeviceCMYK] once everything is read
+              this.patternSpaces.add(c.pattern);
+              if (stroke) state.cur.stroke = c;
+              else state.cur.fill = c;
+            } else if (conv) {
               edits.push({ s: op.s, e: op.e, text: `/DeviceCMYK ${stroke ? 'CS' : 'cs'}` });
               if (stroke) state.cur.stroke = c;
               else state.cur.fill = c;
@@ -307,8 +313,18 @@ class Converter {
           const cs = stroke ? state.cur.stroke : state.cur.fill;
           if (cs.kind !== 'rgb') break;
           if (cs.inherited) state.usedInherited = true;
-          const v = numArgs(op, 3);
           const conv = this.convertor(cs, resources);
+          if (cs.pattern) {
+            const nums3 = op.args.slice(0, 3).map((a) => (a.t === 'num' ? a.v : NaN));
+            const last = op.args[3];
+            if (conv && op.args.length === 4 && nums3.every(Number.isFinite) && last?.t === 'name') {
+              const [c, m, y, k] = conv.convert(clamp(nums3[0] as number), clamp(nums3[1] as number), clamp(nums3[2] as number));
+              edits.push({ s: op.s, e: op.e, text: `${fmt(c)} ${fmt(m)} ${fmt(y)} ${fmt(k)} /${last.v} ${op.op}` });
+              this.report.vectorColours++;
+            } else this.note('rgb-colour', 'an uncoloured pattern colour that could not be converted');
+            break;
+          }
+          const v = numArgs(op, 3);
           if (v && conv) {
             const [c, m, y, k] = conv.convert(clamp(v[0] as number), clamp(v[1] as number), clamp(v[2] as number));
             edits.push({ s: op.s, e: op.e, text: `${fmt(c)} ${fmt(m)} ${fmt(y)} ${fmt(k)} ${op.op}` });
@@ -333,8 +349,7 @@ class Converter {
         case 'sh': {
           const arg = op.args[0];
           if (arg?.t !== 'name') break;
-          const sh = dictOf(this.ctx, dictOf(this.ctx, resources?.get(N('Shading')))?.get(N(arg.v)));
-          this.shadingCheck(sh, resources, 'a shading painted with sh');
+          this.shadingCheck(dictOf(this.ctx, resources?.get(N('Shading')))?.get(N(arg.v)), resources, 'a shading painted with sh');
           break;
         }
         case 'BI': {
@@ -414,12 +429,118 @@ class Converter {
     return out;
   }
 
+  /**
+   * A mesh shading (types 4 to 7) without a function: every vertex colour is converted and the stream written again with four colour
+   * components per vertex (the coordinates and flags are copied bit for bit). Null when the data does not parse cleanly.
+   */
+  private meshColours(stream: PDFRawStream, type: number, conv: RgbToCmyk): PDFRawStream | null {
+    const d = stream.dict;
+    const bpCoord = numberOf(this.ctx, d.get(N('BitsPerCoordinate'))) ?? 0;
+    const bpComp = numberOf(this.ctx, d.get(N('BitsPerComponent'))) ?? 0;
+    const bpFlag = type === 5 ? 0 : (numberOf(this.ctx, d.get(N('BitsPerFlag'))) ?? 0);
+    const decode = arrayOf(this.ctx, d.get(N('Decode')));
+    const dv = decode ? items(decode).map((x) => numberOf(this.ctx, x)) : [];
+    if (![1, 2, 4, 8, 12, 16, 24, 32].includes(bpCoord) || ![1, 2, 4, 8, 12, 16].includes(bpComp) || (type !== 5 && ![2, 4, 8].includes(bpFlag))) return null;
+    if (dv.length !== 10 || dv.some((x) => x === undefined)) return null;
+    let data: Uint8Array;
+    try {
+      data = decodePDFRawStream(stream).decode();
+    } catch {
+      return null;
+    }
+    if (data.length > 64_000_000) return null;
+    const nb = bpComp <= 8 ? 8 : 16;
+    const maxIn = 2 ** bpComp - 1;
+    const maxOut = 2 ** nb - 1;
+    const bits = data.length * 8;
+    let at = 0;
+    const read = (n: number): number => {
+      let v = 0;
+      for (let i = 0; i < n; i++, at++) v = v * 2 + (((data[at >> 3] as number) >> (7 - (at & 7))) & 1);
+      return v;
+    };
+    const out: number[] = [];
+    let outBits = 0;
+    const write = (v: number, n: number): void => {
+      for (let i = n - 1; i >= 0; i--) {
+        const bit = Math.floor(v / 2 ** i) % 2;
+        if ((outBits & 7) === 0) out.push(0);
+        if (bit) out[out.length - 1] = (out[out.length - 1] as number) | (1 << (7 - (outBits & 7)));
+        outBits++;
+      }
+    };
+    const align = (): void => {
+      outBits = Math.ceil(outBits / 8) * 8;
+      at = Math.ceil(at / 8) * 8;
+    };
+    const colour = (): void => {
+      const c = [0, 1, 2].map((i) => {
+        const lo = dv[4 + 2 * i] as number;
+        const hi = dv[5 + 2 * i] as number;
+        return clamp(lo + (read(bpComp) / maxIn) * (hi - lo));
+      });
+      const k = conv.convert(c[0] as number, c[1] as number, c[2] as number);
+      for (let i = 0; i < 4; i++) write(Math.round(clamp(k[i] as number) * maxOut), nb);
+    };
+    const copy = (n: number): void => {
+      for (let left = n; left > 0; ) {
+        const take = Math.min(left, 24);
+        write(read(take), take);
+        left -= take;
+      }
+    };
+    const vpr = numberOf(this.ctx, d.get(N('VerticesPerRow'))) ?? 0;
+    if (type === 5 && vpr < 2) return null;
+    let units = 0;
+    for (;;) {
+      if (type === 4) {
+        if (at + bpFlag + 2 * bpCoord + 3 * bpComp > bits) break;
+        const flag = read(bpFlag);
+        if (flag > 2) return null;
+        at -= bpFlag;
+        copy(bpFlag);
+        copy(2 * bpCoord);
+        colour();
+      } else if (type === 5) {
+        if (at + 2 * bpCoord + 3 * bpComp > bits) break;
+        copy(2 * bpCoord);
+        colour();
+      } else {
+        if (at + bpFlag > bits) break;
+        const flag = read(bpFlag);
+        if (flag > 3) return null;
+        const points = (type === 6 ? 12 : 16) - (flag === 0 ? 0 : 4);
+        const colours = flag === 0 ? 4 : 2;
+        if (at + points * 2 * bpCoord + colours * 3 * bpComp > bits) {
+          at -= bpFlag;
+          break;
+        }
+        at -= bpFlag;
+        copy(bpFlag);
+        copy(points * 2 * bpCoord);
+        for (let i = 0; i < colours; i++) colour();
+      }
+      align();
+      if (++units > 5_000_000) return null;
+    }
+    if (units === 0 || bits - at >= 8 * 2) return null; // nothing read, or a lot of data that did not parse
+    const entries: Record<string, PDFObject> = {};
+    for (const [k, v] of d.entries()) {
+      const key = k.decodeText();
+      if (!['Length', 'Filter', 'DecodeParms', 'DL', 'ColorSpace', 'Decode', 'BitsPerComponent'].includes(key)) entries[key] = v;
+    }
+    const newDecode = this.ctx.obj([...(dv.slice(0, 4) as number[]), 0, 1, 0, 1, 0, 1, 0, 1]);
+    return this.ctx.flateStream(Uint8Array.from(out), { ...entries, ColorSpace: N('DeviceCMYK'), BitsPerComponent: nb, Decode: newDecode }) as unknown as PDFRawStream;
+  }
+
   private shadingsDone = new Set<PDFDict>();
   /**
    * An axial or radial shading in RGB becomes one in CMYK: its colour ramp (any function of type 0, 2 or 3) is sampled 1024 times,
    * each sample converted, and stored as a sampled function. Other kinds (function-based, mesh shadings, functions of type 4) are noted.
    */
-  private shadingCheck(sh: PDFDict | undefined, resources: PDFDict | undefined, what: string): void {
+  private shadingCheck(entry: PDFObject | undefined, resources: PDFDict | undefined, what: string): void {
+    const target = resolve(this.ctx, entry);
+    const sh = target instanceof PDFStream ? target.dict : target instanceof PDFDict ? target : undefined;
     if (!sh || this.shadingsDone.has(sh)) return;
     const c = this.classify(sh.get(N('ColorSpace')), resources, false);
     if (c.kind !== 'rgb' && c.kind !== 'unsupported') return;
@@ -427,16 +548,30 @@ class Converter {
     const type = numberOf(this.ctx, sh.get(N('ShadingType')));
     const conv = c.kind === 'rgb' ? this.convertor(c, resources) : null;
     if (c.kind === 'unsupported' || !conv) return this.note('shading', `${what} in a colour space that cannot be converted`);
-    if (type !== 2 && type !== 3) return this.note('shading', `${what} of type ${type ?? '?'} (only axial and radial shadings are converted)`);
+    const hasFunction = sh.get(N('Function')) !== undefined;
+    if (type !== undefined && type >= 4 && type <= 7 && !hasFunction) {
+      if (!(target instanceof PDFRawStream) || !(entry instanceof PDFRef)) return this.note('shading', `${what} of type ${type} stored in a way that cannot be rewritten`);
+      const next = this.meshColours(target, type, conv);
+      if (!next) return this.note('shading', `${what} of type ${type} whose vertex data could not be read (left RGB)`);
+      this.report.shadings++;
+      if (!this.dryRun) this.ctx.assign(entry, next);
+      return;
+    }
+    if (type !== 2 && type !== 3 && !(type !== undefined && type >= 4 && type <= 7)) return this.note('shading', `${what} of type ${type ?? '?'} (function-based shadings are not converted)`);
     const fn = compileFunction(this.ctx, sh.get(N('Function')));
-    if (!fn || fn.outputs !== 3) return this.note('shading', `${what} whose function is not of type 0, 2 or 3 with three outputs`);
+    if (!fn || fn.outputs !== 3) return this.note('shading', `${what} whose function is not one of types 0, 2, 3 or 4 with three outputs`);
     const n = 1024;
     const [t0, t1] = fn.domain;
     const data = new Uint8Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      const rgb = fn.fn(t0 + ((t1 - t0) * i) / (n - 1));
-      const out = conv.convert(clamp(rgb[0] as number), clamp(rgb[1] as number), clamp(rgb[2] as number));
-      for (let k = 0; k < 4; k++) data[i * 4 + k] = Math.round(clamp(out[k] as number) * 255);
+    try {
+      for (let i = 0; i < n; i++) {
+        const rgb = fn.fn(t0 + ((t1 - t0) * i) / (n - 1));
+        if (rgb.length !== 3 || !rgb.every(Number.isFinite)) throw new Error('not a colour');
+        const out = conv.convert(clamp(rgb[0] as number), clamp(rgb[1] as number), clamp(rgb[2] as number));
+        for (let k = 0; k < 4; k++) data[i * 4 + k] = Math.round(clamp(out[k] as number) * 255);
+      }
+    } catch {
+      return this.note('shading', `${what} whose function could not be evaluated`);
     }
     this.report.shadings++;
     if (this.dryRun) return;
@@ -451,6 +586,7 @@ class Converter {
     }
   }
 
+  private patternSpaces = new Set<PDFArray>();
   private patterns = new Set<string>();
   private pattern(name: string, resources: PDFDict | undefined, depth: number): void {
     if (depth > MAX_DEPTH) return;
@@ -461,7 +597,7 @@ class Converter {
     if (!d) return;
     const type = numberOf(this.ctx, d.get(N('PatternType')));
     if (type === 2) {
-      this.shadingCheck(dictOf(this.ctx, d.get(N('Shading'))), resources, 'a shading pattern');
+      this.shadingCheck(d.get(N('Shading')), resources, 'a shading pattern');
       return;
     }
     if (!(p instanceof PDFRawStream)) return;
@@ -469,10 +605,7 @@ class Converter {
     if (key && this.patterns.has(key)) return;
     if (key) this.patterns.add(key);
     const paint = numberOf(this.ctx, d.get(N('PaintType'))) ?? 1;
-    if (paint === 2) {
-      this.note('pattern-uncoloured', 'an uncoloured tiling pattern');
-      return;
-    }
+    if (paint === 2) return; // an uncoloured pattern has no colours of its own; the colour comes from the scn that selects it
     this.report.patterns++;
     this.rewriteStreamObject(entry instanceof PDFRef ? entry : null, p, dictOf(this.ctx, d.get(N('Resources'))) ?? resources, OTHER_STATE(), depth);
   }
@@ -820,6 +953,7 @@ class Converter {
   }
 
   private finish(): void {
+    if (!this.dryRun) for (const a of this.patternSpaces) a.set(1, N('DeviceCMYK'));
     const r = this.report;
     const left = r.remaining.reduce((n, x) => n + x.count, 0);
     r.complete = left === 0;
