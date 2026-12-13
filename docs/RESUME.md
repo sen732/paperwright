@@ -157,6 +157,17 @@ Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs 
   "Save new PDF" dialog (win-dialog.ps1 -FileName: the dialog's lower pane is missing from UI Automation on this Windows 10, so
   the name is typed into Edit id 1001 with WM_CHAR, since WM_SETTEXT is ignored, and Save id 1 gets BM_CLICK); OpenSSL `cms -verify`
   over the /ByteRange (whole file) and qpdf check it; a restarted app lists it as intact. Electron suite 31/31, twice.
+- `features-windows.electron.ts`: redaction (the word gone from pdftotext and from the qpdf-decompressed bytes), bookmarks (typed
+  name with a non-ASCII letter, undo/redo, pypdf outline, shown after a restart), comments at device scale 1 and 1.5 (rectangle
+  and typed note where drawn, read by pypdf), crop by margins and resize to A5 (pdfinfo boxes), Protect with a password (qpdf needs
+  it; a restarted app refuses a wrong one and opens with the right one), 600 pages (open 0.9 s, last page 0.1 s, save 0.3 s) and a
+  58 MB file of 150 picture pages (open 0.9 s, save 0.5 s), crash safety (renderer crash and a killed app leave the file as it
+  was; no temporary files left). Electron suite 40/40, twice.
+- Browser tests fixed for slower Windows timing (test races, not product defects): `resetProbe` now waits until the pages on
+  screen have been drawn before counting blank frames (as its comment always said); `optimize-ui` waits for the new preset's
+  result instead of reading the previous one. Windows browser suite 190/196; the 6 left need pdfsig (4) or DejaVu fonts at Linux
+  paths (2). Engine+unit 928: 843 pass; every failure/cancellation needs a tool Windows lacks (pdfsig, xmllint, ImageMagick
+  `convert`, pdftk, tesseract, pdflatex, Linux font paths) or is pypdf 7 raising a deprecation in a test's helper script.
 - Checkpoint (owner asked to stop here, 2026-12-13). Next: re-run `watermark-removal-ui` with pikepdf; real-Electron tests for
   bookmarks, crop/resize, annotations, redaction, encryption, undo, large files, crash recovery; remaining engine failures
   (pdfsig absent, tesseract/pdflatex absent, xfdf-comments, stamps-callouts, watermark, ltv-dss, optimize).

@@ -207,5 +207,33 @@ export async function installProbe(page: Page): Promise<void> {
   });
 }
 
-export const resetProbe = (page: Page): Promise<void> => page.evaluate(() => window.__pwProbe?.reset());
+/**
+ * Starts measuring. First waits (up to 10 s) until every page and thumbnail on screen has been drawn: a page that has never
+ * been drawn yet is not a flash (on a slower machine the page just scrolled to may still be rendering when the test starts).
+ * If they are not all drawn by then, measuring starts anyway and the blank frames are counted.
+ */
+export async function resetProbe(page: Page): Promise<void> {
+  await page
+    .waitForFunction(
+      () => {
+        const drawn = (hostSel: string, itemSel: string, scrollSel: string): boolean => {
+          const host = [...document.querySelectorAll<HTMLElement>(hostSel)].find((h) => !h.hidden);
+          const scroller = host?.querySelector<HTMLElement>(scrollSel);
+          if (!host || !scroller) return true;
+          const b = scroller.getBoundingClientRect();
+          return [...host.querySelectorAll<HTMLElement>(itemSel)].every((el) => {
+            const a = el.getBoundingClientRect();
+            const visible = a.bottom > b.top + 1 && a.top < b.bottom - 1 && a.right > b.left && a.left < b.right;
+            const c = el.querySelector('canvas');
+            return !visible || (!!c && c.width > 0);
+          });
+        };
+        return drawn('.pw-page-host', '.pw-page', '.pw-scroller') && drawn('.pw-thumb-host', '.pw-thumb', '.pw-thumbs');
+      },
+      undefined,
+      { timeout: 10_000 },
+    )
+    .catch(() => undefined);
+  await page.evaluate(() => window.__pwProbe?.reset());
+}
 export const stopProbe = (page: Page): Promise<ProbeReport> => page.evaluate(() => window.__pwProbe?.stop() as ProbeReport);
