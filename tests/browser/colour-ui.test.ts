@@ -43,17 +43,16 @@ describe('RGB to CMYK, in the application', () => {
       const dialog = page.getByTestId('colour-dialog');
       await dialog.getByLabel('CMYK output profile').setInputFiles(profilePath);
       await dialog.getByTestId('colour-summary').waitFor();
-      assert.match(await dialog.getByTestId('colour-summary').innerText(), /Would convert \d+ colour settings?, 2 images/);
-      assert.match(await dialog.getByTestId('colour-summary').innerText(), /NOT COMPLETE/);
-      assert.match(await dialog.getByTestId('colour-summary').innerText(), /JPEG image/);
-      assert.match(await dialog.getByTestId('colour-incomplete').innerText(), /will not be completely CMYK/);
+      assert.match(await dialog.getByTestId('colour-summary').innerText(), /Would convert \d+ colour settings?, 3 images/);
+      assert.doesNotMatch(await dialog.getByTestId('colour-summary').innerText(), /NOT COMPLETE/);
+      assert.equal(await dialog.getByTestId('colour-incomplete').count(), 0);
       await expectDirty(page, false);
 
       await dialog.getByLabel('Rendering intent').selectOption('perceptual');
       await dialog.getByLabel('Rendering intent').selectOption('relative');
       await dialog.getByTestId('colour-summary').waitFor();
       await dialog.getByRole('button', { name: 'Convert to CMYK' }).click();
-      await page.waitForFunction(() => /Converted, but not completely/.test(document.querySelector('[data-testid="colour-message"]')?.textContent ?? ''));
+      await page.waitForFunction(() => /^Converted\./.test(document.querySelector('[data-testid="colour-message"]')?.textContent ?? ''));
       assert.match(await dialog.getByTestId('colour-summary').innerText(), /^Converted \d+/);
       await dialog.getByRole('button', { name: 'Close' }).click();
       await expectDirty(page, true);
@@ -71,7 +70,7 @@ describe('RGB to CMYK, in the application', () => {
       assert.equal(spawnSync('qpdf', ['--check', tmp]).status, 0);
       const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\np=pdf.pages[0]\nops=[str(o.operator) for o in pikepdf.parse_content_stream(p)]\nx=p.Resources.XObject\nprint(json.dumps({'rg':ops.count('rg')+ops.count('RG'),'k':ops.count('k'),'im1':str(x.Im1.ColorSpace),'jpeg':str(x.Im3.ColorSpace),'grp':str(p.Group.CS)}))", tmp);
       assert.equal(r.status, 0, r.stderr);
-      assert.deepEqual(JSON.parse(r.stdout), { rg: 0, k: JSON.parse(r.stdout).k, im1: '/DeviceCMYK', jpeg: '/DeviceRGB', grp: '/DeviceCMYK' });
+      assert.deepEqual(JSON.parse(r.stdout), { rg: 0, k: JSON.parse(r.stdout).k, im1: '/DeviceCMYK', jpeg: '/DeviceCMYK', grp: '/DeviceCMYK' });
       assert.ok(JSON.parse(r.stdout).k >= 4);
       assert.equal(extractedText(saved), extractedText(src));
       const a = renderPages(src, 40)[0] as Buffer;
@@ -86,7 +85,7 @@ describe('RGB to CMYK, in the application', () => {
       await first.app.close();
     }
 
-    // reopen the saved file: the dialog finds nothing more to convert but the JPEG and the shading
+    // reopen the saved file: the dialog finds nothing more to convert
     const second = await openEditorApp();
     try {
       const { app, page, bridge } = second;
@@ -99,7 +98,7 @@ describe('RGB to CMYK, in the application', () => {
       await dialog.getByTestId('colour-summary').waitFor();
       const text = await dialog.getByTestId('colour-summary').innerText();
       assert.match(text, /Would convert 0 colour settings, 0 images/);
-      assert.match(text, /JPEG image/);
+      assert.doesNotMatch(text, /NOT COMPLETE/);
       assert.deepEqual(app.problems, []);
     } finally {
       await second.app.close();
