@@ -5,8 +5,8 @@
  * with its exact shape (turned text gets a turned outline). Clicking selects it; Shift or Ctrl+click adds or takes away
  * objects. When several objects lie under the click (a watermark over body text, a drawing group and what it draws), a small
  * list next to the pointer names each of them so the reader can choose. Selected objects keep a solid outline. Outlines are in
- * the page's own units (an SVG with the page as its view box), so they follow zoom. A preview of the page without the
- * selection can be laid over the page while the selection is being chosen.
+ * the page's own units (an SVG with the page as its view box), so they follow zoom. The page underneath is never
+ * covered: the selected object stays visible, outlined, until the reader removes it.
  */
 
 import type { MarkInfo, MarkListing } from '../../engine/edit';
@@ -76,7 +76,6 @@ export class WatermarkPickLayer {
   private selection: { page: number; ids: string[] } | null = null;
   private hover: { page: number; id: string } | null = null;
   private chooser: HTMLElement | null = null;
-  private preview: { page: number; canvas: HTMLCanvasElement } | null = null;
 
   constructor(private readonly options: WatermarkPickLayerOptions) {}
 
@@ -138,27 +137,6 @@ export class WatermarkPickLayer {
     }
     const ids = this.selection.ids.includes(id) ? this.selection.ids.filter((x) => x !== id) : [...this.selection.ids, id];
     this.setSelection(ids.length > 0 ? { page, ids } : null);
-  }
-
-  /** Lays a picture over a page (1-based) while the reader decides, or takes it away (null). */
-  async showPreview(page: number | null, draw?: (canvas: HTMLCanvasElement, width: number) => Promise<void>): Promise<void> {
-    this.preview?.canvas.remove();
-    this.preview = null;
-    if (page === null || !draw) return;
-    const element = this.pageElement(page);
-    if (!element) return;
-    const canvas = element.ownerDocument.createElement('canvas');
-    canvas.className = 'pw-wm-preview';
-    canvas.dataset.testid = 'wm-live-preview';
-    canvas.setAttribute('aria-label', `Preview of page ${page} after the removal`);
-    const ratio = element.ownerDocument.defaultView?.devicePixelRatio ?? 1;
-    const record = { page, canvas };
-    this.preview = record;
-    await draw(canvas, Math.max(50, Math.round(element.clientWidth * ratio)));
-    if (this.preview !== record) return;
-    const layer = this.layers.get(element);
-    if (layer) element.insertBefore(canvas, layer.element);
-    else element.append(canvas);
   }
 
   private pageElement(page: number): HTMLElement | null {
@@ -351,8 +329,6 @@ export class WatermarkPickLayer {
     this.selection = null;
     this.hover = null;
     this.closeChooser();
-    this.preview?.canvas.remove();
-    this.preview = null;
     this.generation++;
   }
 

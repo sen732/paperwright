@@ -4,7 +4,8 @@
  * search is one button away, but nothing is searched until the reader asks for it.
  */
 
-import type { FormReach, MarkMatches, MarkScope } from '../../engine/edit';
+import type { RefObject } from 'react';
+import type { FormReach, MarkInfo, MarkMatches, MarkScope } from '../../engine/edit';
 import { MARK_KIND_TEXT, type PickSelection } from '../viewer/watermark-pick-layer';
 
 export interface WatermarkPickPanelProps {
@@ -17,6 +18,8 @@ export interface WatermarkPickPanelProps {
   onReach(reach: FormReach): void;
   preview: boolean;
   onPreview(on: boolean): void;
+  /** Where the preview is drawn: in the panel, never over the page. */
+  previewRef: RefObject<HTMLCanvasElement | null>;
   /** Why the chosen removal cannot be done (worked out by trying it for the preview). */
   problem: string | null;
   /** The view is turned, so the page cannot be pointed at. */
@@ -27,6 +30,9 @@ export interface WatermarkPickPanelProps {
   onFindAutomatically(): void;
   onDone(): void;
 }
+
+/** Opaque, upright and not marked by the file: ordinary page content, as far as can be told. */
+const looksOrdinary = (m: MarkInfo): boolean => !m.marked && m.opacity >= 0.95 && Math.abs(m.angle) < 1 && m.kind !== 'annotation' && m.kind !== 'form';
 
 const REMOVE_LABEL: Record<MarkScope, string> = { selected: 'Remove selected', page: 'Remove matching on this page', document: 'Remove matching in document' };
 
@@ -72,6 +78,11 @@ export function WatermarkPickPanel(p: WatermarkPickPanelProps) {
                 </span>
                 {!m.removable && <p className="pw-error">Cannot be removed: {m.reason}.</p>}
                 {m.removable && m.note && <p className="pw-hint">{m.note}</p>}
+                {m.removable && looksOrdinary(m) && (
+                  <p className="pw-hint" data-testid="wm-ordinary">
+                    This does not look like a watermark (opaque, upright {m.kind === 'text' ? 'text' : m.kind === 'shape' ? 'shape' : 'picture'}). It is only selected; nothing changes unless you press Remove.
+                  </p>
+                )}
               </li>
             ))}
           </ul>
@@ -102,7 +113,7 @@ export function WatermarkPickPanel(p: WatermarkPickPanelProps) {
           )}
           <div className="pw-wm-panel-actions">
             <label>
-              <input type="checkbox" checked={p.preview} onChange={(e) => p.onPreview(e.target.checked)} /> Preview on the page
+              <input type="checkbox" checked={p.preview} onChange={(e) => p.onPreview(e.target.checked)} /> Show preview of the result
             </label>
             <button type="button" onClick={p.onClear} disabled={p.busy}>
               Clear selection
@@ -112,7 +123,12 @@ export function WatermarkPickPanel(p: WatermarkPickPanelProps) {
             </button>
           </div>
           {p.problem && <p className="pw-error" role="status">{p.problem}</p>}
-          {p.preview && !p.problem && <p className="pw-hint">The page shows the result of the removal. Nothing is changed until you press {REMOVE_LABEL[p.scope]}.</p>}
+          {p.preview && !p.problem && (
+            <figure className="pw-wm-preview-box">
+              <canvas ref={p.previewRef} data-testid="wm-live-preview" aria-label={`Preview of page ${sel.page} after the removal`} />
+              <figcaption className="pw-hint">Preview of page {sel.page} after the removal. The document is not changed until you press {REMOVE_LABEL[p.scope]}.</figcaption>
+            </figure>
+          )}
         </div>
       )}
     </section>

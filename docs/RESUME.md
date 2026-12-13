@@ -206,3 +206,6 @@ Electron test (click the watermark in Merged2.pdf copy, preview, remove, save, r
 - Fix (found by the Windows Electron test 6b732a8 on Merged2.pdf): "matching" compared angles in page space, so the same mark on a
   /Rotate 180 page, drawn turned back so it shows at 45° like the others, did not match and survived "Remove matching in document".
   Angles are now compared as shown (minus the page's /Rotate). Regression: engine watermark-pick "regression (Windows, Merged2)".
+- Fix (owner report, Windows, 24a47c3): the selected object seemed to disappear because the live preview was on by default and
+  laid over the page. The preview is now off by default, reset on each selection and drawn in the panel; opaque upright unmarked
+  objects get a "does not look like a watermark" hint. Browser regression at device scales 1 and 1.5.

@@ -142,6 +142,17 @@ const sameAs = (a: Uint8Array, b: Uint8Array): void => {
   x.forEach((p, i) => assert.equal(differingPixels(p, y[i]!), 0, `page ${i + 1} renders like the document that never had the watermark`));
 };
 
+const PAGE1_CANVAS = '.pw-page-host:not([hidden]) .pw-page[data-page="1"] canvas.pw-page-canvas';
+/** A fingerprint of every pixel of a canvas. */
+const canvasPrint = (page: Page, selector: string) =>
+  page.evaluate((sel) => {
+    const c = document.querySelector<HTMLCanvasElement>(sel)!;
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let h = 0;
+    for (let i = 0; i < d.length; i++) h = (Math.imul(h, 31) + d[i]!) | 0;
+    return `${c.width}x${c.height}:${h}`;
+  }, selector);
+
 async function enterMode(page: Page): Promise<void> {
   await button(page, 'Remove watermark').click();
   await panel(page).waitFor();
@@ -188,12 +199,16 @@ describe('Remove watermark by clicking it', () => {
       assert.match(listed, /turned 45°/);
       assert.match(listed, /30% opaque/);
 
-      // the live preview: worked out for real and laid over the page; the watermark's red ink is gone from it
-      await page.getByTestId('wm-live-preview').waitFor({ state: 'attached' });
-      await until(page, async () => (await pinkIn(page, '[data-testid="wm-live-preview"]')) >= 0, 'the preview to draw');
-      const before = await pinkIn(page, '.pw-page-host:not([hidden]) .pw-page[data-page="1"] canvas:not(.pw-wm-preview)');
-      const preview = await pinkIn(page, '[data-testid="wm-live-preview"]');
-      assert.ok(before > 50 && preview === 0, `the preview has no watermark ink (page ${before}, preview ${preview})`);
+      // selecting changes nothing: the watermark stays drawn on the page, and no preview is shown until asked for
+      assert.equal(await page.getByTestId('wm-live-preview').count(), 0, 'no preview until asked for');
+      const before = await pinkIn(page, PAGE1_CANVAS);
+      assert.ok(before > 50, `the selected watermark is still drawn on the page (${before} red pixels)`);
+      // the preview, on request, is drawn in the panel, not over the page; the watermark's red ink is gone from it
+      await panel(page).getByRole('checkbox', { name: 'Show preview of the result' }).check();
+      await page.getByTestId('wm-live-preview').waitFor();
+      assert.equal(await page.locator('.pw-page [data-testid="wm-live-preview"]').count(), 0, 'the preview is not laid over the page');
+      await until(page, async () => (await pinkIn(page, '[data-testid="wm-live-preview"]')) === 0 && (await page.getByTestId('wm-live-preview').evaluate((c) => (c as HTMLCanvasElement).width > 50)), 'the preview to draw');
+      assert.equal(await pinkIn(page, PAGE1_CANVAS), before, 'the page itself is unchanged while previewing');
       await expectDirty(page, false);
 
       await until(page, async () => /Matching in the whole document \(3 on 3 pages\)/.test(await panel(page).innerText()), 'the document-wide count');
@@ -238,6 +253,66 @@ describe('Remove watermark by clicking it', () => {
       await second.app.close();
     }
   });
+
+  for (const scale of [1, 1.5]) {
+    it(`regression (Windows, 24a47c3): selecting a picture or shape among overlapping ones keeps it drawn and the document unchanged (device scale ${scale})`, async () => {
+      // a large photo, a smaller picture on it, and three shapes, all overlapping at one point
+      const build = async (): Promise<Uint8Array> => {
+        const doc = await PDFDocument.create();
+        const ctx = doc.context;
+        const px = (w: number, h: number, rgb: [number, number, number]): PDFRef => {
+          const data = new Uint8Array(w * h * 3);
+          for (let i = 0; i < w * h; i++) data.set(rgb, i * 3);
+          return ctx.register(ctx.flateStream(data, { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8 } as never));
+        };
+        const page = doc.addPage([300, 400]);
+        page.node.set(N('Resources'), ctx.obj({ XObject: { Photo: px(60, 34, [40, 120, 200]), Logo: px(25, 24, [220, 40, 40]) } } as never));
+        page.node.set(N('Contents'), ctx.register(ctx.flateStream(['q 0.95 0.9 0.6 rg 20 120 260 200 re f Q', 'q 200 0 0 113 50 150 cm /Photo Do Q', 'q 0 0.6 0 RG 3 w 60 160 120 80 re S Q', 'q 80 0 0 77 90 190 cm /Logo Do Q', 'q 0.2 0.2 0.2 rg 100 200 30 30 re f Q'].join('\n'))));
+        return doc.save({ useObjectStreams: false });
+      };
+      const original = await build();
+      const file = writeDoc(`wm-pictures-${scale}.pdf`, original);
+      const { app, page, bridge } = await openEditorApp({ deviceScaleFactor: scale });
+      try {
+        await openOnDisk(page, bridge, [file], 1);
+        await waitForPageRendered(page, 1);
+        await enterMode(page);
+        const p = await at(page, 1, 105, 215);
+        await page.mouse.move(p.x, p.y);
+        await page.waitForTimeout(200);
+        const untouched = await canvasPrint(page, PAGE1_CANVAS);
+        await page.mouse.click(p.x, p.y);
+        const stack = page.getByTestId('wm-stack');
+        await stack.waitFor();
+        const entries = stack.getByRole('button');
+        assert.equal(await entries.count(), 5, await stack.innerText());
+        for (let i = 0; i < 5; i++) {
+          await entries.nth(i).click();
+          await until(page, async () => (await selectedPolys(page).count()) === 1, `outline of choice ${i + 1}`);
+          await page.waitForTimeout(400);
+          assert.equal(await canvasPrint(page, PAGE1_CANVAS), untouched, `choice ${i + 1} (${await entries.nth(i).innerText()}): the page is drawn exactly as before`);
+          assert.equal(await page.locator('.pw-page canvas').count(), 1, 'nothing is laid over the page');
+          await expectDirty(page, false);
+        }
+        // the photo is ordinary content: selected only, and said so
+        await stack.getByRole('button', { name: /Picture: picture 60×34/ }).click();
+        await page.getByTestId('wm-ordinary').waitFor();
+        assert.equal(await page.getByTestId('wm-ordinary').innerText(), 'This does not look like a watermark (opaque, upright picture). It is only selected; nothing changes unless you press Remove.');
+        await panel(page).getByRole('checkbox', { name: 'Show preview of the result' }).check();
+        await page.getByTestId('wm-live-preview').waitFor();
+        await page.waitForTimeout(500);
+        assert.equal(await canvasPrint(page, PAGE1_CANVAS), untouched, 'previewing leaves the page as it is');
+        await page.keyboard.press('Escape');
+        await until(page, async () => (await selectedPolys(page).count()) === 0, 'Esc to clear');
+        await expectDirty(page, false);
+        await button(page, 'Done').click();
+        assert.ok(Buffer.from(await onDisk(file)).equals(Buffer.from(original)), 'the file on disk is untouched');
+        assert.deepEqual(app.problems, []);
+      } finally {
+        await app.close();
+      }
+    });
+  }
 
   it('overlapping objects: the topmost is picked, and the list under the pointer lets the reader choose the watermark beneath', async () => {
     const file = writeDoc('wm-under.pdf', await plain([true], { under: true }));
