@@ -550,9 +550,14 @@ cannot be removed without guessing what is beneath; a clipping path that is also
 outline, click selects, Shift/Ctrl+click adds or removes, Esc clears; when several objects are under the click a list next to the
 pointer names each, topmost first, with how deep inside drawing groups it is) and `src/renderer/components/WatermarkPickPanel.tsx`
 (selected objects with opacity/angle/notes, Remove: selected / matching on this page / matching in the whole document with counts,
-"only where I clicked / everywhere it is drawn" for shared groups, live preview switch, Clear, Find automatically, Done). The live
-preview runs the real removal in the worker and draws the resulting page over the page; if the removal would be refused the
-reason is shown and Remove is disabled. A click picks the topmost object; if it is the only thing its drawing group draws, the
+"only where I clicked / everywhere it is drawn" for shared groups, live preview switch, Clear, Find automatically, Done). The
+removal is worked out on a copy in the worker after each selection (if it would be refused the reason is shown and Remove is
+disabled); the preview of the result is off by default, turned off again on every new selection, and drawn in the panel, never
+over the page (it used to be laid over the page, which made the selected object look removed: owner report on Windows,
+24a47c3; regression `watermark-pick-ui` "selecting a picture or shape among overlapping ones", scales 1 and 1.5, which checks
+the page canvas pixel for pixel through every choice of a five-object stack and the file bytes). An opaque, upright object the
+file does not mark shows "This does not look like a watermark (opaque, upright picture|text|shape). It is only selected; nothing
+changes unless you press Remove." (testid `wm-ordinary`). A click picks the topmost object; if it is the only thing its drawing group draws, the
 whole group is picked instead. The mode is off while the view is turned (as the other editing layers).
 
 *Tests.* `tests/engine/watermark-pick.test.ts` (11): turned outline and paint order, page rotation, scan refusal, selected / page

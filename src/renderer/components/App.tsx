@@ -98,7 +98,9 @@ export function App() {
   const [pickSel, setPickSel] = useState<PickSelection | null>(null);
   const [pickScope, setPickScope] = useState<MarkScope>('selected');
   const [pickReach, setPickReach] = useState<FormReach>('instance');
-  const [pickPreview, setPickPreview] = useState(true);
+  // off until asked for: a preview laid over the page made the selected object look removed (owner report, Windows, 24a47c3)
+  const [pickPreview, setPickPreview] = useState(false);
+  const pickCanvasRef = useRef<HTMLCanvasElement>(null);
   const [pickMatches, setPickMatches] = useState<MarkMatches | null>(null);
   const [pickProblem, setPickProblem] = useState<string | null>(null);
   const [annotColor, setAnnotColor] = useState('Yellow');
@@ -455,6 +457,7 @@ export function App() {
         setPickSel(selection);
         setPickScope('selected');
         setPickReach('instance');
+        setPickPreview(false);
       },
     });
     pickLayerRef.current = layer;
@@ -533,16 +536,13 @@ export function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickKey]);
-  // the live preview: the removal is worked out for real and the page is drawn from the result, laid over the page
+  // The removal is worked out for real (on a copy; the document is not changed) to know whether it can be done, and, only when
+  // the reader asks for a preview, the resulting page is drawn in the panel, apart from the page: the page itself keeps showing
+  // the document as it is, with the selection outlined.
   useEffect(() => {
     setPickProblem(null);
-    const layer = pickLayerRef.current;
     const bytes = activeDoc?.edit?.bytes;
-    if (!layer) return;
-    if (!pickSel || !bytes || pickSel.marks.some((m) => !m.removable)) {
-      void layer.showPreview(null);
-      return;
-    }
+    if (!pickSel || !bytes || pickSel.marks.some((m) => !m.removable)) return;
     let live = true;
     const page = pickSel.page;
     const op = { kind: 'remove-objects' as const, page: page - 1, ids: pickSel.marks.map((m) => m.id), scope: pickScope, forms: pickReach };
@@ -550,12 +550,11 @@ export function App() {
       .apply(bytes, op)
       .then((result) => {
         if (!live) return;
-        if (pickPreview) void layer.showPreview(page, (canvas, width) => controller.renderPreview(result.bytes, page - 1, canvas, width));
-        else void layer.showPreview(null);
+        const canvas = pickCanvasRef.current;
+        if (pickPreview && canvas) void controller.renderPreview(result.bytes, page - 1, canvas, Math.round(320 * (window.devicePixelRatio || 1)));
       })
       .catch((e: unknown) => {
         if (!live) return;
-        void layer.showPreview(null);
         setPickProblem(e instanceof Error ? e.message : 'This cannot be removed.');
       });
     return () => {
@@ -914,6 +913,7 @@ export function App() {
           reach={pickReach}
           onReach={setPickReach}
           preview={pickPreview}
+          previewRef={pickCanvasRef}
           onPreview={setPickPreview}
           problem={pickProblem}
           rotated={(viewerState?.rotation ?? 0) !== 0}
@@ -929,7 +929,6 @@ export function App() {
           onRemove={() => {
             if (!pickSel) return;
             const page = pickSel.page;
-            void pickLayerRef.current?.showPreview(null);
             runEdit({ kind: 'remove-objects', page: page - 1, ids: pickSel.marks.map((m) => m.id), scope: pickScope, forms: pickReach });
           }}
         />

@@ -210,3 +210,6 @@ Electron test (click the watermark in Merged2.pdf copy, preview, remove, save, r
 ## Checkpoint: Remove watermark by clicking — adopted from the parallel session; transparency flattening (Linux only)
 While I built a pointing mode, another Claude session pushed the same feature to this branch (`8361b33`…`24a47c3`, `watermark-pick.ts`). I verified it (engine 12, browser 4+3 pass) and discarded my duplicate (kept only as local branch `mine/pick-wip`, never pushed). Windows Electron verification of the click workflow is still open.
 Transparency flattening: `src/engine/edit/transparency.ts`, `TransparencyDialog`, `controller.rasterize` (pdf.js). Tests: `tests/engine/transparency.test.ts` (9), `tests/browser/transparency-ui.test.ts`. Not a PDF/A or PDF/X step; PDF/A and preflight messages now point to it. Next: PDF/A / PDF/X workflows where independently verifiable (no veraPDF here), remaining CMYK coverage, MASTER-VISION section 14+.
+- Fix (owner report, Windows, 24a47c3): the selected object seemed to disappear because the live preview was on by default and
+  laid over the page. The preview is now off by default, reset on each selection and drawn in the panel; opaque upright unmarked
+  objects get a "does not look like a watermark" hint. Browser regression at device scales 1 and 1.5.
