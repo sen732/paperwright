@@ -203,3 +203,6 @@ automatically…". Tests: engine `watermark-pick` (11), browser `watermark-pick-
 browser and Electron tests switched to reach the automatic search through the panel. Details and limits: PHASE-2-EDITING.md
 "Watermark removal by direct selection". **Windows Electron not verified yet**: the Windows acceptance thread should add a real
 Electron test (click the watermark in Merged2.pdf copy, preview, remove, save, reopen) and report.
+- Fix (found by the Windows Electron test 6b732a8 on Merged2.pdf): "matching" compared angles in page space, so the same mark on a
+  /Rotate 180 page, drawn turned back so it shows at 45° like the others, did not match and survived "Remove matching in document".
+  Angles are now compared as shown (minus the page's /Rotate). Regression: engine watermark-pick "regression (Windows, Merged2)".

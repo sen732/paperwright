@@ -534,7 +534,7 @@ widgets. Each entry has its exact outline on the page as shown (a turned rectang
 can be removed (with the reason). Runner tasks `mark-list` (per page, cached by document state) and `mark-matches` (counts on the
 page and in the document, and how many places draw the form involved: run only after a click).
 Operation `{ kind: 'remove-objects', page, ids, scope: 'selected' | 'page' | 'document', forms: 'instance' | 'all' }`. A match is the
-same words / picture data / form data / shape bytes / annotation appearance at the same angle (±2°), opacity (±0.05) and size (±10%).
+same words / picture data / form data / shape bytes / annotation appearance at the same angle as shown, with each page's /Rotate taken out (±2°), opacity (±0.05) and size (±10%).
 For something inside a form drawn in several places, `instance` copies the form chain for the clicked place only (new resource
 names point that one `Do` at the copies) and edits the copy; `all` edits the form itself. For a whole form, `instance` removes this
 `Do` and `all` every `Do` of that form in the document. Removal range: the outermost `q…Q`, marked-content or `BT…ET` block holding

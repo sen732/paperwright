@@ -140,6 +140,36 @@ describe('Direct watermark selection: removing', () => {
     await assertUnrecoverable(all, WM, 'removed throughout the document');
   });
 
+  it('regression (Windows, Merged2): the same mark on a /Rotate 180 page, drawn turned back so it shows at 45° too, matches', async () => {
+    // Merged2.pdf page 2 has /Rotate 180 and draws CONFIDENTIAL with -0.7071 -0.7071 0.7071 -0.7071: 225° on the page, 45° on screen
+    const build = async (marks: boolean[]): Promise<Uint8Array> => {
+      const doc = await PDFDocument.create();
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const ctx = doc.context;
+      const gs = ctx.register(ctx.obj({ Type: 'ExtGState', ca: 0.3 }));
+      marks.forEach((m, i) => {
+        const page = doc.addPage([300, 400]);
+        const turned = i === 1;
+        if (turned) page.setRotation({ type: 'degrees', angle: 180 } as never);
+        page.node.set(N('Resources'), ctx.obj({ Font: { F1: font.ref }, ExtGState: { GS0: gs } }));
+        const tm = turned ? '-0.7071 -0.7071 0.7071 -0.7071 240 320' : '0.7071 0.7071 -0.7071 0.7071 60 80';
+        const wm = m ? `q /GS0 gs 1 0 0 rg BT /F1 40 Tf ${tm} Tm (${WM}) Tj ET Q` : '';
+        page.node.set(N('Contents'), ctx.register(ctx.flateStream(`BT /F1 12 Tf 20 200 Td (Body text of page ${i + 1} stays) Tj ET\n${wm}`)));
+      });
+      return doc.save({ useObjectStreams: false });
+    };
+    const bytes = await build([true, true, true]);
+    const onTurned = find(await marksOf(bytes, 1), WM);
+    assert.equal(onTurned.angle, 45, 'shown at 45° on the turned page');
+    const wm = find(await marksOf(bytes, 0), WM);
+    const { doc } = await loadForEdit(bytes);
+    const counts = countMarkMatches(doc, 0, [wm.id]);
+    assert.deepEqual({ inDocument: counts.inDocument, pages: counts.documentPages }, { inDocument: 3, pages: 3 });
+    const all = await remove(bytes, 0, [wm.id], 'document');
+    sameAs(all, await build([false, false, false]), [0, 1, 2]);
+    await assertUnrecoverable(all, WM, 'turned page included');
+  });
+
   it('a watermark whose block sets state the next text uses: only its text is taken out, the body keeps its look', async () => {
     const bytes = await plain([true], { leaky: true });
     const marks = await marksOf(bytes);

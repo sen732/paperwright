@@ -53,7 +53,7 @@ export interface MarkInfo {
   outline: Array<[number, number]>;
   rect: { x: number; y: number; width: number; height: number };
   opacity: number;
-  /** Angle on the page in degrees (0 = upright). */
+  /** Angle on the page as shown, in degrees counter-clockwise (0 = upright), with the page's /Rotate taken into account. */
   angle: number;
   /** The file itself labels it a watermark (marked content /Artifact /Watermark, or a Watermark annotation). */
   marked: boolean;
@@ -715,6 +715,10 @@ function scanPage(doc: PDFDocument, page: number, forms = new Map<string, ScopeD
   const scan: Scan = { doc, ctx, page, pageArea: Math.max(1, (crop.x1 - crop.x0) * (crop.y1 - crop.y0)), marks: [], order: 0, truncated: false, forms };
   scanScope(scan, { owner: leaf, data: { streams, ops, runs }, base: IDENTITY, alpha: 1, soft: false, chain: [], scopeRef: null, depth: 0, parent: null, stack: [] });
   annotationMarks(scan, leaf);
+  // angles as the reader sees them: a page shown turned (/Rotate) turns everything on it, so the same mark drawn turned back
+  // on such a page (as producers do to keep it at the same angle on screen) is the same mark
+  const rotate = doc.getPages()[page]!.getRotation().angle;
+  for (const m of scan.marks) m.angle = Math.round(((((m.angle - rotate + 180) % 360) + 360) % 360 - 180) * 10) / 10;
   return { marks: scan.marks, truncated: scan.truncated, streams, ops };
 }
 
@@ -780,7 +784,8 @@ export function listPageMarks(doc: PDFDocument, page: number): MarkListing {
 /** The same thing drawn again: the same words, picture, drawing or appearance, at the same angle, opacity and size. */
 function matches(a: Mark, b: Mark): boolean {
   if (a.kind !== b.kind || a.sig !== b.sig) return false;
-  if (Math.abs(a.angle - b.angle) > 2 && Math.abs(Math.abs(a.angle - b.angle) - 360) > 2) return false;
+  const turn = (((a.angle - b.angle) % 360) + 360) % 360;
+  if (Math.min(turn, 360 - turn) > 2) return false;
   if (Math.abs(a.alpha - b.alpha) > 0.05 || a.soft !== b.soft) return false;
   const near = (x: number, y: number): boolean => (x < 1 && y < 1) || (Math.min(x, y) / Math.max(x, y) >= 0.9);
   return near(a.w, b.w) && near(a.h, b.h);
