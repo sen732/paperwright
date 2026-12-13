@@ -175,4 +175,23 @@ describe('what stays underneath a flattened area', () => {
     const out = await flattenWithPoppler(await transparencyDoc(), [2], 100);
     assert.doesNotMatch(out.messages.join('\n'), /still in the file underneath/);
   });
+
+  it('lays the picture down with a clean graphics state, so overprint set before it cannot let covered content print through', async () => {
+    const { PDFName: Name } = await import('pdf-lib');
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const ctx = doc.context;
+    const page = doc.addPage([300, 200]);
+    const content = '0 0 1 rg 50 80 200 60 re f\n/OVP gs 1 0 0 rg 40 70 100 80 re f\nq /A50 gs 0 1 0 rg 120 60 120 100 re f Q';
+    page.node.set(Name.of('Contents'), ctx.register(ctx.flateStream(new TextEncoder().encode(content))));
+    page.node.set(Name.of('Resources'), ctx.obj({ ExtGState: { OVP: { Type: 'ExtGState', OP: true, op: true, OPM: 1 }, A50: { Type: 'ExtGState', ca: 0.5 } } }) as never);
+    const out = await flattenWithPoppler(await doc.save({ useObjectStreams: false }), null, 100);
+    qpdfOk(out.bytes);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\np=pdf.pages[0]\nops=[(str(o.operator),[str(x) for x in o.operands]) for o in pikepdf.parse_content_stream(p)]\ni=[k for k,(op,a) in enumerate(ops) if op=='Do' and a[0].startswith('/FlatTr')][0]\ngs=[a[0] for op,a in ops[:i] if op=='gs'][-1]\nst=p.Resources.ExtGState[gs]\nprint(json.dumps({'op':bool(st.get('/OP',True)),'lower':bool(st.get('/op',True)),'sm':str(st.get('/SMask')),'order':[op for op,_ in ops[i-3:i+1]]}))", tmp(out.bytes));
+    assert.equal(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout) as { op: boolean; lower: boolean; sm: string; order: string[] };
+    assert.equal(got.op, false);
+    assert.equal(got.lower, false);
+    assert.equal(got.sm, '/None');
+    assert.deepEqual(got.order, ['q', 'gs', 'cm', 'Do']);
+  });
 });

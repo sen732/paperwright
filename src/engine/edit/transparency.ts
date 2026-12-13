@@ -648,6 +648,11 @@ export function flattenTransparency(doc: PDFDocument, options: { pages: number[]
     // the pictures
     const resources = privatePageResources(ctx, leaf);
     const xobjects = privateSubDict(ctx, resources, 'XObject');
+    // The pictures are laid down with a clean graphics state: no overprint (an overprinting picture would let the covered content
+    // print through on a press or in an overprint preview), no soft mask, no blend mode, full opacity.
+    const cleanStates = privateSubDict(ctx, resources, 'ExtGState');
+    const cleanName = freshName(cleanStates, 'GsFlatClean');
+    cleanStates.set(cleanName, ctx.register(ctx.obj({ Type: 'ExtGState', OP: false, op: false, OPM: 0, SMask: 'None', BM: 'Normal', CA: 1, ca: 1, AIS: false })));
     for (const region of plan.regions) {
       const r = rasters.get(region.id) as FlattenRaster;
       if (!(r.width > 0 && r.height > 0) || r.rgb.length !== r.width * r.height * 3) throw refuse(`the picture for region ${region.id} is malformed`);
@@ -657,7 +662,7 @@ export function flattenTransparency(doc: PDFDocument, options: { pages: number[]
       xobjects.set(name, image);
       const inv = invert(region.ctmAtInsert) as Matrix;
       const m = multiply([region.box.x1 - region.box.x0, 0, 0, region.box.y1 - region.box.y0, region.box.x0, region.box.y0], inv);
-      add(region.insertStream, { s: region.insertAt, e: region.insertAt, text: `\nq ${m.map((v) => Number(v.toFixed(6))).join(' ')} cm /${name.decodeText()} Do Q\n` });
+      add(region.insertStream, { s: region.insertAt, e: region.insertAt, text: `\nq /${cleanName.decodeText()} gs ${m.map((v) => Number(v.toFixed(6))).join(' ')} cm /${name.decodeText()} Do Q\n` });
     }
     // the paints become invisible: text keeps its place and stays findable, the rest is taken out
     const removedXObjects = new Set<string>();

@@ -19,6 +19,7 @@ import { pageContentStreams } from '../content/text-runs';
 import { calRgbProfile } from '../colour/calrgb';
 import { decodeJpeg } from '../colour/jpeg';
 import { decodeJpx } from '../colour/jpx';
+import { pngPredict } from '../colour/png-predictor';
 import { compileFunction } from '../colour/pdf-function';
 import { ColourProfileError, rgbToCmyk, type Intent, type RgbToCmyk } from '../colour/icc';
 import { writeContentStreams } from './content-write';
@@ -63,6 +64,7 @@ export interface ColourConvertReport {
   forms: number;
   patterns: number;
   jpegs: number;
+  jpegPixels: number;
   shadings: number;
   groups: number;
   remaining: RemainingRgb[];
@@ -98,7 +100,7 @@ const numArgs = (op: Op, n: number): number[] | null => {
 const clamp = (v: number): number => Math.min(Math.max(v, 0), 1);
 
 class Converter {
-  readonly report: ColourConvertReport = { vectorColours: 0, images: 0, imagePixels: 0, palettes: 0, forms: 0, patterns: 0, jpegs: 0, shadings: 0, groups: 0, remaining: [], complete: false, messages: [] };
+  readonly report: ColourConvertReport = { vectorColours: 0, images: 0, imagePixels: 0, palettes: 0, forms: 0, patterns: 0, jpegs: 0, jpegPixels: 0, shadings: 0, groups: 0, remaining: [], complete: false, messages: [] };
   private readonly sources = new Map<string, RgbToCmyk | null>();
   private readonly doneImages = new Set<string>();
   private readonly doneForms = new Map<string, { inherit: string; dependsOnInherit: boolean }>();
@@ -830,11 +832,16 @@ class Converter {
       return;
     }
     this.report.images++;
-    if (jpeg) this.report.jpegs++;
+    if (jpeg) {
+      this.report.jpegs++;
+      this.report.jpegPixels += w * h;
+    }
     this.report.imagePixels += w * h;
     if (this.dryRun) return;
     const out = conv.convertBuffer(raw.subarray(0, w * h * 3));
-    this.ctx.assign(ref, this.ctx.flateStream(out, { ...entries, ColorSpace: N('DeviceCMYK'), BitsPerComponent: 8 }));
+    // PNG row prediction makes the lossless CMYK samples noticeably smaller (the reader undoes it exactly)
+    const predicted = pngPredict(out, w, h, 4);
+    this.ctx.assign(ref, this.ctx.flateStream(predicted, { ...entries, ColorSpace: N('DeviceCMYK'), BitsPerComponent: 8, DecodeParms: { Predictor: 15, Colors: 4, BitsPerComponent: 8, Columns: w } as never }));
   }
 
   private convertorForIcc(base: PDFObject | undefined): RgbToCmyk | null {
@@ -959,6 +966,10 @@ class Converter {
     r.complete = left === 0;
     const m = r.messages;
     m.push(`${this.dryRun ? 'Would convert' : 'Converted'} ${r.vectorColours} colour setting${r.vectorColours === 1 ? '' : 's'}, ${r.images} image${r.images === 1 ? '' : 's'} (${r.imagePixels.toLocaleString('en-US')} pixels${r.palettes ? `, ${r.palettes} through their palette` : ''}), ${r.forms} form${r.forms === 1 ? '' : 's'}${r.patterns ? `, ${r.patterns} pattern${r.patterns === 1 ? '' : 's'}` : ''} and ${r.groups} transparency group${r.groups === 1 ? '' : 's'}${r.shadings ? `, and ${r.shadings} shading colour ramp${r.shadings === 1 ? '' : 's'}` : ''}.`);
+    if (r.jpegs > 0) {
+      const mp = r.jpegPixels / 1e6;
+      m.push(`${r.jpegs} compressed picture${r.jpegs === 1 ? '' : 's'} (JPEG or JPEG 2000, ${mp.toFixed(2)} megapixels) ${this.dryRun ? 'would be' : 'were'} stored without loss as CMYK, so the file gets larger: measured here about 1 to 3 bytes per pixel, roughly ${Math.max(1, Math.round(mp * 1.3))} to ${Math.max(2, Math.round(mp * 3))} MB for these.`);
+    }
     if (r.complete) m.push('No RGB content was found that this conversion could not handle.');
     else {
       m.push('NOT COMPLETE. Some RGB content remains and is shown as RGB:');

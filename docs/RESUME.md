@@ -219,3 +219,6 @@ Converted now: CalRGB, annotation /C /IC /MK and /DA strings, unfiltered inline 
 
 ## Verified: 678a33d (Linux, 2026-12-13)
 Full suite on the exact committed state: 1264/1264 (0 failed, 0 skipped); `tsc -p tsconfig.web.json` and `tsc -p tsconfig.node.json` clean. This includes the browser colour test edited after the previous suite run. Windows: not verified.
+
+## Checkpoint: CMYK coverage, second extension (Linux only, 2026-12-13/14)
+Progressive JPEG (own decoder, vs libjpeg), JPEG 2000 (bundled OpenJPEG from pdfjs-dist, also in the app worker; browser test), uncoloured patterns, PostScript-function and mesh (4-7) shadings, PNG row prediction for converted pictures (13× → was 22× on a photo), size-growth line in the report, clean graphics state for flattened pictures (no overprint through). Soft-mask group content stays RGB on purpose (documented). Function-based shadings, JPX with alpha/index, ColorTransform JPEGs remain NOT COMPLETE. Measurements in PHASE-2-EDITING.md; `scripts/measure-colour.mts`. Windows: nothing verified; the in-app JPX/progressive path ran in Chromium on Linux only.
