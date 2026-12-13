@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Real-Electron acceptance tests of Edit text, written and first run on Windows (2026-12-13) against the owner's Merged2.pdf
  * report. They drive the real window with Playwright's mouse and keyboard: open a file, turn Edit text on, click the paragraph,
  * compare the editor with the text it covers, type, apply, save over the file (through the native replace helper on Windows),

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Small capitals as an e-book converter writes them (Windows report on Merged2.pdf, page 2): capitals at 14.4 pt, the other
  * letters as 10.8 pt capitals, every line centred, and the distance between lines set by each line's own box, so a line that
  * holds a full-size capital is 17.28 pt below the one above and a line of small letters only 13.68 pt (12.96 pt for the last

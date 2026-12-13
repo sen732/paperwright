@@ -131,7 +131,9 @@ Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs 
   12.4.2 in Program Files. Put `poppler...\Library\bin`, `pyenv\Scripts` and the qpdf bin on PATH for a run.
 - Windows results with those tools: engine+unit 924 tests, 809 pass, 54 fail, 60 cancelled, 1 skipped; identical failures with and
   without this change (still open: openssl/tesseract/pdflatex-dependent tests, signatures, redaction corpus, xfdf, optimize...).
-  Existing Electron suite 21/21. Browser `text-edit-ui` fails 15 on Windows before and after (editor font 1.7x the PDF size in the
-  browser harness): open, next to investigate. `npm run typecheck:react` fails before and after (`EditSession.revision`, App.tsx:342).
+  Existing Electron suite 21/21.
+- Fixed next (Windows-only): Chrome/Edge (Skia) print PDFs with a POSITIVE font /Descent; read signed, text boxes were 8.1 pt for
+  12 pt text (undersized edit boxes; `text-edit-ui` failed 15/31 on Windows). Descent is now always below the baseline
+  (`fonts.ts`); `tests/engine/font-descent-sign.test.ts`; `text-edit-ui` 31/31 on Windows; Electron 24/24; engine failures unchanged. `npm run typecheck:react` fails before and after (`EditSession.revision`, App.tsx:342).
 - Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.
 - Not verified: other readers, real Windows display-scale settings (only Chromium's device scale factor), 90/270-degree pages in the UI.

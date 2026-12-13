@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Windows report on Merged2.pdf, page 2 (reproduced in the real Electron application on Windows, 2026-12-13): small capitals set
  * as HTML, where the distance between lines changes with each line's box, were cut into paragraphs of two to four lines, and on
  * that page, which is turned with /Rotate 180, the editor's geometry was measured in the turned page, so the editor opened as a
