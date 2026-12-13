@@ -17,6 +17,7 @@ import { exportFormData, type FormDataFormat } from './forms-data';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
 import { preflightDocument, type PreflightOptions, type PreflightReport } from './preflight';
+import { inspectPdfa, type PdfaProfile, type PdfaReport } from './pdfa';
 import { inspectAccessibility, type AccessibilityReport } from './accessibility';
 import { findWatermarks, type WatermarkListing } from './watermark';
 import { findTextBoxes } from './text-find';
@@ -34,6 +35,7 @@ export type EditTask =
   | { type: 'hidden-inspect'; bytes: Uint8Array }
   | { type: 'accessibility-inspect'; bytes: Uint8Array }
   | { type: 'preflight'; bytes: Uint8Array; options: PreflightOptions }
+  | { type: 'pdfa-inspect'; bytes: Uint8Array; profile: PdfaProfile }
   | { type: 'watermark-find'; bytes: Uint8Array }
   | { type: 'form-list'; bytes: Uint8Array }
   | { type: 'form-export'; bytes: Uint8Array; format: FormDataFormat }
@@ -77,6 +79,7 @@ export interface EditRunner {
   inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
   /** Print-production inspection: fonts, page boxes and bleed, colour, output intents, transparency, resolution, PDF/X-related requirements. */
   preflight(bytes: Uint8Array, options: PreflightOptions, runOptions?: RunOptions): Promise<PreflightReport>;
+  inspectPdfa(bytes: Uint8Array, profile: PdfaProfile, runOptions?: RunOptions): Promise<PdfaReport>;
   /** Automated accessibility findings: tags, language, title, pictures, headings, tables, links, fields, reading order. */
   inspectAccessibility(bytes: Uint8Array, options?: RunOptions): Promise<AccessibilityReport>;
   /** The watermarks the document seems to carry, with how sure each is and where it is drawn. */
@@ -153,6 +156,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const loaded = await loadForEdit(task.bytes);
       return preflightDocument(loaded.doc, task.bytes, task.options);
     }
+    case 'pdfa-inspect': {
+      const loaded = await loadForEdit(task.bytes);
+      return inspectPdfa(loaded.doc, task.bytes, task.profile);
+    }
     case 'accessibility-inspect': {
       const loaded = await loadForEdit(task.bytes);
       return inspectAccessibility(loaded.doc);
@@ -215,6 +222,10 @@ export function createInlineRunner(): EditRunner {
     preflight: async (bytes, options, runOptions) => {
       checkAborted(runOptions?.signal);
       return (await runEditTask({ type: 'preflight', bytes, options })) as PreflightReport;
+    },
+    inspectPdfa: async (bytes, profile, runOptions) => {
+      checkAborted(runOptions?.signal);
+      return (await runEditTask({ type: 'pdfa-inspect', bytes, profile })) as PdfaReport;
     },
     inspectAccessibility: async (bytes, options) => {
       checkAborted(options?.signal);

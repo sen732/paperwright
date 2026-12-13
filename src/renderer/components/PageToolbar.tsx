@@ -95,6 +95,7 @@ export interface PageToolbarProps {
   onOptimize(): void;
   onAccessibility(): void;
   onPreflight(): void;
+  onPdfa(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -294,6 +295,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onPreflight} title="Check fonts, page boxes and bleed, colour, output intents, transparency and picture resolution for print; add bleed, printer marks and an output intent. Inspection only: this is not a PDF/X or PDF/A conformance test.">
           Preflight…
+        </button>
+        <button type="button" disabled={off} onClick={p.onPdfa} title="Check the file against PDF/A requirements and prepare it: metadata, file identifier, annotation flags, forbidden actions, output intent. Inspection only: this is not a PDF/A conformance test.">
+          PDF/A…
         </button>
         <button type="button" disabled={off} onClick={p.onAccessibility} title="Check tags, reading order, language, title, picture descriptions, tables and form fields; fix what can be fixed safely. Automated checks only: this is not a PDF/UA conformance test.">
           Accessibility…

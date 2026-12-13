@@ -687,3 +687,15 @@ glyphs. OCR/forensics beyond these checks is untested, so redaction is still NOT
 
 ### Intermittent test failures (investigated)
 `visual-stability` "twenty quick edits and undos…" and the `page-setup` crop "no page flashed blank" started their measurement before the page that picking a thumbnail scrolled to had been drawn, so a page not yet drawn counted as a flash. Both now wait for a complete view first (assertions unchanged); the visual-stability file passed 6/6 repeats, the crop file 6/6. The `bookmarks-ui` "adds a bookmark" timeout could not be reproduced in 20 runs (alone and under load); it stays open.
+
+## PDF/A inspection and preparation (MASTER-VISION section 13) — implemented, Linux-tested; NOT a PDF/A validator
+
+**What it is.** `inspectPdfa(doc, bytes, profile)` (`src/engine/edit/pdfa.ts`) checks a document against a practical subset of the rules of PDF/A-1b, 2b, 2u and 3b: PDF version, encryption, file ID, XMP presence / well-formedness / packet / filters, Info↔XMP agreement (title, author, subject, keywords, producer, creator, dates), forbidden actions (JavaScript, Launch, Sound, Movie, ResetForm, ImportData, named actions other than the four page ones, catalog/page/field additional actions), optional content (A-1), embedded files (error in A-1, warning in A-2, AFRelationship in A-3), NeedAppearances / XFA, LZW, external streams, fonts not embedded, ToUnicode (2u), annotations (print flag, hidden flags, appearance streams, forbidden types), device colour without a matching output intent, ICC validity, transparency (error in A-1), transfer functions / PostScript / OPI. The dialog (File ▸ PDF/A…) lists findings and offers the fixes that are safe.
+
+**What preparation does** (`pdfa-fix.ts`): sync-metadata (rebuilds XMP from Info, keeping other XMP blocks that declare their own namespaces), file-id, annotations (print flag, appearance, hidden flags), strip-actions, remove-embedded-files, srgb-intent (embeds the generated sRGB profile as an output intent; agrees with lcms to 1 level).
+
+**What it never does.** It never writes `pdfaid:part/conformance`, so a prepared file is *not* declared PDF/A; a file's own claim is reported as "claims", not as verified. It cannot embed missing fonts, flatten transparency, or re-encode LZW; those findings stay. **There is no independent PDF/A validator (veraPDF) in the offline workspace**, so no conformance is claimed. pdfTeX `pdfx` output (a-2b/2u/3b) is used as a positive control and produces no errors; the a-1b control is PDF 1.5 from this pdfTeX and is correctly flagged.
+
+**Side effects on every save.** Sources with a header older than 1.5 are saved without object streams and the header is patched back to the source version when < 1.7; `xmp:ModifyDate` / `MetadataDate` follow the Info ModDate (`touchXmpModifyDate`), so edits no longer leave Info and XMP disagreeing.
+
+**Windows:** not verified.

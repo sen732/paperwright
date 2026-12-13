@@ -27,6 +27,7 @@ import { sanitizeDocument } from './sanitize';
 import { optimizeDocument, presetDpi } from './optimize';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
+import { applyPdfaAction, touchXmpModifyDate } from './pdfa-fix';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
@@ -131,6 +132,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Remove hidden data';
     case 'print':
       return op.action.type === 'set-boxes' ? 'Set page boxes' : op.action.type === 'set-bleed' ? 'Set bleed' : op.action.type === 'add-marks' ? 'Add printer marks' : op.action.type === 'set-trapped' ? 'Set trapped' : 'Set output intent';
+    case 'pdfa':
+      return 'Prepare for PDF/A';
     case 'accessibility':
       return op.action.type === 'metadata' ? 'Edit accessibility settings' : op.action.type === 'set-alt' ? 'Edit alternative text' : op.action.type === 'retag' ? 'Change tag' : op.action.type === 'reorder' ? 'Change reading order' : 'Repair tags';
     case 'optimize':
@@ -555,6 +558,11 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const sizes: Array<{ width: number; height: number } | undefined> = identity.map((i) => (changed.includes(i) || !before[i] ? undefined : { width: before[i].width, height: before[i].height }));
       return { leaves: refs, pageMap: identity, inPlace: true, changed, sizes, warnings };
     }
+    case 'pdfa': {
+      if (!op.action || typeof op.action !== 'object') throw invalidSelection('no PDF/A change was given');
+      for (const message of applyPdfaAction(doc, op.action)) warnings.push({ code: 'pdfa', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
     case 'accessibility': {
       if (!op.action || typeof op.action !== 'object') throw invalidSelection('no accessibility change was given');
       for (const message of applyAccessibilityFix(doc, op.action)) warnings.push({ code: 'accessibility', message });
@@ -757,8 +765,17 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     progress('Saving the result', 0.65);
     const now = options.now ?? new Date();
     doc.setModificationDate(now);
+    touchXmpModifyDate(doc, now);
     refreshFileIdentifier(doc);
-    const out = await doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
+    // A file written for an older PDF version keeps it: no object streams (a PDF 1.5 feature) and the same header, so that
+    // an edit does not turn a PDF 1.4 file into one that needs a newer reader (PDF/A-1 files are PDF 1.4).
+    const sourceVersion = /^%PDF-(1\.\d)/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 16)))?.[1];
+    const legacy = sourceVersion !== undefined && sourceVersion < '1.5';
+    let out = await doc.save({ useObjectStreams: !legacy, addDefaultPage: false, updateFieldAppearances: false });
+    if (sourceVersion !== undefined && sourceVersion < '1.7' && new TextDecoder('latin1').decode(out.subarray(0, 8)) === '%PDF-1.7') {
+      out = out.slice();
+      out.set(new TextEncoder().encode(`%PDF-${sourceVersion}`), 0);
+    }
     if (op.kind === 'optimize') {
       // safe fallback: a result that is not smaller is not offered, and the document stays as it is
       if (out.length >= bytes.length) throw invalidSelection('this file is already as small as these settings can make it');

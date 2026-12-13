@@ -26,6 +26,7 @@ import type { XfdfExport } from '../../engine/edit/annotations-xfdf';
 import type { FormDataFormat } from '../../engine/edit/forms-data';
 import type { HiddenItem } from '../../engine/edit/sanitize';
 import type { PreflightOptions, PreflightReport } from '../../engine/edit/preflight';
+import type { PdfaProfile, PdfaReport } from '../../engine/edit/pdfa';
 import type { AccessibilityReport } from '../../engine/edit/accessibility';
 import type { WatermarkListing } from '../../engine/edit/watermark';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
@@ -107,6 +108,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'hidden-inspect', bytes }, options) as Promise<HiddenItem[]>;
   }
 
+  inspectPdfa(bytes: Uint8Array, profile: PdfaProfile, runOptions: RunOptions = {}): Promise<PdfaReport> {
+    return this.submit({ type: 'pdfa-inspect', bytes, profile }, runOptions) as Promise<PdfaReport>;
+  }
+
   preflight(bytes: Uint8Array, options: PreflightOptions, runOptions: RunOptions = {}): Promise<PreflightReport> {
     return this.submit({ type: 'preflight', bytes, options }, runOptions) as Promise<PreflightReport>;
   }
@@ -181,6 +186,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.inspectHidden(task.bytes, options);
       case 'preflight':
         return inline.preflight(task.bytes, task.options, options);
+      case 'pdfa-inspect':
+        return inline.inspectPdfa(task.bytes, task.profile, options);
       case 'accessibility-inspect':
         return inline.inspectAccessibility(task.bytes, options);
       case 'watermark-find':

@@ -158,6 +158,7 @@ export type EditOperation =
   /** Smaller file: merges identical pictures, recompresses streams and, for presets other than lossless, downsamples pictures. */
   | { kind: 'accessibility'; action: import('./accessibility-fix').AccessibilityAction }
   | { kind: 'print'; action: import('./print').PrintAction }
+  | { kind: 'pdfa'; action: import('./pdfa-fix').PdfaAction }
   | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
 
 export interface EditResult {

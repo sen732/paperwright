@@ -174,3 +174,6 @@ Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs 
   ltv-dss tests fail on Windows for lack of the tool, not of a product defect. OpenSSL 3.5 ships with Git for Windows.
 - Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.
 - Not verified: other readers, real Windows display-scale settings (only Chromium's device scale factor), 90/270-degree pages in the UI.
+
+## Checkpoint: PDF/A inspection and preparation (Linux only)
+Engine `pdfa.ts` / `pdfa-fix.ts` / `icc-srgb.ts`, `PdfaDialog`, runner task `pdfa-inspect`, op `{kind:'pdfa'}`. Tests: `tests/engine/pdfa.test.ts` (11), `tests/browser/pdfa-ui.test.ts`. No pdfaid is ever written; no conformance claim (no veraPDF). Saves preserve old PDF versions and keep XMP ModifyDate in step. Details in PHASE-2-EDITING.md. In progress next: `src/engine/colour/icc.ts` (CMM, verified against lcms ≈0.6 mean ΔE on FOGRA39L) and the RGB→CMYK operation.
