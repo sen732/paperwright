@@ -211,14 +211,10 @@ describe('converting a document', () => {
     assert.equal(after.group, '/DeviceCMYK');
     assert.equal(after.xobjects.Fm1, '/DeviceCMYK');
 
-    // it says what it left alone and does not claim to be complete
-    assert.ok(out.codes.includes('colour-incomplete'));
-    const text = out.messages.join('\n');
-    assert.match(text, /NOT COMPLETE/);
-    assert.match(text, /JPEG image/);
-    for (const what of [/shading/i, /inline RGB image/, /annotation colour entries/]) assert.doesNotMatch(text.split('NOT COMPLETE')[1] ?? '', what, 'shadings, inline pictures and annotation colours are converted now');
-    assert.equal(after.images.Im3!.cs, '/DeviceRGB', 'the JPEG is untouched');
-    assert.equal(after.images.Im3!.filter, '/DCTDecode');
+    // everything in this fixture is convertible now: it says so, and only then (what is left is covered in colour-coverage.test.ts)
+    assert.ok(!out.codes.includes('colour-incomplete'), out.messages.join('\n'));
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    assert.equal(after.images.Im3!.cs, '/DeviceCMYK', 'the JPEG is stored as lossless CMYK');
     assert.equal(after.annot[0]!.C.length, 4, 'the annotation colour entry is CMYK now');
 
     // text and geometry
@@ -254,7 +250,7 @@ describe('converting a document', () => {
     const report = convertColours(doc, { profile, intent: 'relative', blackPointCompensation: true, preserveBlackAndWhite: false, dryRun: true });
     assert.ok(report.vectorColours >= 8);
     assert.ok(report.images >= 2);
-    assert.ok(!report.complete);
+    assert.ok(report.complete, 'every item of this fixture can be converted');
     assert.deepEqual(new Uint8Array(await doc.save({ useObjectStreams: false })).length > 0, true);
     const inspected = inspect(new Uint8Array(await doc.save({ useObjectStreams: false })));
     assert.equal(inspected.images.Im1!.cs, '/DeviceRGB');

@@ -103,7 +103,7 @@ export function ColourDialog(props: {
             </ul>
             {!report.complete && (
               <p className="pw-hint" data-testid="colour-incomplete">
-                The document will not be completely CMYK afterwards. The remaining RGB content is listed above. Paperwright does not convert JPEG pictures, shadings or uncoloured patterns yet.
+                The document will not be completely CMYK afterwards. The remaining RGB content is listed above. Paperwright does not yet convert progressive or JPEG 2000 pictures, mesh shadings, uncoloured patterns, or compressed inline pictures.
               </p>
             )}
             <button
@@ -131,7 +131,7 @@ export function ColourDialog(props: {
         <h3>What this does not do</h3>
         <ul>
           <li>It does not make a PDF/X or PDF/A file, and nothing here is a conformance result.</li>
-          <li>Pictures stored as JPEG are not converted (that would mean decoding and re-encoding them), nor are shadings, uncoloured patterns, inline pictures, or the colour entries of annotations. They are listed when found.</li>
+          <li>Baseline JPEG pictures are decoded and stored losslessly in CMYK (the file gets larger; the picture is not re-compressed with loss). Progressive and JPEG 2000 pictures, mesh and function-based shadings, uncoloured patterns and compressed inline pictures are not converted. They are listed when found.</li>
           <li>Colours are converted as the profile's tables give them; colours outside the printer's range are brought inside it, so strong greens and blues can look duller.</li>
         </ul>
       </div>

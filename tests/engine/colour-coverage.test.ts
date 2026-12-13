@@ -225,3 +225,54 @@ describe('annotation colours and default appearances', () => {
     void PDFArray;
   });
 });
+
+describe('JPEG pictures', () => {
+  const make = (file: string): Uint8Array => new Uint8Array(fs.readFileSync(file));
+  const jpegPdf = async (jpg: Uint8Array, w: number, h: number): Promise<Uint8Array> => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const ctx = doc.context;
+    const p = doc.addPage([200, 150]);
+    const img = ctx.register(ctx.stream(jpg, { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode' }));
+    p.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: img } }) as PDFDict);
+    p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(enc('q 180 0 0 130 10 10 cm /Im1 Do Q'))));
+    return doc.save({ useObjectStreams: false });
+  };
+  const jpg = path.join(dir, 'a.jpg');
+  const prog = path.join(dir, 'p.jpg');
+  const mk = spawnSync('python3', ['-I', '-c', `
+from PIL import Image
+import numpy as np
+w,h=64,48
+y,x=np.mgrid[0:h,0:w]
+a=np.stack([(x*4)%256,(y*5)%256,((x+y)*3)%256],-1).astype('uint8')
+im=Image.fromarray(a)
+im.save('${jpg}',quality=92,subsampling=2)
+im.save('${prog}',quality=92,progressive=True)
+Image.open('${jpg}').convert('RGB').save('${jpg}.png')
+`]);
+  it('a baseline JPEG in RGB is decoded and stored as lossless CMYK; samples match LittleCMS applied to PIL\'s decode', async () => {
+    assert.equal(mk.status, 0, String(mk.stderr));
+    const out = await convert(await jpegPdf(make(jpg), 64, 48));
+    qpdfOk(out.bytes);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nim=pdf.pages[0].Resources.XObject.Im1\nprint(json.dumps({'cs':str(im.ColorSpace),'f':str(im.get('/Filter')),'d':list(im.read_bytes())}))", tmp(out.bytes));
+    assert.equal(r.status, 0, r.stderr);
+    const img = JSON.parse(r.stdout) as { cs: string; f: string; d: number[] };
+    assert.equal(img.cs, '/DeviceCMYK');
+    assert.equal(img.f, '/FlateDecode');
+    assert.equal(img.d.length, 64 * 48 * 4);
+    const png = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open('${jpg}.png').tobytes())`], { maxBuffer: 1e8 }).stdout;
+    const px: number[][] = [];
+    for (const i of [0, 100, 1000, 2000, 3071]) px.push([png[i * 3] as number, png[i * 3 + 1] as number, png[i * 3 + 2] as number]);
+    const want = lcmsCmyk(px, { profile, intent: 'relative', bpc: true, optimise: false });
+    [0, 100, 1000, 2000, 3071].forEach((i, k) => close(img.d.slice(i * 4, i * 4 + 4), want[k] as number[], 12));
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+  });
+
+  it('a progressive JPEG is reported and left exactly as it was', async () => {
+    const src = await jpegPdf(make(prog), 64, 48);
+    const out = await convert(src);
+    assert.match(out.messages.join('\n'), /progressive/);
+    const r = runPython("import pikepdf,sys\npdf=pikepdf.open(sys.argv[1])\nim=pdf.pages[0].Resources.XObject.Im1\nprint(im.ColorSpace, im.Filter)", tmp(out.bytes));
+    assert.equal(r.stdout.trim(), '/DeviceRGB /DCTDecode');
+  });
+});

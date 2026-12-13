@@ -17,6 +17,7 @@ import { PaperwrightError } from '../../shared/errors';
 import { parseContent, replaceRanges, type Op, type Token } from '../content/tokenizer';
 import { pageContentStreams } from '../content/text-runs';
 import { calRgbProfile } from '../colour/calrgb';
+import { decodeJpeg } from '../colour/jpeg';
 import { compileFunction } from '../colour/pdf-function';
 import { ColourProfileError, rgbToCmyk, type Intent, type RgbToCmyk } from '../colour/icc';
 import { writeContentStreams } from './content-write';
@@ -58,6 +59,7 @@ export interface ColourConvertReport {
   palettes: number;
   forms: number;
   patterns: number;
+  jpegs: number;
   shadings: number;
   groups: number;
   remaining: RemainingRgb[];
@@ -93,7 +95,7 @@ const numArgs = (op: Op, n: number): number[] | null => {
 const clamp = (v: number): number => Math.min(Math.max(v, 0), 1);
 
 class Converter {
-  readonly report: ColourConvertReport = { vectorColours: 0, images: 0, imagePixels: 0, palettes: 0, forms: 0, patterns: 0, shadings: 0, groups: 0, remaining: [], complete: false, messages: [] };
+  readonly report: ColourConvertReport = { vectorColours: 0, images: 0, imagePixels: 0, palettes: 0, forms: 0, patterns: 0, jpegs: 0, shadings: 0, groups: 0, remaining: [], complete: false, messages: [] };
   private readonly sources = new Map<string, RgbToCmyk | null>();
   private readonly doneImages = new Set<string>();
   private readonly doneForms = new Map<string, { inherit: string; dependsOnInherit: boolean }>();
@@ -581,15 +583,29 @@ class Converter {
       return;
     }
     const last = names[names.length - 1];
+    let jpeg: Uint8Array | null = null;
     if (last === 'DCTDecode' || last === 'DCT') {
-      this.note('jpeg-image', 'a JPEG image in RGB (a lossy file is never decoded and re-encoded without being asked)');
-      return;
+      if (names.length !== 1 || indexed) {
+        this.note('jpeg-image', 'a JPEG image in RGB that is also wrapped in another filter');
+        return;
+      }
+      const parms = dictOf(this.ctx, d.get(N('DecodeParms')));
+      if (parms && numberOf(this.ctx, parms.get(N('ColorTransform'))) !== undefined) {
+        this.note('jpeg-image', 'a JPEG image in RGB with an explicit ColorTransform');
+        return;
+      }
+      const dec = decodeJpeg(stream.contents, MAX_PIXELS);
+      if (!dec || dec.components !== 3 || dec.width !== w || dec.height !== h) {
+        this.note('jpeg-image', 'a JPEG image in RGB that is progressive, arithmetic-coded, 12-bit or otherwise outside what the built-in decoder reads');
+        return;
+      }
+      jpeg = dec.data;
     }
     if (last === 'JPXDecode') {
       this.note('jpx-image', 'a JPEG 2000 image in RGB');
       return;
     }
-    if (names.some((n) => !SAFE_FILTERS.has(n))) {
+    if (!jpeg && names.some((n) => !SAFE_FILTERS.has(n))) {
       this.note('image', `an RGB image with the filter ${names.join(', ')}`);
       return;
     }
@@ -611,7 +627,7 @@ class Converter {
     const bpc = numberOf(this.ctx, d.get(N('BitsPerComponent'))) ?? 0;
     let raw: Uint8Array;
     try {
-      raw = decodePDFRawStream(stream).decode();
+      raw = jpeg ?? decodePDFRawStream(stream).decode();
     } catch {
       this.note('image', 'an RGB image whose data cannot be decoded');
       return;
@@ -662,6 +678,7 @@ class Converter {
       return;
     }
     this.report.images++;
+    if (jpeg) this.report.jpegs++;
     this.report.imagePixels += w * h;
     if (this.dryRun) return;
     const out = conv.convertBuffer(raw.subarray(0, w * h * 3));
