@@ -166,6 +166,8 @@ export type EditOperation =
   | { kind: 'print'; action: import('./print').PrintAction }
   | { kind: 'pdfa'; action: import('./pdfa-fix').PdfaAction }
   | { kind: 'colour'; action: import('./colour-convert').ColourAction }
+  | { kind: 'attachment-add'; name: string; bytes: Uint8Array; description?: string; mime?: string; modified?: number | null; relationship?: string }
+  | { kind: 'attachment-remove'; ids: string[] }
   | { kind: 'flatten-transparency'; pages: number[] | null; dpi: number; rasters: import('./transparency').FlattenRaster[] }
   | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
 

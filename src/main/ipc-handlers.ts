@@ -11,6 +11,11 @@ import { PaperwrightError, makeError, USER_MESSAGES } from '../shared/errors';
 import {
   IPC_CHANNELS,
   validateExportArgs,
+  validateExportFileArgs,
+  validateExportFilesArgs,
+  MAX_DATA_FILE_BYTES,
+  MAX_FILES_PER_PICK,
+  type PickedDataFile,
   validateExportPartsArgs,
   validateDirtyCountArgs,
   validateFileIdArgs,
@@ -75,6 +80,17 @@ export function safeBaseName(name: string): string {
     .slice(0, 120);
   if (cleaned.length === 0) return 'document';
   // Windows device names (CON, NUL, COM1, ...) cannot be file names, with or without an extension.
+  return /^(con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])(\..*)?$/i.test(cleaned) ? `_${cleaned}` : cleaned;
+}
+
+/**
+ * A file name that is safe to create in a folder the user chose, keeping its extension: no folders, no reserved characters, no
+ * trailing dots or spaces, no Windows device names, never empty. Used for attachments and batch results.
+ */
+export function safeFileName(name: string): string {
+  const leaf = name.split(/[\\/]/).pop() ?? '';
+  const cleaned = leaf.replace(/[:*?"<>|\u0000-\u001f]/g, '_').replace(/^[. ]+/, '').replace(/[. ]+$/g, '').trim().slice(0, 150);
+  if (cleaned.length === 0) return 'file';
   return /^(con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])(\..*)?$/i.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
@@ -168,6 +184,100 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       const first = selection.filePaths[0];
       if (selection.canceled || first === undefined) return { canceled: true };
       return { canceled: false, file: { ...(await readPdfFile(first, fileSystem)), fileId: '' } as PdfFileResult };
+    },
+
+    [IPC_CHANNELS.pickPdfFiles]: async (event, ...args): Promise<OpenPdfFilesResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
+      const selection = await deps.dialog.showOpenDialog({
+        title: 'Choose PDFs',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
+      });
+      if (selection.canceled || selection.filePaths.length === 0) return { canceled: true, files: [] };
+      const files: PdfFileResult[] = [];
+      for (const filePath of selection.filePaths.slice(0, MAX_FILES_PER_PICK)) files.push(await openOne(filePath));
+      if (selection.filePaths.length > MAX_FILES_PER_PICK) {
+        files.push({ ok: false, name: `${selection.filePaths.length - MAX_FILES_PER_PICK} more files`, code: 'invalid-request', message: `Only ${MAX_FILES_PER_PICK} files can be chosen at once.` });
+      }
+      return { canceled: false, files };
+    },
+
+    [IPC_CHANNELS.pickDataFile]: async (event, ...args): Promise<PickedDataFile> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
+      const selection = await deps.dialog.showOpenDialog({ title: 'Choose a file to attach', properties: ['openFile'], filters: [] });
+      const first = selection.filePaths[0];
+      if (selection.canceled || first === undefined) return { canceled: true };
+      const name = path.basename(first);
+      try {
+        const st = await fileSystem.stat(first);
+        if (!st.isFile) throw makeError('read-failed');
+        if (st.size > MAX_DATA_FILE_BYTES) return { canceled: false, ok: false, name, code: 'file-too-large', message: `That file is larger than ${MAX_DATA_FILE_BYTES / 1024 / 1024} MB.` };
+        const data = await fileSystem.readFile(first);
+        return { canceled: false, ok: true, name, size: data.length, data, modified: st.mtimeMs ?? null };
+      } catch (error) {
+        const e = error instanceof PaperwrightError ? error : makeError('read-failed', error);
+        return { canceled: false, ok: false, name, code: e.code, message: e.userMessage || USER_MESSAGES[e.code] };
+      }
+    },
+
+    [IPC_CHANNELS.exportFile]: async (event, ...args): Promise<ExportPartsResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateExportFileArgs(args)) throw makeError('invalid-request');
+      const [bytes, suggested] = args;
+      const base = safeFileName(suggested);
+      const ext = path.extname(base);
+      const choice = await deps.dialog.showSaveDialog({
+        title: 'Save file',
+        defaultPath: base,
+        filters: ext ? [{ name: `${ext.slice(1).toUpperCase()} files`, extensions: [ext.slice(1)] }, { name: 'All files', extensions: ['*'] }] : [{ name: 'All files', extensions: ['*'] }],
+      });
+      if (choice.canceled || !choice.filePath) return { ok: false, canceled: true, code: 'cancelled', message: USER_MESSAGES.cancelled };
+      if (registry.idOfPath(choice.filePath, platform === 'win32') !== undefined) {
+        return { ok: false, canceled: false, code: 'save-refused', message: 'That file is open in another tab. Choose a different name.' };
+      }
+      try {
+        const result = await deps.commit(choice.filePath, bytes, { anyExtension: true });
+        return { ok: true, names: [path.basename(choice.filePath)], notes: result.notes };
+      } catch (error) {
+        const f = saveFailure(error);
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
+      }
+    },
+
+    [IPC_CHANNELS.exportFiles]: async (event, ...args): Promise<ExportPartsResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateExportFilesArgs(args)) throw makeError('invalid-request');
+      const [items, title] = args;
+      try {
+        for (const it of items) if (/\.pdf$/i.test(it.name)) await checkedBytes(it.bytes);
+      } catch (error) {
+        const f = saveFailure(error);
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
+      }
+      const choice = await deps.dialog.showOpenDialog({ title: title || 'Choose a folder', properties: ['openDirectory', 'createDirectory'], filters: [] });
+      const folder = choice.filePaths[0];
+      if (choice.canceled || folder === undefined) return { ok: false, canceled: true, code: 'cancelled', message: USER_MESSAGES.cancelled };
+      const names: string[] = [];
+      const notes: string[] = [];
+      try {
+        for (const it of items) {
+          const base = safeFileName(it.name);
+          const ext = path.extname(base);
+          const stem = ext ? base.slice(0, -ext.length) : base;
+          let name = base;
+          for (let n = 2; (await exists(path.join(folder, name))) || (registry.idOfPath(path.join(folder, name), platform === 'win32') !== undefined); n++) name = `${stem} (${n})${ext}`;
+          const result = await deps.commit(path.join(folder, name), it.bytes, { anyExtension: true });
+          names.push(name);
+          notes.push(...result.notes);
+        }
+        return { ok: true, names, notes };
+      } catch (error) {
+        const f = saveFailure(error);
+        const done = names.length > 0 ? ` ${names.length} of ${items.length} files were already written.` : '';
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : { ...f, message: f.message + done };
+      }
     },
 
     [IPC_CHANNELS.saveFile]: async (event, ...args): Promise<SaveResult> => {

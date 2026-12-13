@@ -5,10 +5,15 @@
  */
 
 import { type PaperwrightErrorCode } from './errors';
+import { MAX_PDF_BYTES } from './pdf-bytes';
 
 export const IPC_CHANNELS = {
   openPdfFiles: 'paperwright:open-pdf-files',
   pickPdfFile: 'paperwright:pick-pdf-file',
+  pickPdfFiles: 'paperwright:pick-pdf-files',
+  pickDataFile: 'paperwright:pick-data-file',
+  exportFile: 'paperwright:export-file',
+  exportFiles: 'paperwright:export-files',
   saveFile: 'paperwright:save-file',
   saveFileAs: 'paperwright:save-file-as',
   closeFile: 'paperwright:close-file',
@@ -70,6 +75,23 @@ export type ExportPartsResult =
   | { ok: false; canceled: boolean; code: PaperwrightErrorCode; message: string };
 
 export const MAX_EXPORT_PARTS = 500;
+/** Files picked at once for batch work or multi-document search. */
+export const MAX_FILES_PER_PICK = 200;
+/** Largest file that can be attached to a PDF or extracted from one (100 MiB). */
+export const MAX_DATA_FILE_BYTES = 100 * 1024 * 1024;
+export const MAX_EXPORT_FILES = 1000;
+export const MAX_EXPORT_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** Any file chosen for attaching: bytes and name only, never a path. */
+export type PickedDataFile =
+  | { canceled: true }
+  | { canceled: false; ok: true; name: string; size: number; data: Uint8Array; modified: number | null }
+  | { canceled: false; ok: false; name: string; code: PaperwrightErrorCode; message: string };
+
+export interface ExportItem {
+  name: string;
+  bytes: Uint8Array;
+}
 
 export const FILE_ID_PATTERN = /^[0-9a-f]{32}$/;
 
@@ -85,6 +107,14 @@ export interface PaperwrightApi {
   saveFileAs(fileId: string, bytes: Uint8Array, options?: SaveOptions): Promise<SaveResult>;
   /** Asks for a new file name, writes `bytes` there, and returns a handle bound to it. */
   exportPdf(bytes: Uint8Array, suggestedName: string): Promise<ExportResult>;
+  /** Shows an open dialog for several PDFs (batch work, multi-document search). They are registered, so any of them can be opened later and saved back. */
+  pickPdfFiles(): Promise<OpenPdfFilesResult>;
+  /** Shows an open dialog for one file of any type (to attach to a PDF). Only name, size, bytes and date are returned. */
+  pickDataFile(): Promise<PickedDataFile>;
+  /** Asks where to save one file of any type (for example an attachment taken out of a PDF). Never overwrites without the dialog's own confirmation. */
+  exportFile(bytes: Uint8Array, suggestedName: string): Promise<ExportPartsResult>;
+  /** Asks for a folder and writes each file there under a safe name, never overwriting. */
+  exportFiles(items: ExportItem[], title: string): Promise<ExportPartsResult>;
   /** Asks for a folder and writes each part as `<baseName>-<n>.pdf` there, never overwriting. */
   exportPdfParts(parts: Uint8Array[], baseName: string): Promise<ExportPartsResult>;
   /** Tells the main process how many documents have unsaved changes, so closing the window can warn. */
@@ -118,6 +148,30 @@ export function validateExportPartsArgs(args: readonly unknown[]): args is [Uint
     typeof args[1] === 'string' &&
     args[1].length <= 200
   );
+}
+
+export function validateExportFileArgs(args: readonly unknown[]): args is [Uint8Array, string] {
+  return args.length === 2 && args[0] instanceof Uint8Array && args[0].length <= MAX_DATA_FILE_BYTES && typeof args[1] === 'string' && args[1].length <= 300;
+}
+
+export function validateExportFilesArgs(args: readonly unknown[]): args is [ExportItem[], string] {
+  if (args.length !== 2 || !Array.isArray(args[0]) || typeof args[1] !== 'string' || args[1].length > 200) return false;
+  const items = args[0] as unknown[];
+  if (items.length < 1 || items.length > MAX_EXPORT_FILES) return false;
+  let total = 0;
+  for (const it of items) {
+    if (!isRecord(it) || typeof it.name !== 'string' || it.name.length > 300 || !(it.bytes instanceof Uint8Array)) return false;
+    total += it.bytes.length;
+    if (it.bytes.length > MAX_PDF_BYTES || total > MAX_EXPORT_TOTAL_BYTES) return false;
+  }
+  return true;
+}
+
+export function isPickedDataFile(value: unknown): value is PickedDataFile {
+  if (!isRecord(value) || typeof value.canceled !== 'boolean') return false;
+  if (value.canceled) return true;
+  if (value.ok === true) return typeof value.name === 'string' && typeof value.size === 'number' && value.data instanceof Uint8Array && (value.modified === null || typeof value.modified === 'number');
+  return value.ok === false && typeof value.name === 'string' && typeof value.code === 'string' && typeof value.message === 'string';
 }
 
 export function isExportResult(value: unknown): value is ExportResult {

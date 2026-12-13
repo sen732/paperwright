@@ -16,6 +16,7 @@ import { exportCommentsXfdf, type XfdfExport } from './annotations-xfdf';
 import { exportFormData, type FormDataFormat } from './forms-data';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
+import { extractAttachment, listAttachments, type AttachmentInfo } from './attachments';
 import { preflightDocument, type PreflightOptions, type PreflightReport } from './preflight';
 import { decodeJpxPictures, convertColours, type ColourConvertReport } from './colour-convert';
 import { inspectPdfa, type PdfaProfile, type PdfaReport } from './pdfa';
@@ -36,6 +37,8 @@ export type EditTask =
   | { type: 'annotation-list'; bytes: Uint8Array }
   | { type: 'text-find'; bytes: Uint8Array; find: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { type: 'hidden-inspect'; bytes: Uint8Array }
+  | { type: 'attachments-list'; bytes: Uint8Array }
+  | { type: 'attachment-extract'; bytes: Uint8Array; ids: string[] }
   | { type: 'accessibility-inspect'; bytes: Uint8Array }
   | { type: 'preflight'; bytes: Uint8Array; options: PreflightOptions }
   | { type: 'pdfa-inspect'; bytes: Uint8Array; profile: PdfaProfile }
@@ -84,6 +87,10 @@ export interface EditRunner {
   exportComments(bytes: Uint8Array, source?: string, options?: RunOptions): Promise<XfdfExport>;
   /** What hidden data the document carries. */
   inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
+  /** The attached files (document attachments and file-attachment notes) with their details. */
+  listAttachments(bytes: Uint8Array, options?: RunOptions): Promise<AttachmentInfo[]>;
+  /** The decoded bytes of the chosen attachments; one that cannot be read is reported in `problems`, not silently skipped. */
+  extractAttachments(bytes: Uint8Array, ids: string[], options?: RunOptions): Promise<{ files: Array<{ name: string; bytes: Uint8Array; checksumMatches: boolean | null }>; problems: string[] }>;
   /** Print-production inspection: fonts, page boxes and bleed, colour, output intents, transparency, resolution, PDF/X-related requirements. */
   preflight(bytes: Uint8Array, options: PreflightOptions, runOptions?: RunOptions): Promise<PreflightReport>;
   inspectPdfa(bytes: Uint8Array, profile: PdfaProfile, runOptions?: RunOptions): Promise<PdfaReport>;
@@ -162,6 +169,24 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
     case 'form-list': {
       const loaded = await loadForEdit(task.bytes);
       return listFormFields(loaded.doc);
+    }
+    case 'attachments-list': {
+      const loaded = await loadForEdit(task.bytes);
+      return listAttachments(loaded.doc);
+    }
+    case 'attachment-extract': {
+      const loaded = await loadForEdit(task.bytes);
+      const files: Array<{ name: string; bytes: Uint8Array; checksumMatches: boolean | null }> = [];
+      const problems: string[] = [];
+      for (const id of task.ids) {
+        try {
+          const r = extractAttachment(loaded.doc, id);
+          files.push({ name: r.name, bytes: r.bytes, checksumMatches: r.info.checksumMatches });
+        } catch (e) {
+          problems.push(e instanceof Error ? e.message : String(e));
+        }
+      }
+      return { files, problems };
     }
     case 'hidden-inspect': {
       const loaded = await loadForEdit(task.bytes);
@@ -246,6 +271,14 @@ export function createInlineRunner(): EditRunner {
     listFormFields: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'form-list', bytes })) as FormFieldInfo[];
+    },
+    listAttachments: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'attachments-list', bytes })) as AttachmentInfo[];
+    },
+    extractAttachments: async (bytes, ids, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'attachment-extract', bytes, ids })) as { files: Array<{ name: string; bytes: Uint8Array; checksumMatches: boolean | null }>; problems: string[] };
     },
     inspectHidden: async (bytes, options) => {
       checkAborted(options?.signal);

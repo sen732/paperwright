@@ -25,6 +25,7 @@ import type { FormFieldInfo } from '../../engine/edit/forms';
 import type { XfdfExport } from '../../engine/edit/annotations-xfdf';
 import type { FormDataFormat } from '../../engine/edit/forms-data';
 import type { HiddenItem } from '../../engine/edit/sanitize';
+import type { AttachmentInfo } from '../../engine/edit/attachments';
 import type { PreflightOptions, PreflightReport } from '../../engine/edit/preflight';
 import type { PdfaProfile, PdfaReport } from '../../engine/edit/pdfa';
 import type { ColourConvertReport } from '../../engine/edit/colour-convert';
@@ -105,6 +106,14 @@ export class WorkerEditRunner implements EditRunner {
 
   listFormFields(bytes: Uint8Array, options: RunOptions = {}): Promise<FormFieldInfo[]> {
     return this.submit({ type: 'form-list', bytes }, options) as Promise<FormFieldInfo[]>;
+  }
+
+  listAttachments(bytes: Uint8Array, options: RunOptions = {}): Promise<AttachmentInfo[]> {
+    return this.submit({ type: 'attachments-list', bytes }, options) as Promise<AttachmentInfo[]>;
+  }
+
+  extractAttachments(bytes: Uint8Array, ids: string[], options: RunOptions = {}): Promise<{ files: Array<{ name: string; bytes: Uint8Array; checksumMatches: boolean | null }>; problems: string[] }> {
+    return this.submit({ type: 'attachment-extract', bytes, ids }, options) as Promise<{ files: Array<{ name: string; bytes: Uint8Array; checksumMatches: boolean | null }>; problems: string[] }>;
   }
 
   inspectHidden(bytes: Uint8Array, options: RunOptions = {}): Promise<HiddenItem[]> {
@@ -201,6 +210,10 @@ export class WorkerEditRunner implements EditRunner {
         return inline.exportFormData(task.bytes, task.format, options);
       case 'form-list':
         return inline.listFormFields(task.bytes, options);
+      case 'attachments-list':
+        return inline.listAttachments(task.bytes, options);
+      case 'attachment-extract':
+        return inline.extractAttachments(task.bytes, task.ids, options);
       case 'hidden-inspect':
         return inline.inspectHidden(task.bytes, options);
       case 'preflight':

@@ -30,6 +30,7 @@ import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
 import { convertColours, decodeJpxPictures } from './colour-convert';
 import { flattenTransparency } from './transparency';
+import { addAttachment, removeAttachments } from './attachments';
 import { applyPdfaAction, touchXmpModifyDate } from './pdfa-fix';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
@@ -141,6 +142,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Convert RGB to CMYK';
     case 'flatten-transparency':
       return 'Flatten transparency';
+    case 'attachment-add':
+      return 'Attach file';
+    case 'attachment-remove':
+      return 'Remove attachments';
     case 'accessibility':
       return op.action.type === 'metadata' ? 'Edit accessibility settings' : op.action.type === 'set-alt' ? 'Edit alternative text' : op.action.type === 'retag' ? 'Change tag' : op.action.type === 'reorder' ? 'Change reading order' : 'Repair tags';
     case 'optimize':
@@ -583,6 +588,18 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       for (const message of report.messages) warnings.push({ code: report.complete ? 'colour' : 'colour-incomplete', message });
       if (a.setOutputIntent) for (const message of applyPrintAction(doc, { type: 'set-output-intent', standard: 'GTS_PDFX', profile: a.profile, identifier: a.identifier ?? 'CMYK output profile' })) warnings.push({ code: 'colour', message });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
+    }
+    case 'attachment-add': {
+      if (typeof op.name !== 'string' || !(op.bytes instanceof Uint8Array)) throw invalidSelection('no file was given to attach');
+      const done = addAttachment(doc, { name: op.name, bytes: op.bytes, description: op.description, mime: op.mime, modified: op.modified, relationship: op.relationship });
+      for (const message of done.messages) warnings.push({ code: 'attachment', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'attachment-remove': {
+      if (!Array.isArray(op.ids) || op.ids.length === 0) throw invalidSelection('no attachment was chosen');
+      const done = removeAttachments(doc, op.ids);
+      for (const message of done.messages) warnings.push({ code: 'attachment', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
     case 'flatten-transparency': {
       if (!Number.isFinite(op.dpi) || op.dpi < 36 || op.dpi > 1200) throw invalidSelection('choose a resolution between 36 and 1200 dpi');

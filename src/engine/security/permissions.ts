@@ -48,6 +48,8 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   pdfa: { all: ['modify'] },
   colour: { all: ['modify'] },
   'flatten-transparency': { all: ['modify'] },
+  'attachment-add': { any: ['modify', 'annotate'] },
+  'attachment-remove': { any: ['modify', 'annotate'] },
   redact: { all: ['modify'] },
   'fill-form': { any: ['fillForms', 'annotate'] },
   'import-form-data': { any: ['fillForms', 'annotate'] },

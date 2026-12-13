@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, isExportPartsResult, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -22,6 +22,26 @@ const api: PaperwrightApi = {
   async pickPdfFile() {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.pickPdfFile);
     if (!isPickedPdf(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async pickPdfFiles() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.pickPdfFiles);
+    if (!isOpenPdfFilesResult(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async pickDataFile() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.pickDataFile);
+    if (!isPickedDataFile(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async exportFile(bytes, suggestedName) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportFile, bytes, suggestedName);
+    if (!isExportPartsResult(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async exportFiles(items, title) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportFiles, items, title);
+    if (!isExportPartsResult(result)) throw new Error('The main process returned an invalid response.');
     return result;
   },
   async saveFile(fileId, bytes, options) {

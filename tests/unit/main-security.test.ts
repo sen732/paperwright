@@ -148,10 +148,14 @@ describe('IPC contract', () => {
   it('exposes exactly the documented channels, all namespaced', () => {
     assert.deepEqual([...ALL_IPC_CHANNELS].sort(), [
       'paperwright:close-file',
+      'paperwright:export-file',
+      'paperwright:export-files',
       'paperwright:export-pdf',
       'paperwright:export-pdf-parts',
       'paperwright:open-pdf-files',
+      'paperwright:pick-data-file',
       'paperwright:pick-pdf-file',
+      'paperwright:pick-pdf-files',
       'paperwright:report-dirty-count',
       'paperwright:save-file',
       'paperwright:save-file-as',

@@ -24,6 +24,8 @@ export type { FormReach, MarkInfo, MarkKind, MarkListing, MarkMatches, MarkScope
 export { listPageObjects, type ObjectInfo, type ObjectListing } from './object-edit';
 export type { DisplayRect } from './redact';
 export type { HiddenItem, HiddenKind, SanitizeOptions } from './sanitize';
+export { addAttachment, extractAttachment, listAttachments, removeAttachments } from './attachments';
+export type { AttachmentInfo, AttachmentSpec } from './attachments';
 export type { FormFieldInfo, FormFieldType, FormValue, FormWidgetInfo } from './forms';
 export type { FieldCalculation, FieldChanges, FieldFormat, FieldLogic, FieldValidation, NewField, NewFieldType } from './forms';
 export type { CalcOp } from './forms-logic';

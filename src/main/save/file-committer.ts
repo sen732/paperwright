@@ -49,6 +49,8 @@ export interface CommitOptions {
   force?: boolean;
   /** Keep the previous version as `<name>.bak` (never overwriting an existing backup). */
   backup?: boolean;
+  /** Allow a target that is not a .pdf (attachments taken out of a PDF). Only the file-export channels set this. */
+  anyExtension?: boolean;
 }
 
 export interface CommitResult {
@@ -117,7 +119,7 @@ export function windowsPathProblem(target: string): string | undefined {
  * system it will be used on (`host`, normally this machine), not by the replace strategy: a Windows
  * host gets the strict Windows rules above, every other host the POSIX rule.
  */
-export function checkTargetPath(target: string, host: NodeJS.Platform = process.platform): void {
+export function checkTargetPath(target: string, host: NodeJS.Platform = process.platform, anyExtension = false): void {
   if (typeof target !== 'string' || target.includes('\0')) fail('save-refused', 'The save location is not valid.');
   if (host === 'win32') {
     const problem = windowsPathProblem(target);
@@ -125,7 +127,7 @@ export function checkTargetPath(target: string, host: NodeJS.Platform = process.
   } else if (!path.posix.isAbsolute(target)) {
     fail('save-refused', 'The save location is not a full file path.');
   }
-  if (!/\.pdf$/i.test(target)) fail('save-refused', 'Paperwright only saves files with the .pdf extension.');
+  if (!anyExtension && !/\.pdf$/i.test(target)) fail('save-refused', 'Paperwright only saves files with the .pdf extension.');
 }
 
 // One commit per target at a time, so two quick saves can never interleave their replace steps.
@@ -221,7 +223,7 @@ export async function commitFile(
   deps: CommitDeps,
   options: CommitOptions = {},
 ): Promise<CommitResult> {
-  checkTargetPath(target);
+  checkTargetPath(target, process.platform, options.anyExtension === true);
   return withLock(deps.platform === 'win32' ? target.toLowerCase() : target, () => commitLocked(target, bytes, deps, options));
 }
 
