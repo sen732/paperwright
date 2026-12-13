@@ -144,6 +144,15 @@ Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs 
   /Perms for revision 4, and `encryptDictionary` wrote all three whenever /OE existed. Each is now written only when the original
   had it (`security/document.ts`); regression test in `encryption-preserve.test.ts` builds that shape itself (qpdf-version
   independent). Windows engine+unit: 928 tests, 843 pass, 33 fail, 51 cancelled, 1 skipped; the only change is this file 17/17.
+- More real-Electron Windows tests (shared helpers now in `tests/electron/windows-support.ts`):
+  `workflows-windows.electron.ts`: form filling with real clicks and key presses (values read back by pypdf and after a restart);
+  picture drag and corner resize at device scale 1 and 1.5 with Ctrl+Z/Ctrl+Y (poppler `pdftoppm` draws the saved picture where
+  the screen showed it); watermark removal on a fixture (saved pages render pixel-identical to a never-watermarked file, pdftotext
+  identical) and on Merged2.pdf (the "Probably a watermark" CONFIDENTIAL text is ticked by mouse, preview checked, removed on all
+  5 pages, body text unchanged, page 3 drag selection still one line). `native-dialogs-windows.electron.ts`: the real "Unsaved
+  changes" message box answered through Windows UI Automation (`win-dialog.ps1`, built into Windows; task-dialog buttons have
+  no Invoke pattern, so it sends the dialog the button's own WM_COMMAND): Cancel keeps the window and changes, Discard closes and
+  the file is untouched. `closeApp` ends the process if a native prompt would block closing. Electron suite 30/30, twice.
 - Windows limitation: the poppler Windows build has no `pdfsig` (built without NSS), so pdfsig checks in signature, forms-logic and
   ltv-dss tests fail on Windows for lack of the tool, not of a product defect. OpenSSL 3.5 ships with Git for Windows.
 - Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.
