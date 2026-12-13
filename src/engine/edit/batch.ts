@@ -57,6 +57,10 @@ export interface BatchProgress {
 
 export interface BatchOptions {
   signal?: AbortSignal;
+  /** Where an edit is carried out (the application passes its background worker so the window stays responsive); default: here. */
+  apply?(bytes: Uint8Array, op: EditOperation, signal?: AbortSignal): Promise<{ bytes: Uint8Array; pageCount: number; warnings: Array<{ message: string }> }>;
+  /** The number of pages of a file (and a check that it opens); default: read here. */
+  pageCount?(bytes: Uint8Array, signal?: AbortSignal): Promise<number>;
   onProgress?(p: BatchProgress): void;
 }
 
@@ -77,11 +81,16 @@ export async function runBatch(
       results.push({ index, name: file.name, outputName, outcome: 'cancelled', pagesIn: null, pagesOut: null, messages: [], reason: 'The batch was cancelled before this file.', ms: 0 });
       continue;
     }
+    await new Promise<void>((r) => setTimeout(r, 0)); // let the interface paint and a Cancel click arrive between files
+    if (options.signal?.aborted) {
+      results.push({ index, name: file.name, outputName, outcome: 'cancelled', pagesIn: null, pagesOut: null, messages: [], reason: 'The batch was cancelled before this file.', ms: 0 });
+      continue;
+    }
     const t0 = performance.now();
     const base: BatchResult = { index, name: file.name, outputName, outcome: 'failed', pagesIn: null, pagesOut: null, messages: [], ms: 0 };
     try {
-      const doc = await PDFDocument.load(file.bytes, { updateMetadata: false, ignoreEncryption: false, throwOnInvalidObject: false });
-      base.pagesIn = doc.getPageCount();
+      base.pagesIn = options.pageCount ? await options.pageCount(file.bytes, options.signal) : (await PDFDocument.load(file.bytes, { updateMetadata: false, ignoreEncryption: false, throwOnInvalidObject: false })).getPageCount();
+      if (base.pagesIn < 1) throw new PaperwrightError('edit-failed', 'The file has no readable pages; it may be damaged.');
       const decided = plan({ index, name: file.name, pageCount: base.pagesIn });
       if ('skip' in decided) {
         results.push({ ...base, outcome: 'skipped', reason: decided.skip, ms: performance.now() - t0 });
@@ -90,7 +99,7 @@ export async function runBatch(
       let bytes = file.bytes;
       const messages: string[] = [];
       for (const op of decided.ops) {
-        const r = await applyOperation(bytes, op);
+        const r = options.apply ? await options.apply(bytes, op, options.signal) : await applyOperation(bytes, op);
         bytes = r.bytes;
         messages.push(...r.warnings.map((w) => w.message));
         base.pagesOut = r.pageCount;
@@ -99,6 +108,10 @@ export async function runBatch(
       decided.after?.(done);
       results.push(done);
     } catch (error) {
+      if (options.signal?.aborted) {
+        results.push({ ...base, outcome: 'cancelled', reason: 'The batch was cancelled while this file was being processed; nothing was produced for it.', ms: performance.now() - t0 });
+        continue;
+      }
       const reason = error instanceof PaperwrightError ? error.userMessage || error.message : error instanceof Error ? error.message : 'The file could not be processed.';
       results.push({ ...base, outcome: 'failed', reason: /encrypt|password/i.test(reason) ? `${reason} (open it in the editor first, or remove its password)` : reason, ms: performance.now() - t0 });
     }
@@ -240,4 +253,29 @@ export function batesIndexCsv(rows: BatesIndexRow[]): string {
   const lines = [['File', 'Output file', 'Pages', 'Numbered pages', 'First Bates number', 'Last Bates number', 'Verified'].join(',')];
   for (const r of rows) lines.push([r.file, r.output, r.pages, r.numbered, r.first, r.last, r.verified ? 'yes' : 'no'].map(cell).join(','));
   return `${lines.join('\r\n')}\r\n`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Other workflows: one existing edit applied to every file
+// ---------------------------------------------------------------------------------------------------------------
+
+export type SimpleWorkflow = 'rotate-right' | 'rotate-left' | 'sanitize' | 'flatten-form' | 'flatten-annotations' | 'optimize-standard' | 'optimize-lossless';
+
+export const SIMPLE_WORKFLOWS: Record<SimpleWorkflow, { label: string; suffix: string; ops(pageCount: number): EditOperation[] }> = {
+  'rotate-right': { label: 'Rotate every page 90° clockwise', suffix: '_rotated', ops: (n) => [{ kind: 'rotate', pages: Array.from({ length: n }, (_, i) => i), degrees: 90 }] },
+  'rotate-left': { label: 'Rotate every page 90° anticlockwise', suffix: '_rotated', ops: (n) => [{ kind: 'rotate', pages: Array.from({ length: n }, (_, i) => i), degrees: 270 }] },
+  sanitize: {
+    label: 'Remove hidden data (metadata, attachments, scripts, thumbnails, comments, bookmarks)',
+    suffix: '_clean',
+    ops: () => [{ kind: 'sanitize', metadata: true, attachments: true, javascript: true, thumbnails: true, comments: true, bookmarks: true }],
+  },
+  'flatten-form': { label: 'Flatten form fields (values can no longer be changed)', suffix: '_flat', ops: () => [{ kind: 'flatten-form' }] },
+  'flatten-annotations': { label: 'Flatten comments and markup into the pages', suffix: '_flat', ops: () => [{ kind: 'flatten-annotations' }] },
+  'optimize-standard': { label: 'Reduce file size (standard)', suffix: '_optimized', ops: () => [{ kind: 'optimize', preset: 'standard' }] },
+  'optimize-lossless': { label: 'Reduce file size (lossless)', suffix: '_optimized', ops: () => [{ kind: 'optimize', preset: 'lossless' }] },
+};
+
+export function simpleBatch(files: BatchFile[], workflow: SimpleWorkflow, options: BatchOptions = {}): Promise<BatchResult[]> {
+  const w = SIMPLE_WORKFLOWS[workflow];
+  return runBatch(files, ({ pageCount }) => ({ ops: w.ops(pageCount) }), w.suffix, options);
 }

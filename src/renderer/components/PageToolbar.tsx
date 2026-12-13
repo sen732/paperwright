@@ -100,6 +100,7 @@ export interface PageToolbarProps {
   onColour(): void;
   onTransparency(): void;
   onAttachments(): void;
+  onBatch(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -296,6 +297,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
           Hidden data…
+        </button>
+        <button type="button" onClick={p.onBatch} title="Apply one workflow (Bates numbering with continuous numbers across files, rotate, remove hidden data, flatten, reduce size) to many PDFs. Originals are never changed; results are saved as new files.">
+          Batch…
         </button>
         <button type="button" disabled={off} onClick={p.onAttachments} title="See the files attached to this PDF, save them out, attach new files or remove them. Attachments are never opened or run.">
           Attachments…

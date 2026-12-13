@@ -38,3 +38,5 @@ export type { ColourAction, ColourConvertReport, RemainingRgb } from './colour-c
 export type { PreflightReport, PreflightFinding, PreflightOptions, PreflightProfile, PageGeometry, FontInfo, IccInfo, IntentInfo } from './preflight';
 export { flattenJobs, flattenTransparency, inspectTransparency } from './transparency';
 export type { FlattenJob, FlattenRaster, FlattenRegion, PageTransparency, TransparencyReport } from './transparency';
+export { batesBatch, batesIndexCsv, runBatch, simpleBatch, verifyBates, SIMPLE_WORKFLOWS } from './batch';
+export type { BatchFile, BatchResult, BatchProgress, BatchOptions, BatesBatchParams, BatesIndexRow, BatesRange, SimpleWorkflow } from './batch';

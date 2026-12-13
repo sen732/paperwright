@@ -12,6 +12,8 @@ import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
+import { BatchDialog } from './BatchDialog';
+import { batesBatch, batesIndexCsv, simpleBatch, type EditOperation } from '../../engine/edit';
 import { PdfaDialog } from './PdfaDialog';
 import { ColourDialog } from './ColourDialog';
 import { TransparencyDialog } from './TransparencyDialog';
@@ -79,7 +81,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -827,6 +829,7 @@ export function App() {
         onColour={() => setModal({ kind: 'colour' })}
         onTransparency={() => setModal({ kind: 'transparency' })}
         onAttachments={() => setModal({ kind: 'attachments' })}
+        onBatch={() => setModal({ kind: 'batch' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
         onStampChoice={(choice) => {
@@ -1348,6 +1351,44 @@ export function App() {
             const ok = await controller.edit(activeId, { kind: 'flatten-transparency', pages, dpi, rasters }, (r) => keepPosition(current)(r));
             const done = jobs.length;
             return { ok, messages: ok ? [`Flattened ${done} region${done === 1 ? '' : 's'} on ${report.pages.filter((p) => p.paints.length > 0 && !p.refusal).length} page(s). What changed and what remains is listed in the message above the page. Use Undo to go back.`] : [] };
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'batch' && (
+        <BatchDialog
+          pick={async () => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Batch work is only available in the desktop app.');
+            const got = await api.pickPdfFiles();
+            const files: Array<{ name: string; bytes: Uint8Array }> = [];
+            const problems: string[] = [];
+            for (const f of got.files) {
+              if (f.ok) files.push({ name: f.name, bytes: f.data });
+              else problems.push(`${f.name}: ${f.message}`);
+            }
+            return { files, problems };
+          }}
+          run={async (files, choice, signal, onProgress) => {
+            const runner = defaultEditRunner();
+            const where = {
+              signal,
+              onProgress,
+              apply: (bytes: Uint8Array, op: EditOperation, s?: AbortSignal) => runner.apply(bytes, op, { signal: s }),
+              pageCount: async (bytes: Uint8Array, s?: AbortSignal) => (await runner.analyze(bytes, { signal: s })).pageCount,
+            };
+            if (choice.workflow === 'bates') {
+              const r = await batesBatch(files, choice.params, where);
+              return { results: r.results, index: r.index, csv: r.index.length > 0 ? batesIndexCsv(r.index) : null };
+            }
+            return { results: await simpleBatch(files, choice.workflow, where), index: [], csv: null };
+          }}
+          save={async (items) => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Files can only be saved in the desktop app.');
+            const r = await api.exportFiles(items, 'Choose a folder for the results (existing files are never overwritten)');
+            if (!r.ok) return r.canceled ? [] : [r.message || 'The files could not be saved.'];
+            return [`Saved ${r.names.length} file${r.names.length === 1 ? '' : 's'}.`, ...r.notes];
           }}
           onClose={() => setModal(null)}
         />
