@@ -240,3 +240,15 @@ textarea.pw-formfield { resize: none; padding: 2px; }
 .pw-wm-panel-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pw-wm-preview-box { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
 .pw-wm-preview-box canvas { width: 320px; height: auto; border: 1px solid #c8ccd4; background: #fff; }
+
+/* Search results marked in the page text */
+.pw-page .textLayer .pw-search-hit { background: rgba(255, 213, 0, 0.45); border-radius: 2px; }
+.pw-page .textLayer .pw-search-current { background: rgba(255, 140, 0, 0.6); outline: 2px solid rgba(255, 90, 0, 0.9); }
+.pw-search { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; padding: 6px; gap: 6px; overflow: hidden; }
+.pw-search-results { overflow: auto; flex: 1 1 auto; font-size: 12px; }
+.pw-search-doc { margin-top: 6px; font-weight: 600; word-break: break-all; }
+.pw-search-note { color: var(--text-dim); font-weight: 400; font-size: 11px; }
+.pw-search-hit-row { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 3px 4px; color: var(--text); }
+.pw-search-hit-row:hover, .pw-search-hit-row:focus-visible { background: var(--hover, rgba(128, 128, 128, 0.2)); }
+.pw-search-hit-row mark { background: rgba(255, 213, 0, 0.6); color: inherit; }
+.pw-search[hidden] { display: none; }

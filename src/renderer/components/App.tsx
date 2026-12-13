@@ -13,6 +13,12 @@ import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
 import { BatchDialog } from './BatchDialog';
+import { SearchPanel } from './SearchPanel';
+import { searchSources, type SearchSource } from '../../engine/search/multi-search';
+import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/search-highlight';
+import { isEncrypted } from '../../engine/security/document';
+import { textCopyDenial } from '../../engine/security/permissions';
+import { openFileBytes } from '../state/open-files';
 import { batesBatch, batesIndexCsv, simpleBatch, type EditOperation } from '../../engine/edit';
 import { PdfaDialog } from './PdfaDialog';
 import { ColourDialog } from './ColourDialog';
@@ -54,6 +60,11 @@ export function App() {
   const store = useMemo(() => new DocumentStore(), []);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const pageParentRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [searchFiles, setSearchFiles] = useState<Array<{ key: string; name: string; data: Uint8Array; fileId: string }>>([]);
+  /** The match the reader went to: marked in the pages while it is on screen. */
+  const searchMark = useRef<{ docId: string; page: number; occurrence: number; query: string; matchCase: boolean; wholeWord: boolean; navigated: boolean } | null>(null);
+  const [searchTick, setSearchTick] = useState(0);
   const thumbParentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const registryRef = useRef<ViewRegistry | null>(null);
@@ -91,7 +102,7 @@ export function App() {
   const [editText, setEditText] = useState(false);
   const [addText, setAddText] = useState(false);
   const [editObjects, setEditObjects] = useState(false);
-  const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks' | 'comments'>('pages');
+  const [sidebarTab, setSidebarTab] = useState<'pages' | 'bookmarks' | 'comments' | 'search'>('pages');
   const [commentBar, setCommentBar] = useState(false);
   const [annotTool, setAnnotTool] = useState<AnnotationTool | null>(null);
   const [marks, setMarks] = useState<{ key: string; list: RedactionMark[] }>({ key: '', list: [] });
@@ -219,6 +230,15 @@ export function App() {
       const view = registryRef.current?.viewFor(store.getSnapshot().activeId) ?? null;
       const key = event.key.toLowerCase();
       switch (key) {
+        case 'f':
+          event.preventDefault();
+          setShowThumbs(true);
+          setSidebarTab('search');
+          requestAnimationFrame(() => {
+            searchInputRef.current?.focus();
+            searchInputRef.current?.select();
+          });
+          break;
         case 'o':
           event.preventDefault();
           actions.open();
@@ -270,6 +290,48 @@ export function App() {
   const viewerState = registry?.stateFor(activeId) ?? null;
   const activeDoc = snapshot.documents.find((d) => d.id === activeId) ?? null;
   const editState = activeDoc?.editState ?? null;
+  // Go to the chosen match once its document is the active one and its view exists; keep it marked while pages are redrawn.
+  useEffect(() => {
+    const mark = searchMark.current;
+    const host = pageParentRef.current;
+    if (!mark || !host || mark.docId !== activeId || !view) return undefined;
+    const opts = { matchCase: mark.matchCase, wholeWord: mark.wholeWord };
+    const apply = (): number => {
+      if (searchMark.current !== mark) return 0; // a new search or Clear ended this mark
+      let onTarget = 0;
+      for (const el of Array.from(host.querySelectorAll<HTMLElement>('.pw-page[data-page]'))) {
+        const n = Number(el.dataset.page);
+        const count = highlightPage(host, n, mark.query, opts, n === mark.page ? mark.occurrence : null);
+        if (n === mark.page) onTarget = count;
+      }
+      return onTarget;
+    };
+    if (!mark.navigated) {
+      mark.navigated = true;
+      view.viewer.goToPage(mark.page);
+    }
+    let scrolled = false;
+    const timer = window.setInterval(() => {
+      if (apply() > 0 && !scrolled) {
+        scrolled = scrollToCurrent(host);
+        if (scrolled) window.clearInterval(timer);
+      }
+    }, 120);
+    const stop = window.setTimeout(() => window.clearInterval(timer), 8000);
+    let pending = 0;
+    const observer = new MutationObserver(() => {
+      window.clearTimeout(pending);
+      pending = window.setTimeout(apply, 80);
+    });
+    observer.observe(host, { childList: true, subtree: true });
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(stop);
+      window.clearTimeout(pending);
+      observer.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTick, activeId, view]);
   const editable = editState?.editable === true;
   const selection = registry?.selectionFor(activeId) ?? [];
   const pageCount = editState?.pageCount ?? viewerState?.numPages ?? 0;
@@ -950,8 +1012,90 @@ export function App() {
             <button type="button" aria-pressed={sidebarTab === 'comments'} onClick={() => setSidebarTab('comments')}>
               Comments
             </button>
+            <button type="button" data-testid="sidebar-search-tab" aria-pressed={sidebarTab === 'search'} onClick={() => setSidebarTab('search')}>
+              Search
+            </button>
           </div>
           <div ref={thumbParentRef} className="pw-thumb-parent" hidden={sidebarTab !== 'pages'} />
+          <SearchPanel
+            hidden={sidebarTab !== 'search'}
+            inputRef={searchInputRef}
+            sources={{
+              sources: () => [],
+              extras: searchFiles.filter((f) => !snapshot.documents.some((d) => d.fileId === f.fileId)).map((f) => ({ key: f.key, name: f.name, size: f.data.length })),
+            }}
+            run={async (request, signal, onDocument) => {
+              const open: SearchSource[] = store.getSnapshot().documents.map((d) => ({
+                id: d.id,
+                name: d.name,
+                pageCount: d.session.numPages,
+                getPageText: (p: number) => d.session.getText(p),
+                hideText: textCopyDenial(d.access ?? null) !== null,
+              }));
+              const engine = getBrowserPdfEngine();
+              const files: SearchSource[] = searchFiles
+                .filter((f) => !store.getSnapshot().documents.some((d) => d.fileId === f.fileId))
+                .map((f) => {
+                  let session: Awaited<ReturnType<typeof engine.open>> | null = null;
+                  return {
+                    id: f.key,
+                    name: f.name,
+                    pageCount: 0,
+                    getPageText: async (p: number) => {
+                      if (!session) throw new Error('not opened');
+                      return session.getText(p);
+                    },
+                    // the page count is only known after opening, so the source is opened by `prepare` below
+                    prepare: async () => {
+                      if (await isEncrypted(f.data)) throw new Error('This file is encrypted. Open it (the password is asked for and its permissions are applied), then it is searched with the open documents.');
+                      session = await engine.open(f.data);
+                      return session.numPages;
+                    },
+                    close: async () => {
+                      await session?.destroy();
+                      session = null;
+                    },
+                  } as SearchSource & { prepare(): Promise<number> };
+                });
+              return searchSources([...open, ...files], request.query, { matchCase: request.matchCase, wholeWord: request.wholeWord, signal, onDocument });
+            }}
+            addFiles={async () => {
+              const api = window.paperwright;
+              if (!api) throw new Error('Files can only be added in the desktop app.');
+              const got = await api.pickPdfFiles();
+              const notes: string[] = [];
+              const added: Array<{ key: string; name: string; data: Uint8Array; fileId: string }> = [];
+              for (const f of got.files) {
+                if (f.ok) added.push({ key: `file:${f.fileId}`, name: f.name, data: f.data, fileId: f.fileId });
+                else notes.push(`${f.name}: ${f.message}`);
+              }
+              setSearchFiles((cur) => [...cur, ...added.filter((a) => !cur.some((c) => c.fileId === a.fileId))]);
+              if (added.length > 0) notes.push(`Added ${added.length} file${added.length === 1 ? '' : 's'} to the search.`);
+              return notes;
+            }}
+            removeExtra={(key) => setSearchFiles((cur) => cur.filter((f) => f.key !== key))}
+            clearExtras={() => setSearchFiles([])}
+            onClear={() => {
+              searchMark.current = null;
+              if (pageParentRef.current) clearHighlights(pageParentRef.current);
+            }}
+            onOpenHit={(result, page, occurrence, request) => {
+              void (async () => {
+                let docId = store.get(result.sourceId)?.id ?? null;
+                if (!docId) {
+                  const f = searchFiles.find((x) => x.key === result.sourceId);
+                  if (!f) return;
+                  const failure = await openFileBytes(getBrowserPdfEngine(), store, { name: f.name, data: f.data, fileId: f.fileId });
+                  if (failure) return;
+                  docId = store.getSnapshot().activeId;
+                }
+                if (!docId) return;
+                store.activate(docId);
+                searchMark.current = { docId, page, occurrence, query: request.query, matchCase: request.matchCase, wholeWord: request.wholeWord, navigated: false };
+                setSearchTick((t) => t + 1);
+              })();
+            }}
+          />
           {sidebarTab === 'comments' && activeDoc && activeId && (
             <CommentsPanel
               docId={activeId}
