@@ -134,6 +134,11 @@ Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs 
   Existing Electron suite 21/21.
 - Fixed next (Windows-only): Chrome/Edge (Skia) print PDFs with a POSITIVE font /Descent; read signed, text boxes were 8.1 pt for
   12 pt text (undersized edit boxes; `text-edit-ui` failed 15/31 on Windows). Descent is now always below the baseline
-  (`fonts.ts`); `tests/engine/font-descent-sign.test.ts`; `text-edit-ui` 31/31 on Windows; Electron 24/24; engine failures unchanged. `npm run typecheck:react` fails before and after (`EditSession.revision`, App.tsx:342).
+  (`fonts.ts`); `tests/engine/font-descent-sign.test.ts`; `text-edit-ui` 31/31 on Windows; Electron 24/24; engine failures unchanged.
+- Fixed next: delete/extract/split kept the source's object numbers (5 pages of a 977-page book: ids up to 8985 in 4.9 KB);
+  qpdf 12.4.2 calls that file damaged. `renumberIfSparse` (structure.ts) renumbers 1..n before saving (skipped when encrypted);
+  `tests/engine/renumber-objects.test.ts` (qpdf-independent). Test helper `edit-inspect.ts`: pdf.js 6.5 (the lockfile version)
+  returns `getFieldObjects()` as a Map, so field checks saw no fields on Windows. pikepdf added to the test venv.
+  Windows engine+unit after these: 927 tests, 839 pass, 36 fail, 51 cancelled, 1 skipped; no new failures. `npm run typecheck:react` fails before and after (`EditSession.revision`, App.tsx:342).
 - Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.
 - Not verified: other readers, real Windows display-scale settings (only Chromium's device scale factor), 90/270-degree pages in the UI.

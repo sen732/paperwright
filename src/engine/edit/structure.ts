@@ -17,6 +17,7 @@ import {
   PDFName,
   PDFNumber,
   PDFRef,
+  PDFStream,
   PDFString,
   type PDFContext,
   type PDFObject,
@@ -514,6 +515,56 @@ export function dropTagsIfPresent(doc: PDFDocument): boolean {
  * catalog or the trailer. pdf-lib otherwise writes removed pages' content
  * back into the file. Returns the number of objects removed.
  */
+/**
+ * Numbers the indirect objects 1, 2, 3... again when the numbering has become sparse (extracting 5 pages of a 977-page book
+ * kept numbers up to 8985 for 190 objects). qpdf 12, found on Windows, reports such a file as damaged ("impossibly large id":
+ * more object numbers than the file has bytes) and tries to reconstruct it; other strict readers may do the same. Every
+ * reference in the document and the trailer is rewritten. Pending fonts and pictures are written first so that none of them
+ * is later stored under an old number. Not done for an encrypted file (object numbers are part of its keys). Returns true when
+ * the objects were renumbered.
+ */
+export async function renumberIfSparse(doc: PDFDocument): Promise<boolean> {
+  const ctx = doc.context;
+  if (ctx.trailerInfo.Encrypt !== undefined) return false;
+  await doc.flush();
+  const entries = ctx.enumerateIndirectObjects();
+  const largest = Math.max(0, ...entries.map(([ref]) => ref.objectNumber));
+  if (largest <= 2 * entries.length + 16) return false;
+  const sorted = [...entries].sort(([a], [b]) => a.objectNumber - b.objectNumber || a.generationNumber - b.generationNumber);
+  const map = new Map<string, PDFRef>();
+  sorted.forEach(([ref], i) => map.set(refKey(ref), PDFRef.of(i + 1, 0)));
+  const swap = (value: PDFObject): PDFObject => (value instanceof PDFRef ? (map.get(refKey(value)) ?? value) : value);
+  const seen = new Set<PDFObject>();
+  const rewrite = (object: PDFObject): void => {
+    if (seen.has(object)) return;
+    seen.add(object);
+    if (object instanceof PDFDict) {
+      for (const [key, value] of object.entries()) {
+        object.set(key, swap(value));
+        if (!(value instanceof PDFRef)) rewrite(value);
+      }
+    } else if (object instanceof PDFStream) {
+      rewrite(object.dict);
+    } else if (object instanceof PDFArray) {
+      for (let i = 0; i < object.size(); i++) {
+        const value = object.get(i);
+        object.set(i, swap(value));
+        if (!(value instanceof PDFRef)) rewrite(value);
+      }
+    }
+  };
+  for (const [, object] of sorted) rewrite(object);
+  const info = ctx.trailerInfo;
+  if (info.Root) info.Root = swap(info.Root);
+  if (info.Info) info.Info = swap(info.Info);
+  if (info.ID && !(info.ID instanceof PDFRef)) rewrite(info.ID);
+  else if (info.ID) info.ID = swap(info.ID);
+  for (const [ref] of sorted) ctx.delete(ref);
+  for (const [ref, object] of sorted) ctx.assign(map.get(refKey(ref)) as PDFRef, object);
+  ctx.largestObjectNumber = sorted.length;
+  return true;
+}
+
 export function pruneUnreachable(doc: PDFDocument): number {
   const ctx = doc.context;
   const roots: PDFObject[] = [];

@@ -81,7 +81,9 @@ export async function inspect(bytes: Uint8Array): Promise<Inspection> {
       links.push(pageLinks);
     }
     const labels = (await proxy.getPageLabels()) as string[] | null;
-    const fields = (await proxy.getFieldObjects()) as Record<string, unknown> | null;
+    // pdf.js 6.5 (the version in package-lock.json, as installed on Windows) returns a Map; older versions a plain object.
+    const rawFields = (await proxy.getFieldObjects()) as Map<string, unknown> | Record<string, unknown> | null;
+    const fields = rawFields instanceof Map ? Object.fromEntries(rawFields) : rawFields;
     return {
       numPages: session.numPages,
       texts,
