@@ -52,6 +52,7 @@ export function AccessibilityDialog(props: {
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('');
   const [showTitle, setShowTitle] = useState(true);
+  const [guessHeadings, setGuessHeadings] = useState(false);
   const [alts, setAlts] = useState<Record<string, string>>({});
   const loaded = useRef(false);
 
@@ -88,6 +89,46 @@ export function AccessibilityDialog(props: {
   };
 
   const issueControls = (issue: AccessIssue): JSX.Element | null => {
+    if (issue.code === 'not-tagged') {
+      const lang = report?.language ?? (language.trim() !== '' ? language.trim() : undefined);
+      return (
+        <span className="pw-inline">
+          <label>
+            <input type="checkbox" aria-label="Guess headings from type size" checked={guessHeadings} onChange={(e) => setGuessHeadings(e.target.checked)} /> Guess headings from type size
+          </label>
+          <button type="button" disabled={busy} onClick={() => void run({ type: 'tag-untagged', headings: guessHeadings, ...(lang && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(lang) ? { language: lang } : {}) }, 'The document is tagged. Check the reading order and add alternative text.')}>
+            Tag the document
+          </button>
+        </span>
+      );
+    }
+    if (issue.fix === 'tag') {
+      return (
+        <button type="button" disabled={busy} onClick={() => void run({ type: 'tag-annotations' }, 'Links and form fields are tagged.')}>
+          Tag links and form fields
+        </button>
+      );
+    }
+    if (issue.fix === 'table-headers' && issue.element) {
+      const id = issue.element;
+      return (
+        <button type="button" disabled={busy} onClick={() => void run({ type: 'table-headers', element: id }, 'Cells are linked to their header cells.')}>
+          Link cells to headers
+        </button>
+      );
+    }
+    if (issue.fix === 'language' && issue.element) {
+      const id = issue.element;
+      const key = `lang:${id}`;
+      return (
+        <span className="pw-inline">
+          <input aria-label="Language of this passage" list="pw-a11y-langs" placeholder="ru" value={alts[key] ?? ''} onChange={(e) => setAlts({ ...alts, [key]: e.target.value })} />
+          <button type="button" disabled={busy || (alts[key] ?? '').trim() === ''} onClick={() => void run({ type: 'set-language', element: id, language: (alts[key] ?? '').trim() }, 'Language of the passage saved.')}>
+            Set language
+          </button>
+        </span>
+      );
+    }
     if (issue.code === 'field-no-label' && issue.field) {
       const name = issue.field;
       const key = `field:${name}`;
@@ -108,6 +149,11 @@ export function AccessibilityDialog(props: {
           <button type="button" disabled={busy || (alts[id] ?? '').trim() === ''} onClick={() => void run({ type: 'set-alt', element: id, alt: (alts[id] ?? '').trim() }, 'Alternative text saved.')}>
             Set text
           </button>
+          {issue.code === 'figure-no-alt' && (
+            <button type="button" disabled={busy} title="The picture is only decoration: screen readers will skip it" onClick={() => void run({ type: 'mark-decorative', element: id }, 'The picture is marked as decoration.')}>
+              Mark as decoration
+            </button>
+          )}
         </span>
       );
     }

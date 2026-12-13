@@ -15,6 +15,7 @@
 import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { STANDARD_ROLES, readStructTree, standardRole, type RawNode } from './accessibility';
+import { applyTagAction } from './accessibility-tag';
 import { N, arrayOf, currentPages, dictOf, items, nameOf, numberOf, refKey, resolve, textOf } from './pdf-objects';
 
 export type AccessibilityAction =
@@ -22,7 +23,8 @@ export type AccessibilityAction =
   | { type: 'set-alt'; element: string; alt: string }
   | { type: 'retag'; element: string; role?: string; scope?: 'Row' | 'Column' | 'Both' }
   | { type: 'reorder'; element: string; to: 'up' | 'down' | 'first' | 'last' | number }
-  | { type: 'repair'; markInfo?: boolean; tabOrder?: boolean; parentTree?: boolean };
+  | { type: 'repair'; markInfo?: boolean; tabOrder?: boolean; parentTree?: boolean }
+  | import('./accessibility-tag').TagAction;
 
 const refuse = (why: string): PaperwrightError => new PaperwrightError('edit-refused-unsupported', why);
 const bad = (why: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', why);
@@ -56,6 +58,12 @@ export function applyAccessibilityFix(doc: PDFDocument, action: AccessibilityAct
       return reorder(doc, action);
     case 'repair':
       return repair(doc, action);
+    case 'tag-untagged':
+    case 'tag-annotations':
+    case 'table-headers':
+    case 'set-language':
+    case 'mark-decorative':
+      return applyTagAction(doc, action);
     default:
       throw bad('unknown accessibility action');
   }
@@ -240,7 +248,7 @@ function repair(doc: PDFDocument, a: Extract<AccessibilityAction, { type: 'repai
  * owner tag of each MCID; for every annotation a tag refers to (OBJR), StructParent and the owner tag. Refused when marked content
  * is referenced from inside form objects (Stm), where the owner of the numbers is another stream.
  */
-function rebuildParentTree(doc: PDFDocument): string[] {
+export function rebuildParentTree(doc: PDFDocument): string[] {
   const ctx = doc.context;
   const tree = readStructTree(doc);
   if (!tree) throw refuse('The document has no tags.');

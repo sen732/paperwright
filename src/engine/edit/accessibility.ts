@@ -14,10 +14,11 @@
 import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
 import { pageContentStreams, readPageText, type ContentStream } from '../content/text-runs';
 import { parseContent, type Op } from '../content/tokenizer';
+import { readPageObjects, type PageObject } from '../content/objects';
 import { N, arrayOf, currentPages, dictOf, items, nameOf, numberOf, refKey, resolve, textOf } from './pdf-objects';
 
 export type AccessSeverity = 'error' | 'warning' | 'info';
-export type AccessFix = 'metadata' | 'alt' | 'retag' | 'reorder' | 'repair';
+export type AccessFix = 'metadata' | 'alt' | 'retag' | 'reorder' | 'repair' | 'tag' | 'table-headers' | 'language' | 'decorative';
 
 export interface AccessIssue {
   /** Stable for a given problem at a given place: `code` plus where. */
@@ -238,6 +239,8 @@ interface PageScan {
   /** The share of the page that an image covers, for image-only pages. */
   bigImage: boolean;
   badFonts: string[];
+  /** Text whose colour is too close to the white page, text on shapes or pictures whose contrast was not worked out. */
+  contrast: { low: number; lowest: number; sample: string; unsure: number };
   unembedded: string[];
   forms: boolean;
   failed: string | null;
@@ -280,7 +283,7 @@ function fontEmbedded(ctx: PDFContext, font: PDFDict | undefined): boolean {
 function scanPage(ctx: PDFContext, page: PDFDict): PageScan {
   const scan: PageScan = {
     mcids: new Map(), streamOrder: [], unmarkedText: 0, unmarkedImages: 0, artifactImages: 0, artifactText: 0, anyText: false, images: 0, bigImage: false,
-    badFonts: [], unembedded: [], forms: false, failed: null,
+    badFonts: [], contrast: { low: 0, lowest: 21, sample: '', unsure: 0 }, unembedded: [], forms: false, failed: null,
   };
   const resources = dictOf(ctx, page.get(N('Resources')));
   let streams: ContentStream[];
@@ -300,6 +303,12 @@ function scanPage(ctx: PDFContext, page: PDFDict): PageScan {
     return scan;
   }
   scan.forms = text.hasFormObjects;
+  let drawn: PageObject[] = [];
+  try {
+    drawn = readPageObjects(ctx, page, streams).objects.filter((o) => o.box.x1 - o.box.x0 > 3 && o.box.y1 - o.box.y0 > 3);
+  } catch {
+    drawn = [];
+  }
   const runAt = new Map<string, (typeof text.runs)[number]>();
   for (const r of text.runs) runAt.set(`${r.streamIndex}:${r.opIndex}`, r);
 
@@ -386,6 +395,26 @@ function scanPage(ctx: PDFContext, page: PDFDict): PageScan {
               info.box = info.box ? { x0: Math.min(info.box.x0, b.x0), y0: Math.min(info.box.y0, b.y0), x1: Math.max(info.box.x1, b.x1), y1: Math.max(info.box.y1, b.y1) } : { ...b };
             }
           }
+          if (run && run.color && !run.decorative && visible) {
+            const m = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(run.color);
+            if (m) {
+              const cx = (run.box.x0 + run.box.x1) / 2;
+              const cy = (run.box.y0 + run.box.y1) / 2;
+              const behind = drawn.some((o) => (o.streamIndex < run.streamIndex || (o.streamIndex === run.streamIndex && o.lastOp < run.opIndex)) && cx >= o.box.x0 && cx <= o.box.x1 && cy >= o.box.y0 && cy <= o.box.y1);
+              if (behind) scan.contrast.unsure++;
+              else {
+                const ratio = contrastWithWhite(Number(m[1]), Number(m[2]), Number(m[3]));
+                const big = run.fontSize >= 18 || (run.fontSize >= 14 && /bold|black|heavy/i.test(run.font.baseFont));
+                if (ratio < (big ? 3 : 4.5)) {
+                  scan.contrast.low++;
+                  if (ratio < scan.contrast.lowest) {
+                    scan.contrast.lowest = ratio;
+                    scan.contrast.sample = shown;
+                  }
+                }
+              }
+            }
+          }
           if (run && !run.font.glyphName && /�/.test(shown)) {
             const key = run.fontResource;
             if (!seenFonts.has(`bad:${key}`)) {
@@ -429,6 +458,40 @@ function scanPage(ctx: PDFContext, page: PDFDict): PageScan {
     });
   });
   return scan;
+}
+
+function contrastWithWhite(r: number, g: number, b: number): number {
+  const lin = (v: number): number => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return 1.05 / (lum + 0.05);
+}
+
+const SCRIPTS: Array<{ name: string; re: RegExp; langs: string[] }> = [
+  { name: 'Cyrillic', re: /\p{Script=Cyrillic}/gu, langs: ['ru', 'uk', 'be', 'bg', 'sr', 'mk', 'kk', 'ky', 'mn', 'tg'] },
+  { name: 'Greek', re: /\p{Script=Greek}/gu, langs: ['el'] },
+  { name: 'Arabic', re: /\p{Script=Arabic}/gu, langs: ['ar', 'fa', 'ur', 'ps', 'ku', 'sd'] },
+  { name: 'Hebrew', re: /\p{Script=Hebrew}/gu, langs: ['he', 'yi'] },
+  { name: 'Han (Chinese characters)', re: /\p{Script=Han}/gu, langs: ['zh', 'ja'] },
+  { name: 'Japanese kana', re: /[\p{Script=Hiragana}\p{Script=Katakana}]/gu, langs: ['ja'] },
+  { name: 'Hangul', re: /\p{Script=Hangul}/gu, langs: ['ko'] },
+  { name: 'Thai', re: /\p{Script=Thai}/gu, langs: ['th'] },
+  { name: 'Devanagari', re: /\p{Script=Devanagari}/gu, langs: ['hi', 'mr', 'ne', 'sa'] },
+];
+
+/** The writing system that is not the document language's and makes up most of this text, or null. */
+function foreignScript(text: string, documentLanguage: string): string | null {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  if (letters < 3) return null;
+  const lang = documentLanguage.toLowerCase().split('-')[0] ?? '';
+  for (const s of SCRIPTS) {
+    if (s.langs.includes(lang)) continue;
+    const n = text.match(s.re)?.length ?? 0;
+    if (n >= 3 && n >= letters / 2) return s.name;
+  }
+  return null;
 }
 
 const clip = (s: string, n = 60): string => {
@@ -481,7 +544,7 @@ export function inspectAccessibility(doc: PDFDocument): AccessibilityReport {
   const tree = readStructTree(doc);
   const tagged = tree !== null;
   if (!tagged) {
-    add({ code: 'not-tagged', severity: 'error', category: 'structure', message: 'The document has no tags (logical structure). Screen readers cannot tell headings, lists, tables or the reading order. Paperwright cannot create tags for an untagged file: that needs a person to decide what each piece of content is.' });
+    add({ code: 'not-tagged', severity: 'error', category: 'structure', message: 'The document has no tags (logical structure). Screen readers cannot tell headings, lists, tables or the reading order. Paperwright can create a starting set of tags from the page layout (paragraphs, pictures, links, fields), but a person must check the reading order and add what layout cannot tell: headings, lists, tables and alternative text.', fix: 'tag' });
   } else if (!markedFlag) {
     add({ code: 'mark-info-missing', severity: 'error', category: 'structure', message: 'The file has tags but is not marked as tagged (MarkInfo /Marked is not true), so readers may ignore them.', fix: 'repair' });
   }
@@ -509,6 +572,10 @@ export function inspectAccessibility(doc: PDFDocument): AccessibilityReport {
     if (!s.anyText && s.bigImage) {
       add({ code: 'image-only-page', severity: 'warning', category: 'content', page: i, message: `Page ${i + 1} is a picture with no text. A screen reader finds nothing to read unless the text is recognised (OCR) and tagged. Paperwright does not include OCR yet.` });
     }
+    if (s.contrast.low > 0) {
+      add({ code: 'low-contrast', severity: 'warning', category: 'content', page: i, message: `Page ${i + 1} has ${s.contrast.low} piece${s.contrast.low === 1 ? '' : 's'} of text with too little contrast against a white page (lowest ${Math.round(s.contrast.lowest * 10) / 10}:1, for example "${clip(s.contrast.sample, 30)}"; WCAG asks for 4.5:1, or 3:1 for large text). Paperwright does not change colours.` });
+    }
+    if (s.contrast.unsure > 0) notes.push(`Page ${i + 1}: ${s.contrast.unsure} piece${s.contrast.unsure === 1 ? '' : 's'} of text lie over shapes or pictures, so their contrast was not worked out.`);
     if (s.badFonts.length > 0) {
       add({ code: 'text-not-extractable', severity: 'error', category: 'fonts', page: i, message: `Page ${i + 1} uses ${s.badFonts.length === 1 ? 'a font' : 'fonts'} (${s.badFonts.join(', ')}) whose characters cannot be turned into text, so a screen reader may read nonsense or nothing.` });
     }
@@ -739,10 +806,44 @@ export function inspectAccessibility(doc: PDFDocument): AccessibilityReport {
       if (rows.length > 0 && headerCells === 0) {
         add({ code: 'table-no-header', severity: 'error', category: 'tables', element: idOf(n), ...(p !== undefined ? { page: p } : {}), message: `A table${p !== undefined ? ` on page ${p + 1}` : ''} has no header cells (TH).`, fix: 'retag' });
       }
+      if (rows.length > 0 && headerCells > 0) {
+        let spans = false;
+        let headerOnlyRows = 0;
+        let headerInFirst = false;
+        let headerLater = false;
+        let dataWithout = 0;
+        rows.forEach((row, ri) => {
+          const cells = row.kids.filter((k): k is Extract<RawNode['kids'][number], { kind: 'elem' }> => k.kind === 'elem' && (k.node.standard === 'TH' || k.node.standard === 'TD'));
+          if (cells.length > 0 && cells.every((c) => c.node.standard === 'TH')) headerOnlyRows++;
+          for (const c of cells) {
+            if ((attrNumber(ctx, c.node.dict, 'ColSpan') ?? 1) > 1 || (attrNumber(ctx, c.node.dict, 'RowSpan') ?? 1) > 1) spans = true;
+            if (c.node.standard === 'TH') (ri === 0 ? (headerInFirst = true) : (headerLater = true));
+            else if (!hasAttr(ctx, c.node.dict, 'Headers')) dataWithout++;
+          }
+        });
+        if ((spans || headerOnlyRows > 1 || (headerInFirst && headerLater)) && dataWithout > 0) {
+          add({ code: 'table-complex-no-headers', severity: 'warning', category: 'tables', element: idOf(n), ...(p !== undefined ? { page: p } : {}), message: `A table${p !== undefined ? ` on page ${p + 1}` : ''} has more than one level of headers, headers on both axes or merged cells, but ${dataWithout} data cell${dataWithout === 1 ? '' : 's'} do${dataWithout === 1 ? 'es' : ''} not say which header cells apply (Headers). Screen readers may announce the wrong headers.`, fix: 'table-headers' });
+        }
+      }
       if (rows.length === 0) {
         add({ code: 'table-no-rows', severity: 'error', category: 'tables', element: idOf(n), ...(p !== undefined ? { page: p } : {}), message: 'A table has no rows.' });
       } else if (new Set(widths).size > 1 && !rows.some((r) => r.kids.some((k) => k.kind === 'elem' && (attrNumber(ctx, k.node.dict, 'RowSpan') ?? 1) > 1))) {
         add({ code: 'table-irregular', severity: 'warning', category: 'tables', element: idOf(n), ...(p !== undefined ? { page: p } : {}), message: `A table${p !== undefined ? ` on page ${p + 1}` : ''} has rows with different numbers of cells (${[...new Set(widths)].join(', ')}); screen readers may announce wrong headers.` });
+      }
+    }
+
+    // passages in another writing system than the document language's
+    if (language && LANG.test(language)) {
+      let reported = 0;
+      for (const n of tree.all) {
+        if (reported >= 30) break;
+        if (!['P', 'H', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'Span', 'Caption', 'LBody', 'TD', 'TH', 'Quote'].includes(n.standard ?? '')) continue;
+        if (inheritedStructLang(ctx, n) !== undefined) continue;
+        const script = foreignScript(textOfNode(n, 0, 400), language);
+        if (!script) continue;
+        reported++;
+        const pg = pageOf(n);
+        add({ code: 'language-script', severity: 'info', category: 'content', element: idOf(n), ...(pg !== undefined ? { page: pg } : {}), message: `A ${n.role} tag${pg !== undefined ? ` on page ${pg + 1}` : ''} holds ${script} text but the document language is ${language} and the tag has no language of its own ("${clip(textOfNode(n, 0, 200), 30)}"). A screen reader will pronounce it in the wrong language. Paperwright does not guess which language it is; choose it.`, fix: 'language' });
       }
     }
 
@@ -832,13 +933,13 @@ export function inspectAccessibility(doc: PDFDocument): AccessibilityReport {
           add({ code: 'field-no-label', severity: 'error', category: 'forms', page: i, field: fieldName, message: `The form field "${fieldName}" on page ${i + 1} has no tooltip (TU), so a screen reader cannot tell the user what to enter.` });
         }
         if (tagged && key && !referencedObjects.has(key)) {
-          add({ code: 'field-not-tagged', severity: 'error', category: 'forms', page: i, field: fieldName, message: `The form field "${fieldName}" on page ${i + 1} is not in the tag tree (no Form tag refers to it).` });
+          add({ code: 'field-not-tagged', severity: 'error', category: 'forms', page: i, field: fieldName, message: `The form field "${fieldName}" on page ${i + 1} is not in the tag tree (no Form tag refers to it).`, fix: 'tag' });
         }
       } else if (subtype === 'Link') {
         interactive++;
         const contents = textOf(ctx, d.get(N('Contents')));
         if (tagged && key && !referencedObjects.has(key)) {
-          add({ code: 'link-not-tagged', severity: 'error', category: 'links', page: i, message: `A link on page ${i + 1} is not in the tag tree (no Link tag refers to it), so a screen reader cannot follow it.` });
+          add({ code: 'link-not-tagged', severity: 'error', category: 'links', page: i, message: `A link on page ${i + 1} is not in the tag tree (no Link tag refers to it), so a screen reader cannot follow it.`, fix: 'tag' });
         }
         if (!(contents && contents.trim() !== '') && tagged) {
           add({ code: 'link-no-description', severity: 'info', category: 'links', page: i, message: `A link on page ${i + 1} has no description (Contents); the text it covers is used instead, which a person should check.` });
@@ -899,6 +1000,13 @@ function attrNumber(ctx: PDFContext, dict: PDFDict, key: string): number | undef
   return undefined;
 }
 
+function inheritedStructLang(ctx: PDFContext, node: RawNode): string | undefined {
+  for (let n: RawNode | null = node, d = 0; n && d < 80; n = n.parent, d++) {
+    const t = textOf(ctx, n.dict.get(N('Lang')));
+    if (t !== undefined && t !== '') return t;
+  }
+  return undefined;
+}
 function inheritedText(ctx: PDFContext, dict: PDFDict, key: string): string | undefined {
   let d: PDFDict | undefined = dict;
   for (let depth = 0; d && depth < 20; depth++) {

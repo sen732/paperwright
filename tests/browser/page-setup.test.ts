@@ -40,6 +40,20 @@ describe('page setup', () => {
       await openOnDisk(page, bridge, [file], 1);
       await waitForPageRendered(page, 1);
       await pickThumb(page, 2);
+      // Start measuring from a complete view: picking a page scrolls to it, and a page not drawn yet is not a page that flashed blank.
+      await page.waitForFunction(() => {
+        const host = document.querySelector('.pw-page-host:not([hidden])');
+        const scroller = host?.querySelector('.pw-scroller');
+        if (!host || !scroller) return false;
+        const b = scroller.getBoundingClientRect();
+        return [...host.querySelectorAll('.pw-page')].every((p) => {
+          const a = p.getBoundingClientRect();
+          if (!(a.bottom > b.top + 1 && a.top < b.bottom - 1)) return true;
+          const c = p.querySelector('canvas');
+          return !!c && c.width > 0;
+        });
+      });
+      await page.waitForTimeout(250);
       await installProbe(page);
       await resetProbe(page);
       await button(page, 'Crop…').click();

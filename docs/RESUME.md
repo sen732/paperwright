@@ -114,4 +114,7 @@ Implemented and Linux-tested: inspection report (tags, language, title, figures,
 
 ## Checkpoint: preflight and print production (Linux only)
 Section 13 implemented: `preflight.ts`, `print.ts`, Preflight dialog, tests `tests/engine/print-production.test.ts` and `tests/browser/preflight-ui.test.ts`. See docs/PHASE-2-EDITING.md. No PDF/X/PDF/A conformance is claimed (no independent validator offline). Windows verification pending (separate Windows Claude Code session; coordinate via GitHub). Still open: Merged2.pdf paragraph editing, text highlighting, certificate-encryption interoperability, intermittent bookmark/crop tests, redaction limits, section 12 follow-ups, optimize batch/JPEG, PDF/A, RGB→CMYK, transparency flattening.
-Known intermittent test: `tests/browser/visual-stability.test.ts` "twenty quick edits and undos…" occasionally sees one blank frame (also on the commit before section 13: 1 of 5 runs failed there, ~1 of 3 with it). Unrelated to preflight; not weakened, still open.
+Intermittent tests: visual-stability blank frame and crop blank frame were test races (measurement began before the scrolled-to page was drawn); fixed in the tests, assertions unchanged, repeated runs pass. `bookmarks-ui` 'adds a bookmark' timeout: still not reproducible (0 of 20 runs), stays open.
+
+## Checkpoint: accessibility follow-ups (Linux only)
+Tag creation for untagged PDFs, Link/Form tags, table header associations, passage language (+ script detection), mark-decorative, colour contrast; tests `tests/engine/accessibility-tagging.test.ts`, `tests/browser/accessibility-tag-ui.test.ts`. See docs/PHASE-2-EDITING.md. No PDF/UA claim (no validator offline). Windows pending.

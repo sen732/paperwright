@@ -32,3 +32,23 @@ export function officeTaggedPdf(): Uint8Array | null {
   fs.rmSync(dir, { recursive: true, force: true });
   return cached;
 }
+
+const multi = new Map<boolean, Uint8Array | null>();
+
+/** A LibreOffice export (tagged or not) whose document language is English and which holds Russian and Greek paragraphs. */
+export function officeMultilingualPdf(tagged: boolean): Uint8Array | null {
+  if (multi.has(tagged)) return multi.get(tagged) ?? null;
+  if (!officeToolsAvailable()) return null;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-office-ml-'));
+  fs.writeFileSync(
+    path.join(dir, 't.md'),
+    `---\ntitle: Multilingual\nlang: en-GB\n---\n\n# Overview\n\nThis paragraph is written in English and says nothing special.\n\nЭто абзац на русском языке, и он не должен читаться по-английски.\n\nΑυτή η παράγραφος είναι γραμμένη στα ελληνικά.\n`,
+  );
+  const a = spawnSync('pandoc', ['t.md', '-o', 't.docx'], { cwd: dir, encoding: 'utf8' });
+  const b = spawnSync('soffice', [`-env:UserInstallation=file://${dir}/profile`, '--headless', '--convert-to', `pdf:writer_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"${tagged}"}}`, 't.docx'], { cwd: dir, encoding: 'utf8', timeout: 120000 });
+  const out = path.join(dir, 't.pdf');
+  const bytes = a.status === 0 && b.status === 0 && fs.existsSync(out) ? new Uint8Array(fs.readFileSync(out)) : null;
+  fs.rmSync(dir, { recursive: true, force: true });
+  multi.set(tagged, bytes);
+  return bytes;
+}

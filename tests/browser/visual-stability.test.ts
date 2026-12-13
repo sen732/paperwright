@@ -239,13 +239,16 @@ describe('rapid and overlapping edits', () => {
     const { app, page } = await openBook(30, 'rapid.pdf');
     try {
       await pickThumb(page, 3);
+      // Picking a page scrolls to it: wait until the pages now on screen are drawn, so the measurement starts from a complete view
+      // (otherwise a page that is merely not drawn yet, never one that was drawn and went blank, is counted as a flash).
+      await settled(page, 30);
       const report = await measure(page, async () => {
         for (let i = 0; i < 6; i++) await button(page, 'Rotate ⟳').click({ noWaitAfter: true });
         for (let i = 0; i < 4; i++) await button(page, 'Duplicate').click({ noWaitAfter: true });
         for (let i = 0; i < 5; i++) await button(page, 'Undo').click({ noWaitAfter: true });
         for (let i = 0; i < 5; i++) await button(page, 'Redo').click({ noWaitAfter: true });
       });
-      assert.equal(report.blankPageFrames, 0, 'no blank page at any frame');
+      assert.equal(report.blankPageFrames, 0, `no blank page at any frame (first blank: ${report.firstBlank}; every page drawn at reset: ${report.idleAtReset}; created: ${JSON.stringify(report.createdLog)})`);
       assert.equal(report.blankThumbFrames, 0, 'no blank thumbnail at any frame');
       assert.equal(report.viewerHostsCreated + report.thumbHostsCreated, 0);
       // Playwright can lose a click on a button that becomes disabled the instant it is pressed, so the number of
