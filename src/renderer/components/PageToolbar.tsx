@@ -94,6 +94,7 @@ export interface PageToolbarProps {
   onHiddenData(): void;
   onOptimize(): void;
   onAccessibility(): void;
+  onPreflight(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -290,6 +291,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
           Hidden data…
+        </button>
+        <button type="button" disabled={off} onClick={p.onPreflight} title="Check fonts, page boxes and bleed, colour, output intents, transparency and picture resolution for print; add bleed, printer marks and an output intent. Inspection only: this is not a PDF/X or PDF/A conformance test.">
+          Preflight…
         </button>
         <button type="button" disabled={off} onClick={p.onAccessibility} title="Check tags, reading order, language, title, picture descriptions, tables and form fields; fix what can be fixed safely. Automated checks only: this is not a PDF/UA conformance test.">
           Accessibility…

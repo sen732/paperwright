@@ -157,6 +157,7 @@ export type EditOperation =
   | { kind: 'resize'; pages: number[]; width: number; height: number; scaleContent: boolean }
   /** Smaller file: merges identical pictures, recompresses streams and, for presets other than lossless, downsamples pictures. */
   | { kind: 'accessibility'; action: import('./accessibility-fix').AccessibilityAction }
+  | { kind: 'print'; action: import('./print').PrintAction }
   | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
 
 export interface EditResult {

@@ -29,3 +29,4 @@ export type { CalcOp } from './forms-logic';
 export type { FormDataFormat } from './forms-data';
 export type { AccessibilityReport, AccessIssue, AccessSeverity, TagNode } from './accessibility';
 export type { AccessibilityAction } from './accessibility-fix';
+export type { PreflightReport, PreflightFinding, PreflightOptions, PreflightProfile, PageGeometry, FontInfo, IccInfo, IntentInfo } from './preflight';

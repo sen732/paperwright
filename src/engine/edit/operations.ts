@@ -26,6 +26,7 @@ import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
 import { optimizeDocument, presetDpi } from './optimize';
 import { applyAccessibilityFix } from './accessibility-fix';
+import { applyPrintAction } from './print';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
 import { coordinateDestinationsOn, cropPage, resizePage, type Rect } from './page-boxes';
@@ -127,6 +128,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Redact';
     case 'sanitize':
       return 'Remove hidden data';
+    case 'print':
+      return op.action.type === 'set-boxes' ? 'Set page boxes' : op.action.type === 'set-bleed' ? 'Set bleed' : op.action.type === 'add-marks' ? 'Add printer marks' : op.action.type === 'set-trapped' ? 'Set trapped' : 'Set output intent';
     case 'accessibility':
       return op.action.type === 'metadata' ? 'Edit accessibility settings' : op.action.type === 'set-alt' ? 'Edit alternative text' : op.action.type === 'retag' ? 'Change tag' : op.action.type === 'reorder' ? 'Change reading order' : 'Repair tags';
     case 'optimize':
@@ -541,6 +544,15 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       if (total === 0) throw invalidSelection('none of the chosen kinds of hidden data is in this document');
       warnings.push({ code: 'sanitized', message: `Removed ${total} piece${total === 1 ? '' : 's'} of hidden data.` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: chosen.comments || chosen.thumbnails || chosen.unusedResources ? identity : [], warnings };
+    }
+    case 'print': {
+      if (!op.action || typeof op.action !== 'object') throw invalidSelection('no print-production change was given');
+      for (const message of applyPrintAction(doc, op.action)) warnings.push({ code: 'print', message });
+      const act = op.action;
+      const changed = 'pages' in act ? (act.pages === 'all' ? [...Array(doc.getPageCount()).keys()] : [...act.pages]) : [];
+      // the media box of a touched page may legitimately change; the others must not
+      const sizes: Array<{ width: number; height: number } | undefined> = identity.map((i) => (changed.includes(i) || !before[i] ? undefined : { width: before[i].width, height: before[i].height }));
+      return { leaves: refs, pageMap: identity, inPlace: true, changed, sizes, warnings };
     }
     case 'accessibility': {
       if (!op.action || typeof op.action !== 'object') throw invalidSelection('no accessibility change was given');

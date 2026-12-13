@@ -16,6 +16,7 @@ import { exportCommentsXfdf, type XfdfExport } from './annotations-xfdf';
 import { exportFormData, type FormDataFormat } from './forms-data';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
+import { preflightDocument, type PreflightOptions, type PreflightReport } from './preflight';
 import { inspectAccessibility, type AccessibilityReport } from './accessibility';
 import { findWatermarks, type WatermarkListing } from './watermark';
 import { findTextBoxes } from './text-find';
@@ -32,6 +33,7 @@ export type EditTask =
   | { type: 'text-find'; bytes: Uint8Array; find: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { type: 'hidden-inspect'; bytes: Uint8Array }
   | { type: 'accessibility-inspect'; bytes: Uint8Array }
+  | { type: 'preflight'; bytes: Uint8Array; options: PreflightOptions }
   | { type: 'watermark-find'; bytes: Uint8Array }
   | { type: 'form-list'; bytes: Uint8Array }
   | { type: 'form-export'; bytes: Uint8Array; format: FormDataFormat }
@@ -73,6 +75,8 @@ export interface EditRunner {
   exportComments(bytes: Uint8Array, source?: string, options?: RunOptions): Promise<XfdfExport>;
   /** What hidden data the document carries. */
   inspectHidden(bytes: Uint8Array, options?: RunOptions): Promise<HiddenItem[]>;
+  /** Print-production inspection: fonts, page boxes and bleed, colour, output intents, transparency, resolution, PDF/X-related requirements. */
+  preflight(bytes: Uint8Array, options: PreflightOptions, runOptions?: RunOptions): Promise<PreflightReport>;
   /** Automated accessibility findings: tags, language, title, pictures, headings, tables, links, fields, reading order. */
   inspectAccessibility(bytes: Uint8Array, options?: RunOptions): Promise<AccessibilityReport>;
   /** The watermarks the document seems to carry, with how sure each is and where it is drawn. */
@@ -145,6 +149,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const loaded = await loadForEdit(task.bytes);
       return inspectHidden(loaded.doc);
     }
+    case 'preflight': {
+      const loaded = await loadForEdit(task.bytes);
+      return preflightDocument(loaded.doc, task.bytes, task.options);
+    }
     case 'accessibility-inspect': {
       const loaded = await loadForEdit(task.bytes);
       return inspectAccessibility(loaded.doc);
@@ -203,6 +211,10 @@ export function createInlineRunner(): EditRunner {
     inspectHidden: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'hidden-inspect', bytes })) as HiddenItem[];
+    },
+    preflight: async (bytes, options, runOptions) => {
+      checkAborted(runOptions?.signal);
+      return (await runEditTask({ type: 'preflight', bytes, options })) as PreflightReport;
     },
     inspectAccessibility: async (bytes, options) => {
       checkAborted(options?.signal);

@@ -44,6 +44,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   sanitize: { all: ['modify'] },
   optimize: { all: ['modify'] },
   accessibility: { all: ['modify'] },
+  print: { all: ['modify'] },
   redact: { all: ['modify'] },
   'fill-form': { any: ['fillForms', 'annotate'] },
   'import-form-data': { any: ['fillForms', 'annotate'] },

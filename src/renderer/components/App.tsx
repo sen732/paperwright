@@ -10,6 +10,7 @@ import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
 import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { AccessibilityDialog } from './AccessibilityDialog';
+import { PreflightDialog } from './PreflightDialog';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
@@ -72,7 +73,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -708,6 +709,7 @@ export function App() {
         }}
         onOptimize={() => setModal({ kind: 'optimize' })}
         onAccessibility={() => setModal({ kind: 'accessibility' })}
+        onPreflight={() => setModal({ kind: 'preflight' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
         onStampChoice={(choice) => {
@@ -1161,6 +1163,20 @@ export function App() {
               })
               .catch(() => store.setNotice('The text could not be searched.'));
           }}
+        />
+      )}
+      {modal?.kind === 'preflight' && activeId && (
+        <PreflightDialog
+          inspect={async (profile, minImageDpi, maxInkPercent) => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            return defaultEditRunner().preflight(bytes, { profile, minImageDpi, maxInkPercent });
+          }}
+          apply={async (action) => {
+            const current = viewerState?.currentPage ?? 1;
+            return controller.edit(activeId, { kind: 'print', action }, (r) => keepPosition(current)(r));
+          }}
+          onClose={() => setModal(null)}
         />
       )}
       {modal?.kind === 'accessibility' && activeId && (

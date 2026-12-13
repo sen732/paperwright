@@ -25,6 +25,7 @@ import type { FormFieldInfo } from '../../engine/edit/forms';
 import type { XfdfExport } from '../../engine/edit/annotations-xfdf';
 import type { FormDataFormat } from '../../engine/edit/forms-data';
 import type { HiddenItem } from '../../engine/edit/sanitize';
+import type { PreflightOptions, PreflightReport } from '../../engine/edit/preflight';
 import type { AccessibilityReport } from '../../engine/edit/accessibility';
 import type { WatermarkListing } from '../../engine/edit/watermark';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
@@ -106,6 +107,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'hidden-inspect', bytes }, options) as Promise<HiddenItem[]>;
   }
 
+  preflight(bytes: Uint8Array, options: PreflightOptions, runOptions: RunOptions = {}): Promise<PreflightReport> {
+    return this.submit({ type: 'preflight', bytes, options }, runOptions) as Promise<PreflightReport>;
+  }
+
   inspectAccessibility(bytes: Uint8Array, options: RunOptions = {}): Promise<AccessibilityReport> {
     return this.submit({ type: 'accessibility-inspect', bytes }, options) as Promise<AccessibilityReport>;
   }
@@ -174,6 +179,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.listFormFields(task.bytes, options);
       case 'hidden-inspect':
         return inline.inspectHidden(task.bytes, options);
+      case 'preflight':
+        return inline.preflight(task.bytes, task.options, options);
       case 'accessibility-inspect':
         return inline.inspectAccessibility(task.bytes, options);
       case 'watermark-find':
