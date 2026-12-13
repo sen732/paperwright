@@ -37,6 +37,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   'replace-text': { all: ['modify'] },
   stamp: { all: ['modify'] },
   annotate: { all: ['annotate'] },
+  measure: { all: ['annotate'] },
   'edit-annotation': { all: ['annotate'] },
   'delete-annotation': { all: ['annotate'] },
   'import-comments': { all: ['annotate'] },

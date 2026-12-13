@@ -132,7 +132,7 @@ export function userToDisplay(crop: Box, rotation: number, p: Pt): Pt {
   }
 }
 
-function toUser(box: Box, rotation: number, dx: number, dy: number): Pt {
+export function toUser(box: Box, rotation: number, dx: number, dy: number): Pt {
   switch (rotation) {
     case 90:
       return { x: box.x1 - dy, y: box.y0 + dx };
@@ -145,12 +145,12 @@ function toUser(box: Box, rotation: number, dx: number, dy: number): Pt {
   }
 }
 
-const pdfDate = (d: Date): string => {
+export const pdfDate = (d: Date): string => {
   const two = (n: number): string => String(n).padStart(2, '0');
   return `D:${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}Z`;
 };
 let counter = 0;
-const uniqueId = (): string => `pw-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.floor(Math.random() * 0xffffff).toString(16)}`;
+export const uniqueId = (): string => `pw-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.floor(Math.random() * 0xffffff).toString(16)}`;
 
 function bounds(points: Pt[], pad: number): Box {
   return {

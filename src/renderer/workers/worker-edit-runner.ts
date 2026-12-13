@@ -20,6 +20,7 @@ import type { BookmarkTree } from '../../engine/edit/bookmarks';
 import type { TextRunListing } from '../../engine/edit/text-edit';
 import type { ObjectListing } from '../../engine/edit/object-edit';
 import type { AnnotationInfo } from '../../engine/edit/annotations';
+import type { MeasurementInfo } from '../../engine/edit/measure';
 import type { DisplayRect } from '../../engine/edit/redact';
 import type { FormFieldInfo } from '../../engine/edit/forms';
 import type { XfdfExport } from '../../engine/edit/annotations-xfdf';
@@ -152,6 +153,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'mark-matches', bytes, key, page, ids }, options) as Promise<MarkMatches>;
   }
 
+  listMeasurements(bytes: Uint8Array, options: RunOptions = {}): Promise<MeasurementInfo[]> {
+    return this.submit({ type: 'measurement-list', bytes }, options) as Promise<MeasurementInfo[]>;
+  }
+
   listAnnotations(bytes: Uint8Array, options: RunOptions = {}): Promise<AnnotationInfo[]> {
     return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
   }
@@ -234,6 +239,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.countMarkMatches(task.bytes, task.key, task.page, task.ids, options);
       case 'annotation-list':
         return inline.listAnnotations(task.bytes, options);
+      case 'measurement-list':
+        return inline.listMeasurements(task.bytes, options);
       case 'bookmarks':
         return inline.readBookmarks(task.bytes, options);
       case 'text-runs':

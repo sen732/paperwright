@@ -40,3 +40,5 @@ export { flattenJobs, flattenTransparency, inspectTransparency } from './transpa
 export type { FlattenJob, FlattenRaster, FlattenRegion, PageTransparency, TransparencyReport } from './transparency';
 export { batesBatch, batesIndexCsv, runBatch, simpleBatch, verifyBates, SIMPLE_WORKFLOWS } from './batch';
 export type { BatchFile, BatchResult, BatchProgress, BatchOptions, BatesBatchParams, BatesIndexRow, BatesRange, SimpleWorkflow } from './batch';
+export { addMeasurement, calibrate, computeMeasure, listMeasurements, paperScale, MEASURE_UNITS, UNITS_PER_INCH } from './measure';
+export type { MeasureKind, MeasureScale, MeasureSpec, MeasureUnit, MeasurementInfo, MeasureResult } from './measure';

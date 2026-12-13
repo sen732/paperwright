@@ -128,6 +128,8 @@ export type EditOperation =
   | { kind: 'stamp'; pages: number[]; specs: StampSpec[] }
   /** Adds annotations (comments, highlights, shapes) to a page, each with an appearance every PDF reader draws. */
   | { kind: 'annotate'; page: number; specs: AnnotationSpec[] }
+  /** Adds measurements (distance, perimeter, area) to a page as annotations with a /Measure dictionary. */
+  | { kind: 'measure'; page: number; specs: import('./measure').MeasureSpec[] }
   /** Changes the text, colour or opacity of an annotation (identified by `id` from the annotation list). */
   | { kind: 'edit-annotation'; page: number; id: string; contents?: string; color?: { r: number; g: number; b: number }; opacity?: number }
   | { kind: 'delete-annotation'; page: number; ids: string[] }

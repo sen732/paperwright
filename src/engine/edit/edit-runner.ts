@@ -11,6 +11,7 @@ import { loadForEdit } from './analyze';
 import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
 import { listAnnotations, type AnnotationInfo } from './annotations';
+import { listMeasurements, type MeasurementInfo } from './measure';
 import { listFormFields, type FormFieldInfo } from './forms';
 import { exportCommentsXfdf, type XfdfExport } from './annotations-xfdf';
 import { exportFormData, type FormDataFormat } from './forms-data';
@@ -35,6 +36,7 @@ export type EditTask =
   | { type: 'text-runs'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'object-list'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'annotation-list'; bytes: Uint8Array }
+  | { type: 'measurement-list'; bytes: Uint8Array }
   | { type: 'text-find'; bytes: Uint8Array; find: string; matchCase: boolean; wholeWord: boolean; pages?: number[] }
   | { type: 'hidden-inspect'; bytes: Uint8Array }
   | { type: 'attachments-list'; bytes: Uint8Array }
@@ -77,6 +79,8 @@ export interface EditRunner {
   listObjects(bytes: Uint8Array, pages: number[], key: string, options?: RunOptions): Promise<Array<{ page: number; listing: ObjectListing }>>;
   /** Every comment and mark in the document, for the comments list. */
   listAnnotations(bytes: Uint8Array, options?: RunOptions): Promise<AnnotationInfo[]>;
+  /** The measurements on the pages (distance, perimeter, area), each recomputed from its own points and scale. */
+  listMeasurements(bytes: Uint8Array, options?: RunOptions): Promise<MeasurementInfo[]>;
   /** Where a text is on the pages (boxes in points on the displayed page), for marking search results. */
   findText(bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }, pages?: number[], options?: RunOptions): Promise<Array<{ page: number; rects: DisplayRect[] }>>;
   /** The form fields of the document with their values and where they are on the pages. */
@@ -139,6 +143,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
     case 'object-list': {
       const doc = await cachedDoc(task.bytes, task.key);
       return task.pages.map((page) => ({ page, listing: listPageObjects(doc, page, doc.getPages()[page]?.getRotation().angle ?? 0) }));
+    }
+    case 'measurement-list': {
+      const loaded = await loadForEdit(task.bytes);
+      return listMeasurements(loaded.doc, loaded.doc.getPages().map((p) => p.getRotation().angle));
     }
     case 'annotation-list': {
       const loaded = await loadForEdit(task.bytes);
@@ -315,6 +323,10 @@ export function createInlineRunner(): EditRunner {
     countMarkMatches: async (bytes, key, page, ids, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'mark-matches', bytes, key, page, ids })) as MarkMatches;
+    },
+    listMeasurements: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'measurement-list', bytes })) as MeasurementInfo[];
     },
     listAnnotations: async (bytes, options) => {
       checkAborted(options?.signal);

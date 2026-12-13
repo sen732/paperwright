@@ -26,6 +26,7 @@ import { addFormField, editFormField, fillForm, flattenForm, listFormFields, rem
 import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
 import { optimizeDocument, presetDpi } from './optimize';
+import { addMeasurement, validateMeasure } from './measure';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
 import { convertColours, decodeJpxPictures } from './colour-convert';
@@ -124,6 +125,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Replace text';
     case 'annotate':
       return op.specs.length === 1 ? 'Add comment' : `Add ${op.specs.length} comments`;
+    case 'measure':
+      return op.specs.length === 1 ? 'Add measurement' : `Add ${op.specs.length} measurements`;
     case 'edit-annotation':
       return 'Edit comment';
     case 'delete-annotation':
@@ -432,6 +435,17 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const leafRef = refs[i];
       if (!leaf || !leafRef) throw makeError('edit-failed');
       for (const spec of op.specs) await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'measure': {
+      if (!Array.isArray(op.specs) || op.specs.length === 0 || op.specs.length > 100) throw invalidSelection('between 1 and 100 measurements can be added at once');
+      op.specs.forEach(validateMeasure);
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      const leafRef = refs[i];
+      if (!leaf || !leafRef) throw makeError('edit-failed');
+      for (const spec of op.specs) await addMeasurement(doc, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
     case 'edit-annotation': {
