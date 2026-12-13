@@ -28,6 +28,7 @@ import type { HiddenItem } from '../../engine/edit/sanitize';
 import type { PreflightOptions, PreflightReport } from '../../engine/edit/preflight';
 import type { PdfaProfile, PdfaReport } from '../../engine/edit/pdfa';
 import type { ColourConvertReport } from '../../engine/edit/colour-convert';
+import type { FlattenJob, TransparencyReport } from '../../engine/edit/transparency';
 import type { AccessibilityReport } from '../../engine/edit/accessibility';
 import type { WatermarkListing } from '../../engine/edit/watermark';
 import type { MarkListing, MarkMatches } from '../../engine/edit/watermark-pick';
@@ -112,6 +113,10 @@ export class WorkerEditRunner implements EditRunner {
 
   inspectPdfa(bytes: Uint8Array, profile: PdfaProfile, runOptions: RunOptions = {}): Promise<PdfaReport> {
     return this.submit({ type: 'pdfa-inspect', bytes, profile }, runOptions) as Promise<PdfaReport>;
+  }
+
+  inspectTransparency(bytes: Uint8Array, options: { pages: number[] | null; dpi: number; jobs?: boolean }, runOptions: RunOptions = {}): Promise<{ report: TransparencyReport; jobs: FlattenJob[] }> {
+    return this.submit({ type: 'flatten-inspect', bytes, pages: options.pages, dpi: options.dpi, jobs: options.jobs === true }, runOptions) as Promise<{ report: TransparencyReport; jobs: FlattenJob[] }>;
   }
 
   inspectColour(bytes: Uint8Array, options: { profile: Uint8Array; intent: 'perceptual' | 'relative'; blackPointCompensation: boolean; preserveBlackAndWhite: boolean }, runOptions: RunOptions = {}): Promise<ColourConvertReport> {
@@ -200,6 +205,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.inspectHidden(task.bytes, options);
       case 'preflight':
         return inline.preflight(task.bytes, task.options, options);
+      case 'flatten-inspect':
+        return inline.inspectTransparency(task.bytes, { pages: task.pages, dpi: task.dpi, jobs: task.jobs }, options);
       case 'colour-inspect':
         return inline.inspectColour(task.bytes, task, options);
       case 'pdfa-inspect':

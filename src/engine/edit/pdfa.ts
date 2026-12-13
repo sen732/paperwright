@@ -310,7 +310,7 @@ export async function inspectPdfa(doc: PDFDocument, bytes: Uint8Array, profile: 
     for (const x of prep.inventory.iccProfiles) if (!x.valid && x.use !== 'output-intent') add({ code: 'icc-invalid', severity: 'error', message: `An ICC profile used for ${x.use} is not usable: ${x.problem ?? 'invalid'}.` });
     const t = prep.inventory.transparency;
     if (level.part === 1 && (t.softMasks > 0 || t.alpha || t.blendModes.length > 0 || t.pages.length > 0)) {
-      add({ code: 'transparency', severity: 'error', page: t.pages[0], message: `The file uses transparency (${t.pages.length} page${t.pages.length === 1 ? '' : 's'}); PDF/A-1 does not allow it. Paperwright cannot flatten transparency yet.` });
+      add({ code: 'transparency', severity: 'error', page: t.pages[0], message: `The file uses transparency (${t.pages.length} page${t.pages.length === 1 ? '' : 's'}); PDF/A-1 does not allow it. Use Flatten transparency to replace it by pictures (the result is not checked against PDF/A here).` });
     }
     for (const f of prep.findings) {
       if (f.code === 'transfer-functions') add({ code: 'transfer-functions', severity: 'error', ...(f.page !== undefined ? { page: f.page } : {}), message: 'The file uses transfer functions (TR/TR2) or halftones, which PDF/A does not allow.' });

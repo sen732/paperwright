@@ -13,6 +13,7 @@ import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { PdfaDialog } from './PdfaDialog';
 import { ColourDialog } from './ColourDialog';
+import { TransparencyDialog } from './TransparencyDialog';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
@@ -77,7 +78,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -824,6 +825,7 @@ export function App() {
         onPreflight={() => setModal({ kind: 'preflight' })}
         onPdfa={() => setModal({ kind: 'pdfa' })}
         onColour={() => setModal({ kind: 'colour' })}
+        onTransparency={() => setModal({ kind: 'transparency' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
         onStampChoice={(choice) => {
@@ -1318,6 +1320,33 @@ export function App() {
           apply={async (action) => {
             const current = viewerState?.currentPage ?? 1;
             return controller.edit(activeId, { kind: 'colour', action }, (r) => keepPosition(current)(r));
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'transparency' && activeId && (
+        <TransparencyDialog
+          pageCount={pageCount}
+          currentPage={viewerState?.currentPage ?? 1}
+          inspect={async (pages, dpi) => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            return (await defaultEditRunner().inspectTransparency(bytes, { pages, dpi })).report;
+          }}
+          apply={async (pages, dpi, progress) => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            const { report, jobs } = await defaultEditRunner().inspectTransparency(bytes, { pages, dpi, jobs: true });
+            const rasters = [];
+            for (const job of jobs) {
+              progress(rasters.length + 1, jobs.length);
+              const drawn = await controller.rasterize(job.bytes, job.width, job.height);
+              rasters.push({ id: job.id, width: drawn.width, height: drawn.height, rgb: drawn.rgb });
+            }
+            const current = viewerState?.currentPage ?? 1;
+            const ok = await controller.edit(activeId, { kind: 'flatten-transparency', pages, dpi, rasters }, (r) => keepPosition(current)(r));
+            const done = jobs.length;
+            return { ok, messages: ok ? [`Flattened ${done} region${done === 1 ? '' : 's'} on ${report.pages.filter((p) => p.paints.length > 0 && !p.refusal).length} page(s). What changed and what remains is listed in the message above the page. Use Undo to go back.`] : [] };
           }}
           onClose={() => setModal(null)}
         />

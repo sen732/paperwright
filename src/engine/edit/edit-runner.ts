@@ -23,6 +23,7 @@ import { inspectAccessibility, type AccessibilityReport } from './accessibility'
 import { findWatermarks, type WatermarkListing } from './watermark';
 import { countMarkMatches, listPageMarks, type MarkListing, type MarkMatches } from './watermark-pick';
 import { findTextBoxes } from './text-find';
+import { flattenJobs, inspectTransparency, type FlattenJob, type TransparencyReport } from './transparency';
 import { applyOperation, mergeDocuments, splitDocument, type MergeInput, type SplitPart } from './operations';
 import type { EditOperation, EditOptions, EditProgress, EditResult } from './types';
 
@@ -38,6 +39,7 @@ export type EditTask =
   | { type: 'accessibility-inspect'; bytes: Uint8Array }
   | { type: 'preflight'; bytes: Uint8Array; options: PreflightOptions }
   | { type: 'pdfa-inspect'; bytes: Uint8Array; profile: PdfaProfile }
+  | { type: 'flatten-inspect'; bytes: Uint8Array; pages: number[] | null; dpi: number; jobs: boolean }
   | { type: 'colour-inspect'; bytes: Uint8Array; profile: Uint8Array; intent: 'perceptual' | 'relative'; blackPointCompensation: boolean; preserveBlackAndWhite: boolean }
   | { type: 'watermark-find'; bytes: Uint8Array }
   | { type: 'mark-list'; bytes: Uint8Array; pages: number[]; key: string }
@@ -86,6 +88,8 @@ export interface EditRunner {
   preflight(bytes: Uint8Array, options: PreflightOptions, runOptions?: RunOptions): Promise<PreflightReport>;
   inspectPdfa(bytes: Uint8Array, profile: PdfaProfile, runOptions?: RunOptions): Promise<PdfaReport>;
   /** What converting to CMYK would do and what it could not convert; changes nothing. */
+  /** What transparency the pages use and what flattening would do; with `jobs`, also the one-page documents to render for each region. */
+  inspectTransparency(bytes: Uint8Array, options: { pages: number[] | null; dpi: number; jobs?: boolean }, runOptions?: RunOptions): Promise<{ report: TransparencyReport; jobs: FlattenJob[] }>;
   inspectColour(bytes: Uint8Array, options: { profile: Uint8Array; intent: 'perceptual' | 'relative'; blackPointCompensation: boolean; preserveBlackAndWhite: boolean }, runOptions?: RunOptions): Promise<ColourConvertReport>;
   /** Automated accessibility findings: tags, language, title, pictures, headings, tables, links, fields, reading order. */
   inspectAccessibility(bytes: Uint8Array, options?: RunOptions): Promise<AccessibilityReport>;
@@ -166,6 +170,11 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
     case 'preflight': {
       const loaded = await loadForEdit(task.bytes);
       return preflightDocument(loaded.doc, task.bytes, task.options);
+    }
+    case 'flatten-inspect': {
+      const loaded = await loadForEdit(task.bytes);
+      const report = inspectTransparency(loaded.doc, { pages: task.pages, dpi: task.dpi });
+      return { report, jobs: task.jobs ? await flattenJobs(loaded.doc, report) : [] };
     }
     case 'colour-inspect': {
       const loaded = await loadForEdit(task.bytes);
@@ -249,6 +258,10 @@ export function createInlineRunner(): EditRunner {
     inspectPdfa: async (bytes, profile, runOptions) => {
       checkAborted(runOptions?.signal);
       return (await runEditTask({ type: 'pdfa-inspect', bytes, profile })) as PdfaReport;
+    },
+    inspectTransparency: async (bytes, options, runOptions) => {
+      checkAborted(runOptions?.signal);
+      return (await runEditTask({ type: 'flatten-inspect', bytes, pages: options.pages, dpi: options.dpi, jobs: options.jobs === true })) as { report: TransparencyReport; jobs: FlattenJob[] };
     },
     inspectColour: async (bytes, options, runOptions) => {
       checkAborted(runOptions?.signal);

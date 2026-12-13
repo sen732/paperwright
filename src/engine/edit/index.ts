@@ -34,3 +34,5 @@ export type { PdfaReport, PdfaFinding, PdfaProfile } from './pdfa';
 export type { PdfaAction } from './pdfa-fix';
 export type { ColourAction, ColourConvertReport, RemainingRgb } from './colour-convert';
 export type { PreflightReport, PreflightFinding, PreflightOptions, PreflightProfile, PageGeometry, FontInfo, IccInfo, IntentInfo } from './preflight';
+export { flattenJobs, flattenTransparency, inspectTransparency } from './transparency';
+export type { FlattenJob, FlattenRaster, FlattenRegion, PageTransparency, TransparencyReport } from './transparency';

@@ -166,6 +166,7 @@ export type EditOperation =
   | { kind: 'print'; action: import('./print').PrintAction }
   | { kind: 'pdfa'; action: import('./pdfa-fix').PdfaAction }
   | { kind: 'colour'; action: import('./colour-convert').ColourAction }
+  | { kind: 'flatten-transparency'; pages: number[] | null; dpi: number; rasters: import('./transparency').FlattenRaster[] }
   | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
 
 export interface EditResult {

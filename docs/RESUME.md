@@ -206,3 +206,7 @@ Electron test (click the watermark in Merged2.pdf copy, preview, remove, save, r
 - Fix (found by the Windows Electron test 6b732a8 on Merged2.pdf): "matching" compared angles in page space, so the same mark on a
   /Rotate 180 page, drawn turned back so it shows at 45° like the others, did not match and survived "Remove matching in document".
   Angles are now compared as shown (minus the page's /Rotate). Regression: engine watermark-pick "regression (Windows, Merged2)".
+
+## Checkpoint: Remove watermark by clicking — adopted from the parallel session; transparency flattening (Linux only)
+While I built a pointing mode, another Claude session pushed the same feature to this branch (`8361b33`…`24a47c3`, `watermark-pick.ts`). I verified it (engine 12, browser 4+3 pass) and discarded my duplicate (kept only as local branch `mine/pick-wip`, never pushed). Windows Electron verification of the click workflow is still open.
+Transparency flattening: `src/engine/edit/transparency.ts`, `TransparencyDialog`, `controller.rasterize` (pdf.js). Tests: `tests/engine/transparency.test.ts` (9), `tests/browser/transparency-ui.test.ts`. Not a PDF/A or PDF/X step; PDF/A and preflight messages now point to it. Next: PDF/A / PDF/X workflows where independently verifiable (no veraPDF here), remaining CMYK coverage, MASTER-VISION section 14+.

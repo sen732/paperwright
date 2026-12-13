@@ -29,6 +29,7 @@ import { optimizeDocument, presetDpi } from './optimize';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
 import { convertColours } from './colour-convert';
+import { flattenTransparency } from './transparency';
 import { applyPdfaAction, touchXmpModifyDate } from './pdfa-fix';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
@@ -138,6 +139,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Prepare for PDF/A';
     case 'colour':
       return 'Convert RGB to CMYK';
+    case 'flatten-transparency':
+      return 'Flatten transparency';
     case 'accessibility':
       return op.action.type === 'metadata' ? 'Edit accessibility settings' : op.action.type === 'set-alt' ? 'Edit alternative text' : op.action.type === 'retag' ? 'Change tag' : op.action.type === 'reorder' ? 'Change reading order' : 'Repair tags';
     case 'optimize':
@@ -580,6 +583,14 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       for (const message of report.messages) warnings.push({ code: report.complete ? 'colour' : 'colour-incomplete', message });
       if (a.setOutputIntent) for (const message of applyPrintAction(doc, { type: 'set-output-intent', standard: 'GTS_PDFX', profile: a.profile, identifier: a.identifier ?? 'CMYK output profile' })) warnings.push({ code: 'colour', message });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
+    }
+    case 'flatten-transparency': {
+      if (!Number.isFinite(op.dpi) || op.dpi < 36 || op.dpi > 1200) throw invalidSelection('choose a resolution between 36 and 1200 dpi');
+      if (!Array.isArray(op.rasters)) throw invalidSelection('the pictures of the flattened regions were not supplied');
+      const wanted = op.pages === null ? null : normalizeSelection(op.pages, refs.length);
+      const done = flattenTransparency(doc, { pages: wanted, dpi: op.dpi, rasters: op.rasters });
+      for (const message of done.messages) warnings.push({ code: done.complete ? 'flattened' : 'flatten-incomplete', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: done.changedPages, warnings };
     }
     case 'pdfa': {
       if (!op.action || typeof op.action !== 'object') throw invalidSelection('no PDF/A change was given');

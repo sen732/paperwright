@@ -289,6 +289,37 @@ export class DocumentController {
     }
   }
 
+  /**
+   * Draws the first page of a one-page document at exactly `width` × `height` pixels (its page box is the region to draw) and
+   * returns device RGB, for flattening transparency. White paper behind it.
+   */
+  async rasterize(bytes: Uint8Array, width: number, height: number): Promise<{ id?: string; width: number; height: number; rgb: Uint8Array }> {
+    const session = await this.deps.engine.open(bytes);
+    try {
+      const page = await session.getPage(1);
+      const natural = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: width / natural.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      await page.render({ canvas, viewport, background: 'rgb(255, 255, 255)' }).promise;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('The drawing surface is not available.');
+      const rgba = context.getImageData(0, 0, width, height).data;
+      const rgb = new Uint8Array(width * height * 3);
+      for (let i = 0, o = 0; i < rgba.length; i += 4) {
+        rgb[o++] = rgba[i] as number;
+        rgb[o++] = rgba[i + 1] as number;
+        rgb[o++] = rgba[i + 2] as number;
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+      return { width, height, rgb };
+    } finally {
+      await session.destroy();
+    }
+  }
+
   /** Asks the reader to confirm a step that weakens protection; false when there is no way to ask. */
   async confirm(message: string, okLabel: string): Promise<boolean> {
     return (await this.deps.confirm?.(message, okLabel)) === true;

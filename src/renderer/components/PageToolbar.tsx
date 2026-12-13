@@ -98,6 +98,7 @@ export interface PageToolbarProps {
   onPreflight(): void;
   onPdfa(): void;
   onColour(): void;
+  onTransparency(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -303,6 +304,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onColour} title="Convert the document's RGB colours to CMYK through an ICC profile you choose. Shows what can and cannot be converted before it changes anything.">
           Colour to CMYK…
+        </button>
+        <button type="button" disabled={off} onClick={p.onTransparency} title="Replace transparent painting (opacity, blend modes, soft masks) by pictures of how it looks, keeping everything else. Shows what was found before it changes anything.">
+          Flatten transparency…
         </button>
         <button type="button" disabled={off} onClick={p.onAccessibility} title="Check tags, reading order, language, title, picture descriptions, tables and form fields; fix what can be fixed safely. Automated checks only: this is not a PDF/UA conformance test.">
           Accessibility…
