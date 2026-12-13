@@ -41,6 +41,8 @@ export interface TextLineInfo {
   text: string;
   fontSize: number;
   rect: TextRunInfo['rect'];
+  /** The same box in the page's own upright frame (see `TextRunListing.textRotation`); equal to `rect` on an unturned page. */
+  frameRect: TextRunInfo['rect'];
 }
 
 /** A paragraph: lines that belong together and can be edited as one text. */
@@ -49,12 +51,17 @@ export interface TextBlockInfo {
   /** The paragraph's text (lines joined with spaces). */
   text: string;
   rect: TextRunInfo['rect'];
+  /** The same box in the page's own upright frame (see `TextRunListing.textRotation`). */
+  frameRect: TextRunInfo['rect'];
   fontSize: number;
-  /** Distance between lines, points on the page as shown. */
+  /** Distance between lines, points. */
   leading: number;
-  /** Baseline of the first line, points from the top of the page as shown. */
+  /**
+   * Baseline of the first line, points from the top of the page's upright frame: the page before its /Rotate is applied, where the
+   * editable text runs left to right (text turned inside the page cannot be edited). On an unturned page that is the page as shown.
+   */
   baseline: number;
-  /** Left edge of the first line and of the others, points from the left of the page as shown (along the line's direction). */
+  /** Left edge of the first line and of the others, points from the left of the upright frame (along the line's direction). */
   firstLeft: number;
   bodyLeft: number;
   /** How the lines line up: on a left edge, a right edge, a centre, or both edges (justified). */
@@ -85,6 +92,14 @@ export interface TextRunListing {
   problem: string | null;
   /** True when the page draws form objects, whose text is not listed. */
   hasFormObjects: boolean;
+  /**
+   * How far (degrees clockwise: 0, 90, 180 or 270) the page is turned when shown, which is how far its editable text is turned on
+   * screen. `frameWidth` x `frameHeight` is the page's upright frame, in which `frameRect`, `baseline`, `firstLeft` and
+   * `bodyLeft` are measured; an editor laid out in that frame and turned by `textRotation` sits exactly on the text.
+   */
+  textRotation: number;
+  frameWidth: number;
+  frameHeight: number;
 }
 
 function toDisplay(box: { x0: number; y0: number; x1: number; y1: number }, rotation: number, x: number, y: number): [number, number] {
@@ -167,6 +182,7 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
   const landscape = rotation === 90 || rotation === 270;
   const pageWidth = landscape ? crop.y1 - crop.y0 : crop.x1 - crop.x0;
   const pageHeight = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
+  const frame = { textRotation: ((rotation % 360) + 360) % 360, frameWidth: crop.x1 - crop.x0, frameHeight: crop.y1 - crop.y0 };
   try {
     const text = readPageText(doc.context, leaf, pageContentStreams(doc.context, leaf));
     markProtectedNeighbours(text.runs);
@@ -178,7 +194,11 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       const y0 = Math.min(...rects.map((r) => r.y));
       const x1 = Math.max(...rects.map((r) => r.x + r.width));
       const y1 = Math.max(...rects.map((r) => r.y + r.height));
-      return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: lineText(group, caps), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } };
+      const upright = group.map((r) => displayRect(doc.context, leaf, 0, r));
+      const u0 = Math.min(...upright.map((r) => r.x));
+      const v0 = Math.min(...upright.map((r) => r.y));
+      const frameRect = { x: u0, y: v0, width: Math.max(...upright.map((r) => r.x + r.width)) - u0, height: Math.max(...upright.map((r) => r.y + r.height)) - v0 };
+      return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: lineText(group, caps), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, frameRect };
     };
     const blockInfo = (block: TextRun[][]): TextBlockInfo => {
       const issue = blockIssue(block, text.runs);
@@ -195,15 +215,23 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       const ref = caps ? (block.flat().find((r) => !isSmallCap(r, caps)) as TextRun) : mixedStyles ? (block.flat().find((r) => styleKey(r) === mainKey) as TextRun) : ((block[0] as TextRun[])[0] as TextRun);
       const first0 = (block[0] as TextRun[])[0] as TextRun;
       const scale = Math.hypot(ref.matrix[0], ref.matrix[1]);
-      const origin = (run: TextRun): [number, number] => toDisplay(visibleBox(doc.context, leaf).crop, rotation, run.matrix[4], run.matrix[5]);
+      // Measured in the upright frame, where the text runs left to right whatever the page's /Rotate.
+      const origin = (run: TextRun): [number, number] => toDisplay(visibleBox(doc.context, leaf).crop, 0, run.matrix[4], run.matrix[5]);
+      const f0 = Math.min(...infos.map((l) => l.frameRect.x));
+      const g0 = Math.min(...infos.map((l) => l.frameRect.y));
+      const frameRect = { x: f0, y: g0, width: Math.max(...infos.map((l) => l.frameRect.x + l.frameRect.width)) - f0, height: Math.max(...infos.map((l) => l.frameRect.y + l.frameRect.height)) - g0 };
       const secondLine = block[1] as TextRun[] | undefined;
       const baseline = origin(first0)[1];
-      const leading = secondLine ? Math.abs(origin(secondLine[0] as TextRun)[1] - baseline) : 1.2 * ref.fontSize * scale;
+      // The mean distance between lines: equal to the spacing of a regular paragraph, and the best single value for one whose spacing
+      // varies (small capitals set as HTML), so an editor with one line height stays on the page's lines from the first to the last.
+      const lastLine = block[block.length - 1] as TextRun[];
+      const leading = secondLine ? Math.abs(origin(lastLine[0] as TextRun)[1] - baseline) / (block.length - 1) : 1.2 * ref.fontSize * scale;
       const name = ref.font?.baseFont || ref.fontResource || '';
       return {
         lines: infos,
         text: paragraphText(infos.map((l) => l.text)),
         rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+        frameRect,
         fontSize: ref.fontSize * scale,
         leading,
         baseline,
@@ -230,9 +258,10 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       blocks: blocks.map((b) => blockInfo(b)),
       problem: null,
       hasFormObjects: text.hasFormObjects,
+      ...frame,
     };
   } catch (error) {
-    if (error instanceof ContentSyntaxError) return { pageWidth, pageHeight, runs: [], lines: [], blocks: [], problem: `the page's drawing instructions could not be read safely: ${error.message}`, hasFormObjects: false };
+    if (error instanceof ContentSyntaxError) return { pageWidth, pageHeight, runs: [], lines: [], blocks: [], problem: `the page's drawing instructions could not be read safely: ${error.message}`, hasFormObjects: false, ...frame };
     throw error;
   }
 }

@@ -108,3 +108,30 @@ Flaky test note (2026-12-09): `tests/browser/bookmarks-ui.test.ts` "adds a bookm
 
 ## Optimize file size (section 10)
 Implemented and Linux-tested (engine tests `tests/engine/optimize.test.ts`, browser `tests/browser/optimize-ui.test.ts`). Limits and next steps (batch mode, JPEG recompression only if an encoder exists) in PHASE-2-EDITING.md. Windows: unverified.
+
+## Checkpoint: Windows Electron acceptance harness, Merged2.pdf text editing (Windows, assistant, 2026-12-13)
+
+First run by the assistant ON WINDOWS (Windows 10 19045, Node 26.13.1, Electron 45.5.0), driving the real Electron window with
+Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs are answered by the test).
+- Reproduced on the owner's Merged2.pdf (temporary copy; the original's SHA-256 is checked unchanged): page 2 has /Rotate 180 with
+  upright calibre content. (1) Its small-capitals paragraphs were cut into 2/4/2-line pieces: HTML small capitals change the line
+  step with each line's box (17.28 / 13.68 / 12.96 pt). (2) On that turned page the editor's baseline/left edges were measured in the
+  turned page, so the editor opened as an 8 px wide, 3085 px tall strip.
+- Fixed: `planBlocks` accepts varying steps in [1.05 x small, 1.3 x full size] for two-size small capitals; block `leading` is the
+  mean line distance; the listing now has `textRotation`, `frameWidth/Height` and `frameRect` per line/block, with `baseline`,
+  `firstLeft`, `bodyLeft` in the page's upright frame; the renderer puts the editor in a `.pw-editframe` turned onto the page.
+- New tests: `tests/engine/edit-text-html-smallcaps.test.ts` (fixture `tests/support/html-small-caps-fixture.ts`, original wording)
+  and `tests/electron/text-edit-windows.electron.ts` (editor overlap/size/line count/turn at device scale 1, 1.25, 1.5 and zoomed,
+  type, apply, save over the file through pw-replace.exe, restart, reopen; checked with qpdf and poppler pdftotext; Merged2 tests
+  run only when `PAPERWRIGHT_MERGED2` names the file). Windows automated: 7/7 pass with the fix, 6/7 fail without it. Page 3 drag
+  selection stays on its line and off the watermark (passed before and after).
+- Windows test tools (user profile, no admin): poppler 26.09.0 `%USERPROFILE%\pw-test-tools\poppler` (SHA-256 7A6F256A... matched the
+  GitHub release digest and the winget manifest); Python 3.12.10 (already installed) used through the venv
+  `%USERPROFILE%\pw-test-tools\pyenv` with fonttools, pillow, pypdf, reportlab and a `python3.exe` copy of the venv launcher; qpdf
+  12.4.2 in Program Files. Put `poppler...\Library\bin`, `pyenv\Scripts` and the qpdf bin on PATH for a run.
+- Windows results with those tools: engine+unit 924 tests, 809 pass, 54 fail, 60 cancelled, 1 skipped; identical failures with and
+  without this change (still open: openssl/tesseract/pdflatex-dependent tests, signatures, redaction corpus, xfdf, optimize...).
+  Existing Electron suite 21/21. Browser `text-edit-ui` fails 15 on Windows before and after (editor font 1.7x the PDF size in the
+  browser harness): open, next to investigate. `npm run typecheck:react` fails before and after (`EditSession.revision`, App.tsx:342).
+- Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.
+- Not verified: other readers, real Windows display-scale settings (only Chromium's device scale factor), 90/270-degree pages in the UI.

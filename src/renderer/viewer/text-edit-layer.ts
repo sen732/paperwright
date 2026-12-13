@@ -60,6 +60,8 @@ export class TextEditLayer {
   private on = false;
   private editor: HTMLTextAreaElement | null = null;
   private bar: HTMLElement | null = null;
+  /** The turned frame that holds the editor on a page shown turned. */
+  private frame: HTMLElement | null = null;
   private generation = 0;
   private lastKey = '';
   private adding = false;
@@ -215,6 +217,28 @@ export class TextEditLayer {
     const pageRect = pageElement.getBoundingClientRect();
     // Points on the page -> CSS pixels. Taken from the page as it is drawn on screen, not from a rounded integer width.
     const scale = pageRect.width / listing.pageWidth;
+    // On a page shown turned (its /Rotate), the editable text is turned with it. The editor is laid out in the page's upright frame,
+    // where that text runs left to right, and the frame is turned onto the page, so the editor lies exactly over the text it edits.
+    const rotation = listing.textRotation ?? 0;
+    const frameWidth = listing.frameWidth ?? listing.pageWidth;
+    const frameHeight = listing.frameHeight ?? listing.pageHeight;
+    const R = (r: { rect: TextLineInfo['rect']; frameRect?: TextLineInfo['rect'] }): TextLineInfo['rect'] => (rotation !== 0 && r.frameRect ? r.frameRect : r.rect);
+    /** A point on the page as shown (points from its top left) in the upright frame. */
+    const toFrame = (x: number, y: number): [number, number] =>
+      rotation === 90 ? [y, frameHeight - x] : rotation === 180 ? [frameWidth - x, frameHeight - y] : rotation === 270 ? [frameWidth - y, x] : [x, y];
+    let container: HTMLElement = layer;
+    if (rotation !== 0) {
+      const frame = doc.createElement('div');
+      frame.className = 'pw-editframe';
+      const fw = frameWidth * scale;
+      const fh = frameHeight * scale;
+      frame.style.width = `${fw}px`;
+      frame.style.height = `${fh}px`;
+      frame.style.transform = rotation === 90 ? `translate(${fh}px, 0px) rotate(90deg)` : rotation === 180 ? `translate(${fw}px, ${fh}px) rotate(180deg)` : `translate(0px, ${fw}px) rotate(270deg)`;
+      layer.append(frame);
+      this.frame = frame;
+      container = frame;
+    }
     const block = target.kind === 'block' ? target.block : null;
     const line = target.kind === 'line' ? target.line : null;
     const style = target.kind === 'block' ? target.block : target.block;
@@ -232,10 +256,11 @@ export class TextEditLayer {
     area.rows = 1;
     area.wrap = block ? 'soft' : 'off';
     const leading = block ? block.leading * scale : fontSize * 1.2;
-    const left = (block ? (lined ? block.rect.x : block.bodyLeft) : (line as TextLineInfo).rect.x) * scale;
-    const baseline = (block ? block.baseline : (line as TextLineInfo).rect.y + (line as TextLineInfo).rect.height * 0.78) * scale;
+    const boxRect = R(block ?? (line as TextLineInfo));
+    const left = (block ? (lined ? boxRect.x : block.bodyLeft) : boxRect.x) * scale;
+    const baseline = (block ? block.baseline : boxRect.y + boxRect.height * 0.78) * scale;
     const halfLeading = (leading - (metrics.asc + metrics.desc) * fontSize) / 2;
-    const rectRight = ((block ? block.rect.x + block.rect.width : (line as TextLineInfo).rect.x + (line as TextLineInfo).rect.width) + 0.5) * scale;
+    const rectRight = (boxRect.x + boxRect.width + 0.5) * scale;
     const s = area.style;
     s.left = `${left}px`;
     s.top = `${baseline - halfLeading - metrics.asc * fontSize}px`;
@@ -264,13 +289,13 @@ export class TextEditLayer {
     // wider or narrower than the PDF's; the difference is measured on the paragraph's own lines (each is a known width on the
     // page) and spread over the letters, so the lines break where they break on the page and the text does not run on or wrap early.
     const lineList = block ? block.lines : [line as TextLineInfo];
-    const measuredLines = lineList.map((l) => ({ chars: l.text.trim().length, pdf: l.rect.width * scale, css: measure ? measure.measureText(l.text.trim()).width : 0 }));
+    const measuredLines = lineList.map((l) => ({ chars: l.text.trim().length, pdf: R(l).width * scale, css: measure ? measure.measureText(l.text.trim()).width : 0 }));
     // Pieces that are known on their own: each word the page places separately, without the gaps between them.
     const byId = new Map(listing.runs.map((r) => [r.id, r] as const));
     const pieces = lineList.flatMap((l) => (l.runs.length >= 3 ? l.runs : [])).flatMap((id) => {
       const r = byId.get(id);
       const t = r?.text.trim() ?? '';
-      return r && t.length >= 3 && r.text === t && measure ? [{ chars: t.length, pdf: r.rect.width * scale, css: measure.measureText(t).width }] : [];
+      return r && t.length >= 3 && r.text === t && measure ? [{ chars: t.length, pdf: (rotation === 90 || rotation === 270 ? r.rect.height : r.rect.width) * scale, css: measure.measureText(t).width }] : [];
     });
     // The lines of a justified paragraph are stretched on the page, so there only its words and its last line show the natural width.
     const lines = align === 'justify' ? measuredLines.slice(-1) : measuredLines;
@@ -293,10 +318,9 @@ export class TextEditLayer {
     // The caret goes where the click was: find the line, then the character, from the page's own text.
     let caret = text.length;
     if (block && measure) {
-      const y = (click.clientY - pageRect.top) / scale;
-      const x = (click.clientX - pageRect.left) / scale;
-      let index = block.lines.findIndex((l) => y >= l.rect.y && y <= l.rect.y + l.rect.height);
-      if (index < 0) index = y < block.lines[0]!.rect.y ? 0 : block.lines.length - 1;
+      const [x, y] = toFrame((click.clientX - pageRect.left) / scale, (click.clientY - pageRect.top) / scale);
+      let index = block.lines.findIndex((l) => y >= R(l).y && y <= R(l).y + R(l).height);
+      if (index < 0) index = y < R(block.lines[0]!).y ? 0 : block.lines.length - 1;
       let from = 0;
       const starts = block.lines.map((l) => {
         const at = Math.max(0, text.indexOf(l.text.trim().slice(0, 12), from));
@@ -308,7 +332,7 @@ export class TextEditLayer {
       setFont();
       (measure as unknown as { letterSpacing: string }).letterSpacing = `${spacing}px`;
       let offset = 0;
-      const want = (x - l.rect.x) * scale;
+      const want = (x - R(l).x) * scale;
       while (offset < trimmed.length && measure.measureText(trimmed.slice(0, offset + 1)).width - measure.measureText(trimmed.slice(offset, offset + 1)).width / 2 < want) offset++;
       caret = Math.min(text.length, (starts[index] as number) + offset);
     }
@@ -323,7 +347,7 @@ export class TextEditLayer {
     };
     // The paragraphs next to this one that Backspace (at the start) and Delete (at the end) may join it to: the reflowable
     // paragraph directly above or below, in the same typeface, size and alignment. The engine checks again and refuses if not.
-    const sorted = listing.blocks.filter((b) => b.reflowable && /[\p{L}\p{N}]/u.test(b.text)).sort((a, b) => a.rect.y - b.rect.y);
+    const sorted = listing.blocks.filter((b) => b.reflowable && /[\p{L}\p{N}]/u.test(b.text)).sort((a, b) => R(a).y - R(b).y);
     const at = block ? sorted.indexOf(block) : -1;
     const neighbour = (step: -1 | 1): TextBlockInfo | null => {
       const other = at >= 0 ? sorted[at + step] : undefined;
@@ -360,7 +384,7 @@ export class TextEditLayer {
         fit();
       }
     });
-    layer.append(area);
+    container.append(area);
     this.editor = area;
     // Format bar: bold, italic and colour for the selected characters (the whole paragraph when nothing is selected). It acts on the
     // text as it is on the page, so a change typed but not yet applied has to be applied (Enter) first.
@@ -406,9 +430,16 @@ export class TextEditLayer {
         b.style.background = `rgb(${Math.round(c.value.r * 255)}, ${Math.round(c.value.g * 255)}, ${Math.round(c.value.b * 255)})`;
         bar.append(b);
       }
-      bar.style.left = s.left;
-      const barTop = parseFloat(s.top) - 34;
-      bar.style.top = `${barTop >= 0 ? barTop : parseFloat(s.top) + parseFloat(s.height || '0') + 6}px`;
+      // The bar stays upright on the page as shown, above the editor (below it when there is no room).
+      let shown = { left: parseFloat(s.left), top: parseFloat(s.top), bottom: parseFloat(s.top) + parseFloat(s.height || '0') };
+      if (rotation !== 0) {
+        fit();
+        const a = area.getBoundingClientRect();
+        shown = { left: a.left - pageRect.left, top: a.top - pageRect.top, bottom: a.bottom - pageRect.top };
+      }
+      bar.style.left = `${shown.left}px`;
+      const barTop = shown.top - 34;
+      bar.style.top = `${barTop >= 0 ? barTop : shown.bottom + 6}px`;
       layer.append(bar);
       this.bar = bar;
       area.addEventListener('keydown', (event) => {
@@ -429,7 +460,7 @@ export class TextEditLayer {
       Object.assign(ms, { position: 'absolute', visibility: 'hidden', pointerEvents: 'none', height: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', padding: '0', border: '0', margin: '0', boxSizing: 'content-box', boxShadow: 'none', fontKerning: 'none', left: area.style.left, top: area.style.top });
       const node = doc.createTextNode(area.value);
       mirror.append(node);
-      layer.append(mirror);
+      container.append(mirror);
       const starts = block.lines.map((l) => l.text.trim().replace(/\s+/g, ' ').slice(0, 12));
       const words: Array<{ at: number; end: number }> = [];
       for (const m of area.value.matchAll(/\S+/g)) words.push({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length });
@@ -536,8 +567,10 @@ export class TextEditLayer {
         firstLeftPt: block.firstLeft,
         bodyLeftPt: block.bodyLeft,
         rectPt: block.rect,
+        textRotation: listing.textRotation ?? 0,
+        frameRectPt: block.frameRect,
         rectCss: box,
-        lines: lines.map((l) => ({ text: l.text.slice(0, 24), runs: l.runs.length, rectPt: l.rect })),
+        lines: lines.map((l) => ({ text: l.text.slice(0, 24), runs: l.runs.length, rectPt: l.rect, frameRectPt: l.frameRect })),
         runs: listing.runs.filter((r) => lines.some((l) => l.runs.includes(r.id))).map((r) => ({ text: r.text.slice(0, 24), rectPt: r.rect })),
       },
       editor: {
@@ -593,6 +626,8 @@ export class TextEditLayer {
     input?.remove();
     this.bar?.remove();
     this.bar = null;
+    this.frame?.remove();
+    this.frame = null;
   }
 
   private clear(): void {
