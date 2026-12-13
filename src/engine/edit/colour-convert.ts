@@ -1,0 +1,684 @@
+/**
+ * RGB to CMYK conversion of a document's content, through an ICC output profile (MASTER-VISION section 13).
+ *
+ * What is converted: DeviceRGB and ICC-based RGB colours set with rg / RG / cs+sc / CS+SC (and the same inside form XObjects, tiling
+ * patterns, Type 3 glyph procedures and annotation appearances); 8-bit RGB images and Indexed-RGB palettes that are stored without
+ * a lossy filter (the soft mask, if any, is kept as it is); the blending colour space of transparency groups.
+ * What is never changed: the geometry, text (and so searchability), fonts, transparency settings, structure and every other object:
+ * only colour operators, image samples and the named colour spaces are rewritten.
+ * What is reported and left RGB: JPEG / JPEG 2000 images, shadings, uncoloured patterns, inline images, CalRGB colours, soft-mask
+ * groups, annotation colour entries and anything the converter could not read. `complete` is true only when none of that is left.
+ */
+
+import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
+import { PaperwrightError } from '../../shared/errors';
+import { parseContent, replaceRanges, type Op, type Token } from '../content/tokenizer';
+import { pageContentStreams } from '../content/text-runs';
+import { ColourProfileError, rgbToCmyk, type Intent, type RgbToCmyk } from '../colour/icc';
+import { writeContentStreams } from './content-write';
+import { N, arrayOf, currentPages, dictOf, items, nameOf, numberOf, resolve } from './pdf-objects';
+import { parseIcc } from './preflight';
+
+export interface ColourConvertOptions {
+  /** The CMYK output profile (ICC bytes). */
+  profile: Uint8Array;
+  intent: Intent;
+  blackPointCompensation: boolean;
+  /** Exact RGB black becomes K only and exact white no ink. */
+  preserveBlackAndWhite: boolean;
+  /** Describe what would happen and change nothing. */
+  dryRun?: boolean;
+}
+
+export interface ColourAction {
+  type: 'rgb-to-cmyk';
+  profile: Uint8Array;
+  intent: Intent;
+  blackPointCompensation: boolean;
+  preserveBlackAndWhite: boolean;
+  /** Also record the profile as the document's output intent (not PDF/X identification). */
+  setOutputIntent: boolean;
+  identifier?: string;
+}
+
+export interface RemainingRgb {
+  kind: string;
+  count: number;
+  detail: string;
+}
+
+export interface ColourConvertReport {
+  vectorColours: number;
+  images: number;
+  imagePixels: number;
+  palettes: number;
+  forms: number;
+  patterns: number;
+  groups: number;
+  remaining: RemainingRgb[];
+  complete: boolean;
+  messages: string[];
+}
+
+const refuse = (why: string): PaperwrightError => new PaperwrightError('edit-refused-unsupported', why);
+const MAX_DEPTH = 14;
+const MAX_PIXELS = 120_000_000;
+const SAFE_FILTERS = new Set(['FlateDecode', 'Fl', 'LZWDecode', 'LZW', 'ASCII85Decode', 'A85', 'ASCIIHexDecode', 'AHx', 'RunLengthDecode', 'RL']);
+
+type Cs = { kind: 'other' } | { kind: 'rgb'; key: string; inherited: boolean };
+interface GState {
+  fill: Cs;
+  stroke: Cs;
+}
+const OTHER: Cs = { kind: 'other' };
+
+const fmt = (v: number): string => {
+  const r = Math.round(Math.min(Math.max(v, 0), 1) * 1e4) / 1e4;
+  return String(r);
+};
+const numArgs = (op: Op, n: number): number[] | null => {
+  if (op.args.length !== n) return null;
+  const out: number[] = [];
+  for (const a of op.args) {
+    if (a.t !== 'num' || !Number.isFinite(a.v)) return null;
+    out.push(a.v);
+  }
+  return out;
+};
+const clamp = (v: number): number => Math.min(Math.max(v, 0), 1);
+
+class Converter {
+  readonly report: ColourConvertReport = { vectorColours: 0, images: 0, imagePixels: 0, palettes: 0, forms: 0, patterns: 0, groups: 0, remaining: [], complete: false, messages: [] };
+  private readonly sources = new Map<string, RgbToCmyk | null>();
+  private readonly doneImages = new Set<string>();
+  private readonly doneForms = new Map<string, { inherit: string; dependsOnInherit: boolean }>();
+  private readonly dryRun: boolean;
+
+  constructor(
+    private readonly doc: PDFDocument,
+    private readonly o: ColourConvertOptions,
+  ) {
+    this.dryRun = o.dryRun === true;
+  }
+  private get ctx(): PDFContext {
+    return this.doc.context;
+  }
+
+  note(kind: string, detail: string, count = 1): void {
+    const hit = this.report.remaining.find((r) => r.kind === kind && r.detail === detail);
+    if (hit) hit.count += count;
+    else this.report.remaining.push({ kind, count, detail });
+  }
+
+  /** The converter for one RGB source ('device' = DeviceRGB / the generated sRGB, or the key of an ICC profile stream). */
+  private source(key: string, profile: Uint8Array | null): RgbToCmyk | null {
+    if (this.sources.has(key)) return this.sources.get(key) ?? null;
+    let conv: RgbToCmyk | null = null;
+    try {
+      conv = rgbToCmyk({ destination: this.o.profile, source: profile, intent: this.o.intent, blackPointCompensation: this.o.blackPointCompensation, preserveBlackAndWhite: this.o.preserveBlackAndWhite });
+    } catch (e) {
+      if (!(e instanceof ColourProfileError)) throw e;
+      this.note('icc-source', `an RGB profile that cannot be used as a source (${e.message})`);
+    }
+    this.sources.set(key, conv);
+    return conv;
+  }
+
+  private iccStream(ref: PDFObject | undefined): { key: string; bytes: Uint8Array; n: number } | null {
+    const s = resolve(this.ctx, ref);
+    if (!(s instanceof PDFRawStream)) return null;
+    const n = numberOf(this.ctx, s.dict.get(N('N'))) ?? 0;
+    let bytes: Uint8Array;
+    try {
+      bytes = decodePDFRawStream(s).decode();
+    } catch {
+      return null;
+    }
+    return { key: ref instanceof PDFRef ? `icc ${ref.objectNumber}` : 'icc-direct', bytes, n };
+  }
+
+  /** What a colour space (as the cs operator or an image names it) is, for this purpose. */
+  private classify(cs: PDFObject | undefined, resources: PDFDict | undefined, forImage: boolean): Cs | { kind: 'unsupported'; why: string } {
+    const r = resolve(this.ctx, cs);
+    if (r instanceof PDFName) {
+      const n = r.decodeText();
+      if (n === 'DeviceRGB' || n === 'RGB') return this.deviceRgb(resources);
+      if (n === 'DeviceGray' || n === 'DeviceCMYK' || n === 'G' || n === 'CMYK' || n === 'Pattern') return OTHER;
+      const table = dictOf(this.ctx, resources?.get(N('ColorSpace')));
+      const entry = table?.get(N(n));
+      if (entry === undefined || forImage) return forImage ? { kind: 'unsupported', why: `an image uses the colour space resource ${n}` } : OTHER;
+      return this.classify(entry, resources, false);
+    }
+    if (r instanceof PDFArray) {
+      const head = nameOf(this.ctx, r.get(0))?.decodeText();
+      if (head === 'ICCBased') {
+        const icc = this.iccStream(r.get(1));
+        if (!icc) return { kind: 'unsupported', why: 'an ICC colour space that cannot be read' };
+        if (icc.n !== 3) return OTHER;
+        return { kind: 'rgb', key: icc.key, inherited: false };
+      }
+      if (head === 'CalRGB') return { kind: 'unsupported', why: 'CalRGB colours' };
+      if (head === 'Indexed' || head === 'I') {
+        const base = this.classify(r.get(1), resources, false);
+        if (base.kind === 'rgb') return { kind: 'unsupported', why: 'an Indexed-RGB colour space used for vector colours' };
+        return OTHER;
+      }
+      if (head === 'Pattern') {
+        const under = r.size() > 1 ? this.classify(r.get(1), resources, false) : OTHER;
+        return under.kind === 'rgb' ? { kind: 'unsupported', why: 'an uncoloured pattern painted in RGB' } : OTHER;
+      }
+      if (head === 'Separation' || head === 'DeviceN') return OTHER;
+    }
+    return OTHER;
+  }
+
+  private deviceRgb(resources: PDFDict | undefined): Cs {
+    const def = dictOf(this.ctx, resources?.get(N('ColorSpace')))?.get(N('DefaultRGB'));
+    if (def !== undefined) {
+      const arr = arrayOf(this.ctx, def);
+      if (arr && nameOf(this.ctx, arr.get(0))?.decodeText() === 'ICCBased') {
+        const icc = this.iccStream(arr.get(1));
+        if (icc && icc.n === 3) return { kind: 'rgb', key: icc.key, inherited: false };
+      }
+    }
+    return { kind: 'rgb', key: 'device', inherited: false };
+  }
+
+  private convertor(cs: Cs & { kind: 'rgb' }, resources: PDFDict | undefined): RgbToCmyk | null {
+    if (cs.key === 'device') return this.source('device', null);
+    // find the profile again by key: it is in the resources' colour-space table or the DefaultRGB entry
+    const table = dictOf(this.ctx, resources?.get(N('ColorSpace')));
+    if (table) {
+      for (const [, v] of table.entries()) {
+        const arr = arrayOf(this.ctx, v);
+        if (arr && nameOf(this.ctx, arr.get(0))?.decodeText() === 'ICCBased') {
+          const icc = this.iccStream(arr.get(1));
+          if (icc && icc.key === cs.key) return this.source(cs.key, icc.bytes);
+        }
+      }
+    }
+    const cached = this.profileByKey.get(cs.key);
+    return cached ? this.source(cs.key, cached) : null;
+  }
+  private readonly profileByKey = new Map<string, Uint8Array>();
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Content streams
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** Converts one content stream's bytes. `state` carries the colour spaces across streams of one page. */
+  private convertBytes(bytes: Uint8Array, resources: PDFDict | undefined, state: { cur: GState; stack: GState[]; usedInherited: boolean }, depth: number): Uint8Array | null {
+    let ops: Op[];
+    try {
+      ops = parseContent(bytes);
+    } catch (e) {
+      this.note('unreadable-content', `a content stream that could not be read exactly (${(e as Error).message})`);
+      return null;
+    }
+    const edits: Array<{ s: number; e: number; text: string }> = [];
+    const xobjects = dictOf(this.ctx, resources?.get(N('XObject')));
+    for (const op of ops) {
+      switch (op.op) {
+        case 'q':
+          state.stack.push({ ...state.cur });
+          break;
+        case 'Q': {
+          const back = state.stack.pop();
+          if (back) state.cur = back;
+          break;
+        }
+        case 'g':
+        case 'k':
+          state.cur.fill = OTHER;
+          break;
+        case 'G':
+        case 'K':
+          state.cur.stroke = OTHER;
+          break;
+        case 'rg':
+        case 'RG': {
+          const v = numArgs(op, 3);
+          const rgbCs = this.deviceRgb(resources);
+          const conv = v && rgbCs.kind === 'rgb' ? this.convertor(rgbCs, resources) : null;
+          const stroke = op.op === 'RG';
+          if (v && conv) {
+            const [c, m, y, k] = conv.convert(clamp(v[0] as number), clamp(v[1] as number), clamp(v[2] as number));
+            edits.push({ s: op.s, e: op.e, text: `${fmt(c)} ${fmt(m)} ${fmt(y)} ${fmt(k)} ${stroke ? 'K' : 'k'}` });
+            this.report.vectorColours++;
+            if (stroke) state.cur.stroke = OTHER;
+            else state.cur.fill = OTHER;
+          } else {
+            this.note('rgb-colour', 'an RGB colour that could not be converted');
+          }
+          break;
+        }
+        case 'cs':
+        case 'CS': {
+          const stroke = op.op === 'CS';
+          const arg = op.args[0];
+          const c = arg && arg.t === 'name' ? this.classify(N(arg.v), resources, false) : OTHER;
+          if (c.kind === 'unsupported') {
+            this.note('colour-space', c.why);
+            if (stroke) state.cur.stroke = OTHER;
+            else state.cur.fill = OTHER;
+          } else if (c.kind === 'rgb') {
+            const conv = this.convertor(c, resources);
+            if (conv) {
+              edits.push({ s: op.s, e: op.e, text: `/DeviceCMYK ${stroke ? 'CS' : 'cs'}` });
+              if (stroke) state.cur.stroke = c;
+              else state.cur.fill = c;
+            } else {
+              if (stroke) state.cur.stroke = OTHER;
+              else state.cur.fill = OTHER;
+              this.note('colour-space', 'an RGB colour space whose profile cannot be used');
+            }
+          } else if (stroke) state.cur.stroke = OTHER;
+          else state.cur.fill = OTHER;
+          break;
+        }
+        case 'sc':
+        case 'scn':
+        case 'SC':
+        case 'SCN': {
+          const stroke = op.op === 'SC' || op.op === 'SCN';
+          const cs = stroke ? state.cur.stroke : state.cur.fill;
+          if (cs.kind !== 'rgb') break;
+          if (cs.inherited) state.usedInherited = true;
+          const v = numArgs(op, 3);
+          const conv = this.convertor(cs, resources);
+          if (v && conv) {
+            const [c, m, y, k] = conv.convert(clamp(v[0] as number), clamp(v[1] as number), clamp(v[2] as number));
+            edits.push({ s: op.s, e: op.e, text: `${fmt(c)} ${fmt(m)} ${fmt(y)} ${fmt(k)} ${op.op}` });
+            this.report.vectorColours++;
+          } else {
+            this.note('rgb-colour', 'an RGB colour that could not be converted');
+          }
+          break;
+        }
+        case 'Do': {
+          const arg = op.args[0];
+          if (arg?.t !== 'name') break;
+          const entry = xobjects?.get(N(arg.v));
+          const target = resolve(this.ctx, entry);
+          if (!(target instanceof PDFStream)) break;
+          const sub = nameOf(this.ctx, target.dict.get(N('Subtype')))?.decodeText();
+          const ref = entry instanceof PDFRef ? entry : null;
+          if (sub === 'Image') this.image(ref, target, resources);
+          else if (sub === 'Form') this.form(ref, target, resources, state.cur, depth + 1);
+          break;
+        }
+        case 'sh': {
+          const arg = op.args[0];
+          if (arg?.t !== 'name') break;
+          const sh = dictOf(this.ctx, dictOf(this.ctx, resources?.get(N('Shading')))?.get(N(arg.v)));
+          this.shadingCheck(sh, resources, 'a shading painted with sh');
+          break;
+        }
+        case 'BI': {
+          const text = new TextDecoder('latin1').decode(bytes.subarray(op.s, Math.min(op.e, op.s + 400)));
+          const head = text.slice(0, text.indexOf('ID') > 0 ? text.indexOf('ID') : 400);
+          if (/\/(CS|ColorSpace)\s*\/(RGB|DeviceRGB)\b/.test(head)) this.note('inline-image', 'an inline RGB image');
+          break;
+        }
+        default:
+          break;
+      }
+      if ((op.op === 'scn' || op.op === 'SCN') && op.args.length > 0 && op.args[op.args.length - 1]?.t === 'name') {
+        const pat = (op.args[op.args.length - 1] as Token & { t: 'name' }).v;
+        this.pattern(pat, resources, depth + 1);
+      }
+    }
+    if (edits.length === 0) return null;
+    return replaceRanges(bytes, edits);
+  }
+
+  private shadingCheck(sh: PDFDict | undefined, resources: PDFDict | undefined, what: string): void {
+    if (!sh) return;
+    const c = this.classify(sh.get(N('ColorSpace')), resources, false);
+    if (c.kind === 'rgb' || c.kind === 'unsupported') this.note('shading', `${what} in an RGB colour space`);
+  }
+
+  private patterns = new Set<string>();
+  private pattern(name: string, resources: PDFDict | undefined, depth: number): void {
+    if (depth > MAX_DEPTH) return;
+    const table = dictOf(this.ctx, resources?.get(N('Pattern')));
+    const entry = table?.get(N(name));
+    const p = resolve(this.ctx, entry);
+    const d = p instanceof PDFStream ? p.dict : p instanceof PDFDict ? p : undefined;
+    if (!d) return;
+    const type = numberOf(this.ctx, d.get(N('PatternType')));
+    if (type === 2) {
+      this.shadingCheck(dictOf(this.ctx, d.get(N('Shading'))), resources, 'a shading pattern');
+      return;
+    }
+    if (!(p instanceof PDFRawStream)) return;
+    const key = entry instanceof PDFRef ? `${entry.objectNumber}` : '';
+    if (key && this.patterns.has(key)) return;
+    if (key) this.patterns.add(key);
+    const paint = numberOf(this.ctx, d.get(N('PaintType'))) ?? 1;
+    if (paint === 2) {
+      this.note('pattern-uncoloured', 'an uncoloured tiling pattern');
+      return;
+    }
+    this.report.patterns++;
+    this.rewriteStreamObject(entry instanceof PDFRef ? entry : null, p, dictOf(this.ctx, d.get(N('Resources'))) ?? resources, OTHER_STATE(), depth);
+  }
+
+  /** Converts the content of a stream object (a form, a pattern, a glyph procedure) and replaces it. Returns whether it changed. */
+  private rewriteStreamObject(ref: PDFRef | null, stream: PDFRawStream, resources: PDFDict | undefined, state: { cur: GState; stack: GState[]; usedInherited: boolean }, depth: number): boolean {
+    if (depth > MAX_DEPTH) {
+      this.note('too-deep', 'forms nested too deeply to follow');
+      return false;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = decodePDFRawStream(stream).decode();
+    } catch {
+      this.note('unreadable-content', 'a stream whose data cannot be decoded');
+      return false;
+    }
+    const next = this.convertBytes(bytes, resources, state, depth);
+    if (!next || this.dryRun || !ref) return next !== null;
+    const entries: Record<string, PDFObject> = {};
+    for (const [k, v] of stream.dict.entries()) {
+      const key = k.decodeText();
+      if (!['Length', 'Filter', 'DecodeParms', 'DL'].includes(key)) entries[key] = v;
+    }
+    this.ctx.assign(ref, this.ctx.flateStream(next, entries));
+    return true;
+  }
+
+  private form(ref: PDFRef | null, stream: PDFStream, parentResources: PDFDict | undefined, inherited: GState, depth: number): void {
+    if (!(stream instanceof PDFRawStream)) return;
+    const key = ref ? `${ref.objectNumber}` : '';
+    const inheritSig = `${inherited.fill.kind === 'rgb' ? inherited.fill.key : '-'}|${inherited.stroke.kind === 'rgb' ? inherited.stroke.key : '-'}`;
+    const seen = key ? this.doneForms.get(key) : undefined;
+    if (seen) {
+      if (seen.dependsOnInherit && seen.inherit !== inheritSig) {
+        throw refuse('A form in this file draws with the colour space it inherits and is used with different colour spaces; converting it would be ambiguous, so nothing was changed.');
+      }
+      return;
+    }
+    const resources = dictOf(this.ctx, stream.dict.get(N('Resources'))) ?? parentResources;
+    const cur: GState = {
+      fill: inherited.fill.kind === 'rgb' ? { ...inherited.fill, inherited: true } : OTHER,
+      stroke: inherited.stroke.kind === 'rgb' ? { ...inherited.stroke, inherited: true } : OTHER,
+    };
+    const state = { cur, stack: [], usedInherited: false };
+    if (key) this.doneForms.set(key, { inherit: inheritSig, dependsOnInherit: false });
+    this.report.forms++;
+    this.rewriteStreamObject(ref, stream, resources, state, depth);
+    if (key) this.doneForms.set(key, { inherit: inheritSig, dependsOnInherit: state.usedInherited });
+    this.group(stream.dict);
+    this.fonts(resources, depth);
+  }
+
+  private fontsDone = new Set<string>();
+  private fonts(resources: PDFDict | undefined, depth: number): void {
+    const table = dictOf(this.ctx, resources?.get(N('Font')));
+    if (!table) return;
+    for (const [, v] of table.entries()) {
+      const f = dictOf(this.ctx, v);
+      if (!f || nameOf(this.ctx, f.get(N('Subtype')))?.decodeText() !== 'Type3') continue;
+      const id = v instanceof PDFRef ? `${v.objectNumber}` : '';
+      if (id && this.fontsDone.has(id)) continue;
+      if (id) this.fontsDone.add(id);
+      const fres = dictOf(this.ctx, f.get(N('Resources'))) ?? resources;
+      const procs = dictOf(this.ctx, f.get(N('CharProcs')));
+      if (!procs) continue;
+      for (const [, pv] of procs.entries()) {
+        const p = resolve(this.ctx, pv);
+        if (p instanceof PDFRawStream && pv instanceof PDFRef) this.rewriteStreamObject(pv, p, fres, OTHER_STATE(), depth + 1);
+      }
+    }
+  }
+
+  /** The blending colour space of a transparency group becomes DeviceCMYK, so compositing happens in the colour space the content now has. */
+  private group(d: PDFDict): void {
+    const g = dictOf(this.ctx, d.get(N('Group')));
+    if (!g || nameOf(this.ctx, g.get(N('S')))?.decodeText() !== 'Transparency') return;
+    const cs = g.get(N('CS'));
+    if (cs === undefined) return;
+    const c = this.classify(cs, undefined, false);
+    if (c.kind === 'rgb' && !this.dryRun) {
+      g.set(N('CS'), N('DeviceCMYK'));
+      this.report.groups++;
+    } else if (c.kind === 'rgb') this.report.groups++;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Images
+  // ---------------------------------------------------------------------------------------------------------------
+
+  private image(ref: PDFRef | null, stream: PDFStream, resources: PDFDict | undefined): void {
+    if (!(stream instanceof PDFRawStream) || !ref) return;
+    const id = `${ref.objectNumber}`;
+    if (this.doneImages.has(id)) return;
+    this.doneImages.add(id);
+    const d = stream.dict;
+    if (d.get(N('ImageMask')) !== undefined && resolve(this.ctx, d.get(N('ImageMask'))) !== undefined && String(resolve(this.ctx, d.get(N('ImageMask')))) === 'true') return;
+    const csObj = resolve(this.ctx, d.get(N('ColorSpace')));
+    let indexed: PDFArray | null = null;
+    let base: PDFObject | undefined = csObj;
+    if (csObj instanceof PDFArray && ['Indexed', 'I'].includes(nameOf(this.ctx, csObj.get(0))?.decodeText() ?? '')) {
+      indexed = csObj;
+      base = csObj.get(1);
+    }
+    const cls = this.classify(base, resources, true);
+    if (cls.kind === 'other') return;
+    const w = numberOf(this.ctx, d.get(N('Width'))) ?? 0;
+    const h = numberOf(this.ctx, d.get(N('Height'))) ?? 0;
+    const filter = resolve(this.ctx, d.get(N('Filter')));
+    const names = filter === undefined ? [] : filter instanceof PDFName ? [filter.decodeText()] : filter instanceof PDFArray ? items(filter).map((f) => nameOf(this.ctx, f)?.decodeText() ?? '?') : ['?'];
+    if (cls.kind === 'unsupported') {
+      this.note('image', `an image that was left RGB: ${cls.why}`);
+      return;
+    }
+    const last = names[names.length - 1];
+    if (last === 'DCTDecode' || last === 'DCT') {
+      this.note('jpeg-image', 'a JPEG image in RGB (a lossy file is never decoded and re-encoded without being asked)');
+      return;
+    }
+    if (last === 'JPXDecode') {
+      this.note('jpx-image', 'a JPEG 2000 image in RGB');
+      return;
+    }
+    if (names.some((n) => !SAFE_FILTERS.has(n))) {
+      this.note('image', `an RGB image with the filter ${names.join(', ')}`);
+      return;
+    }
+    if (d.has(N('Mask')) && resolve(this.ctx, d.get(N('Mask'))) instanceof PDFArray) {
+      this.note('image', 'an RGB image with a colour-key mask');
+      return;
+    }
+    const sm = dictOf(this.ctx, d.get(N('SMask')));
+    if (sm?.has(N('Matte'))) {
+      this.note('image', 'an RGB image whose soft mask has a Matte colour');
+      return;
+    }
+    const conv = this.convertor(cls, resources) ?? (cls.kind === 'rgb' ? this.convertorForIcc(base) : null);
+    if (!conv) {
+      this.note('image', 'an RGB image whose profile cannot be used');
+      return;
+    }
+    const decodeArr = arrayOf(this.ctx, d.get(N('Decode')));
+    const bpc = numberOf(this.ctx, d.get(N('BitsPerComponent'))) ?? 0;
+    let raw: Uint8Array;
+    try {
+      raw = decodePDFRawStream(stream).decode();
+    } catch {
+      this.note('image', 'an RGB image whose data cannot be decoded');
+      return;
+    }
+    const entries: Record<string, PDFObject> = {};
+    for (const [k, v] of d.entries()) {
+      const key = k.decodeText();
+      if (!['Length', 'Filter', 'DecodeParms', 'DL', 'ColorSpace', 'Decode', 'BitsPerComponent'].includes(key)) entries[key] = v;
+    }
+    if (indexed) {
+      if (decodeArr) {
+        this.note('image', 'an Indexed-RGB image with a Decode array');
+        return;
+      }
+      const hival = numberOf(this.ctx, indexed.get(2)) ?? -1;
+      const lookup = resolve(this.ctx, indexed.get(3));
+      let pal: Uint8Array | null = null;
+      if (lookup instanceof PDFHexString || (lookup && 'asBytes' in lookup)) pal = (lookup as PDFHexString).asBytes();
+      else if (lookup instanceof PDFRawStream) pal = decodePDFRawStream(lookup).decode();
+      if (!pal || hival < 0 || hival > 255 || pal.length < (hival + 1) * 3) {
+        this.note('image', 'an Indexed-RGB image whose palette cannot be read');
+        return;
+      }
+      const cmyk = conv.convertBuffer(pal.subarray(0, (hival + 1) * 3));
+      this.report.palettes++;
+      this.report.images++;
+      this.report.imagePixels += w * h;
+      if (this.dryRun) return;
+      const hex = PDFHexString.of(Array.from(cmyk, (b) => b.toString(16).padStart(2, '0')).join(''));
+      const csNew = this.ctx.obj([N('Indexed'), N('DeviceCMYK'), hival, hex]);
+      const next = PDFRawStream.of(this.ctx.obj({ ...entries, ColorSpace: csNew, BitsPerComponent: bpc, Filter: stream.dict.get(N('Filter')) ?? [], Length: stream.contents.length }) as PDFDict, stream.contents);
+      if (stream.dict.get(N('Filter')) === undefined) next.dict.delete(N('Filter'));
+      const dp = stream.dict.get(N('DecodeParms'));
+      if (dp !== undefined) next.dict.set(N('DecodeParms'), dp);
+      this.ctx.assign(ref, next);
+      return;
+    }
+    if (bpc !== 8) {
+      this.note('image', `an RGB image with ${bpc} bits per sample`);
+      return;
+    }
+    if (decodeArr && !items(decodeArr).every((v, i) => numberOf(this.ctx, v) === (i % 2 === 0 ? 0 : 1))) {
+      this.note('image', 'an RGB image with a Decode array');
+      return;
+    }
+    if (w * h > MAX_PIXELS || w < 1 || h < 1 || raw.length < w * h * 3) {
+      this.note('image', 'an RGB image whose size is unusual or whose data is short');
+      return;
+    }
+    this.report.images++;
+    this.report.imagePixels += w * h;
+    if (this.dryRun) return;
+    const out = conv.convertBuffer(raw.subarray(0, w * h * 3));
+    this.ctx.assign(ref, this.ctx.flateStream(out, { ...entries, ColorSpace: N('DeviceCMYK'), BitsPerComponent: 8 }));
+  }
+
+  private convertorForIcc(base: PDFObject | undefined): RgbToCmyk | null {
+    const arr = arrayOf(this.ctx, base);
+    if (!arr) return this.source('device', null);
+    const icc = this.iccStream(arr.get(1));
+    return icc ? this.source(icc.key, icc.bytes) : null;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Driver
+  // ---------------------------------------------------------------------------------------------------------------
+
+  run(): ColourConvertReport {
+    const ctx = this.ctx;
+    const pages = currentPages(ctx, this.doc.catalog);
+    for (const [i, { node }] of pages.entries()) {
+      void i;
+      const streams = pageContentStreams(ctx, node);
+      const resources = inheritedResources(ctx, node);
+      this.cacheProfiles(resources);
+      const state = { cur: { fill: OTHER, stroke: OTHER } as GState, stack: [] as GState[], usedInherited: false };
+      const changed = new Map<number, Uint8Array>();
+      streams.forEach((s, idx) => {
+        const next = this.convertBytes(s.bytes, resources, state, 0);
+        if (next) changed.set(idx, next);
+      });
+      if (changed.size > 0 && !this.dryRun) writeContentStreams(ctx, node, streams, changed);
+      this.group(node);
+      this.fonts(resources, 0);
+      this.annotations(node, resources);
+    }
+    this.finish();
+    return this.report;
+  }
+
+  private cacheProfiles(resources: PDFDict | undefined): void {
+    const table = dictOf(this.ctx, resources?.get(N('ColorSpace')));
+    if (!table) return;
+    for (const [, v] of table.entries()) {
+      const arr = arrayOf(this.ctx, v);
+      if (arr && nameOf(this.ctx, arr.get(0))?.decodeText() === 'ICCBased') {
+        const icc = this.iccStream(arr.get(1));
+        if (icc && icc.n === 3) this.profileByKey.set(icc.key, icc.bytes);
+      }
+    }
+  }
+
+  private annotations(page: PDFDict, resources: PDFDict | undefined): void {
+    const annots = arrayOf(this.ctx, page.get(N('Annots')));
+    if (!annots) return;
+    for (const a of items(annots)) {
+      const ad = dictOf(this.ctx, a);
+      if (!ad) continue;
+      const ap = dictOf(this.ctx, ad.get(N('AP')));
+      const n = ap?.get(N('N'));
+      const forms: Array<PDFObject | undefined> = [];
+      const nr = resolve(this.ctx, n);
+      if (nr instanceof PDFRawStream) forms.push(n);
+      else if (nr instanceof PDFDict) for (const [, v] of nr.entries()) forms.push(v);
+      for (const f of forms) {
+        const s = resolve(this.ctx, f);
+        if (s instanceof PDFRawStream) {
+          const own = dictOf(this.ctx, s.dict.get(N('Resources')));
+          this.cacheProfiles(own ?? resources);
+          this.form(f instanceof PDFRef ? f : null, s, resources, { fill: OTHER, stroke: OTHER }, 1);
+        }
+      }
+      for (const key of ['C', 'IC']) {
+        const arr = arrayOf(this.ctx, ad.get(N(key)));
+        if (arr && arr.size() === 3) this.note('annotation-colour', `annotation colour entries (/${key}) are RGB; the appearance streams were converted but a viewer that regenerates them would use these`);
+      }
+      const da = resolve(this.ctx, ad.get(N('DA')));
+      if (da && /\brg\b/.test(String((da as { decodeText?: () => string }).decodeText?.() ?? ''))) this.note('annotation-colour', 'a form field default appearance string uses RGB');
+    }
+  }
+
+  private finish(): void {
+    const r = this.report;
+    const left = r.remaining.reduce((n, x) => n + x.count, 0);
+    r.complete = left === 0;
+    const m = r.messages;
+    m.push(`${this.dryRun ? 'Would convert' : 'Converted'} ${r.vectorColours} colour setting${r.vectorColours === 1 ? '' : 's'}, ${r.images} image${r.images === 1 ? '' : 's'} (${r.imagePixels.toLocaleString('en-US')} pixels${r.palettes ? `, ${r.palettes} through their palette` : ''}), ${r.forms} form${r.forms === 1 ? '' : 's'}${r.patterns ? `, ${r.patterns} pattern${r.patterns === 1 ? '' : 's'}` : ''} and ${r.groups} transparency group${r.groups === 1 ? '' : 's'}.`);
+    if (r.complete) m.push('No RGB content was found that this conversion could not handle.');
+    else {
+      m.push('NOT COMPLETE. Some RGB content remains and is shown as RGB:');
+      for (const x of r.remaining) m.push(`  ${x.count} × ${x.detail}`);
+    }
+  }
+}
+
+const OTHER_STATE = (): { cur: GState; stack: GState[]; usedInherited: boolean } => ({ cur: { fill: OTHER, stroke: OTHER }, stack: [], usedInherited: false });
+
+function inheritedResources(ctx: PDFContext, page: PDFDict): PDFDict | undefined {
+  let d: PDFDict | undefined = page;
+  for (let i = 0; d && i < 40; i++) {
+    const r = dictOf(ctx, d.get(N('Resources')));
+    if (r) return r;
+    d = dictOf(ctx, d.get(N('Parent')));
+  }
+  return undefined;
+}
+
+/** Checks the output profile (a CMYK profile with Lab-based B2A tables) before anything is touched. */
+export function checkCmykProfile(profile: Uint8Array): string {
+  const info = parseIcc(profile, 'colour conversion', 4);
+  if (info.space !== 'CMYK') throw refuse('The output profile is not a CMYK profile.');
+  return info.description || 'the CMYK profile';
+}
+
+export function convertColours(doc: PDFDocument, options: ColourConvertOptions): ColourConvertReport {
+  if (options.profile.length < 132) throw refuse('The output profile is missing.');
+  checkCmykProfile(options.profile);
+  // Fail on a profile this converter cannot use before any content is touched.
+  try {
+    rgbToCmyk({ destination: options.profile, intent: options.intent });
+  } catch (e) {
+    if (e instanceof ColourProfileError) throw refuse(e.message);
+    throw e;
+  }
+  return new Converter(doc, options).run();
+}

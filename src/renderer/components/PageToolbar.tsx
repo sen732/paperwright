@@ -96,6 +96,7 @@ export interface PageToolbarProps {
   onAccessibility(): void;
   onPreflight(): void;
   onPdfa(): void;
+  onColour(): void;
   annotColor: string;
   onAnnotColor(name: string): void;
   annotOpacity: number;
@@ -298,6 +299,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onPdfa} title="Check the file against PDF/A requirements and prepare it: metadata, file identifier, annotation flags, forbidden actions, output intent. Inspection only: this is not a PDF/A conformance test.">
           PDF/A…
+        </button>
+        <button type="button" disabled={off} onClick={p.onColour} title="Convert the document's RGB colours to CMYK through an ICC profile you choose. Shows what can and cannot be converted before it changes anything.">
+          Colour to CMYK…
         </button>
         <button type="button" disabled={off} onClick={p.onAccessibility} title="Check tags, reading order, language, title, picture descriptions, tables and form fields; fix what can be fixed safely. Automated checks only: this is not a PDF/UA conformance test.">
           Accessibility…

@@ -27,6 +27,7 @@ import type { FormDataFormat } from '../../engine/edit/forms-data';
 import type { HiddenItem } from '../../engine/edit/sanitize';
 import type { PreflightOptions, PreflightReport } from '../../engine/edit/preflight';
 import type { PdfaProfile, PdfaReport } from '../../engine/edit/pdfa';
+import type { ColourConvertReport } from '../../engine/edit/colour-convert';
 import type { AccessibilityReport } from '../../engine/edit/accessibility';
 import type { WatermarkListing } from '../../engine/edit/watermark';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
@@ -112,6 +113,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'pdfa-inspect', bytes, profile }, runOptions) as Promise<PdfaReport>;
   }
 
+  inspectColour(bytes: Uint8Array, options: { profile: Uint8Array; intent: 'perceptual' | 'relative'; blackPointCompensation: boolean; preserveBlackAndWhite: boolean }, runOptions: RunOptions = {}): Promise<ColourConvertReport> {
+    return this.submit({ type: 'colour-inspect', bytes, ...options }, runOptions) as Promise<ColourConvertReport>;
+  }
+
   preflight(bytes: Uint8Array, options: PreflightOptions, runOptions: RunOptions = {}): Promise<PreflightReport> {
     return this.submit({ type: 'preflight', bytes, options }, runOptions) as Promise<PreflightReport>;
   }
@@ -186,6 +191,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.inspectHidden(task.bytes, options);
       case 'preflight':
         return inline.preflight(task.bytes, task.options, options);
+      case 'colour-inspect':
+        return inline.inspectColour(task.bytes, task, options);
       case 'pdfa-inspect':
         return inline.inspectPdfa(task.bytes, task.profile, options);
       case 'accessibility-inspect':

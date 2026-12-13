@@ -159,6 +159,7 @@ export type EditOperation =
   | { kind: 'accessibility'; action: import('./accessibility-fix').AccessibilityAction }
   | { kind: 'print'; action: import('./print').PrintAction }
   | { kind: 'pdfa'; action: import('./pdfa-fix').PdfaAction }
+  | { kind: 'colour'; action: import('./colour-convert').ColourAction }
   | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
 
 export interface EditResult {

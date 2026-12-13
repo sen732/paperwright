@@ -12,6 +12,7 @@ import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { PdfaDialog } from './PdfaDialog';
+import { ColourDialog } from './ColourDialog';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
@@ -74,7 +75,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -712,6 +713,7 @@ export function App() {
         onAccessibility={() => setModal({ kind: 'accessibility' })}
         onPreflight={() => setModal({ kind: 'preflight' })}
         onPdfa={() => setModal({ kind: 'pdfa' })}
+        onColour={() => setModal({ kind: 'colour' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
         onStampChoice={(choice) => {
@@ -1165,6 +1167,20 @@ export function App() {
               })
               .catch(() => store.setNotice('The text could not be searched.'));
           }}
+        />
+      )}
+      {modal?.kind === 'colour' && activeId && (
+        <ColourDialog
+          inspect={async (options) => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            return defaultEditRunner().inspectColour(bytes, options);
+          }}
+          apply={async (action) => {
+            const current = viewerState?.currentPage ?? 1;
+            return controller.edit(activeId, { kind: 'colour', action }, (r) => keepPosition(current)(r));
+          }}
+          onClose={() => setModal(null)}
         />
       )}
       {modal?.kind === 'pdfa' && activeId && (

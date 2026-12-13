@@ -27,6 +27,7 @@ import { sanitizeDocument } from './sanitize';
 import { optimizeDocument, presetDpi } from './optimize';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
+import { convertColours } from './colour-convert';
 import { applyPdfaAction, touchXmpModifyDate } from './pdfa-fix';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
@@ -134,6 +135,8 @@ export function describeOperation(op: EditOperation): string {
       return op.action.type === 'set-boxes' ? 'Set page boxes' : op.action.type === 'set-bleed' ? 'Set bleed' : op.action.type === 'add-marks' ? 'Add printer marks' : op.action.type === 'set-trapped' ? 'Set trapped' : 'Set output intent';
     case 'pdfa':
       return 'Prepare for PDF/A';
+    case 'colour':
+      return 'Convert RGB to CMYK';
     case 'accessibility':
       return op.action.type === 'metadata' ? 'Edit accessibility settings' : op.action.type === 'set-alt' ? 'Edit alternative text' : op.action.type === 'retag' ? 'Change tag' : op.action.type === 'reorder' ? 'Change reading order' : 'Repair tags';
     case 'optimize':
@@ -557,6 +560,14 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       // the media box of a touched page may legitimately change; the others must not
       const sizes: Array<{ width: number; height: number } | undefined> = identity.map((i) => (changed.includes(i) || !before[i] ? undefined : { width: before[i].width, height: before[i].height }));
       return { leaves: refs, pageMap: identity, inPlace: true, changed, sizes, warnings };
+    }
+    case 'colour': {
+      const a = op.action;
+      if (!a || typeof a !== 'object' || a.type !== 'rgb-to-cmyk' || !(a.profile instanceof Uint8Array)) throw invalidSelection('no colour conversion was given');
+      const report = convertColours(doc, a);
+      for (const message of report.messages) warnings.push({ code: report.complete ? 'colour' : 'colour-incomplete', message });
+      if (a.setOutputIntent) for (const message of applyPrintAction(doc, { type: 'set-output-intent', standard: 'GTS_PDFX', profile: a.profile, identifier: a.identifier ?? 'CMYK output profile' })) warnings.push({ code: 'colour', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };
     }
     case 'pdfa': {
       if (!op.action || typeof op.action !== 'object') throw invalidSelection('no PDF/A change was given');
