@@ -40,7 +40,7 @@ async function page(content: string | Uint8Array, resources: Record<string, unkn
   const ctx = doc.context;
   const p = doc.addPage([300, 200]);
   p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(typeof content === 'string' ? enc(content) : content)));
-  p.node.set(PDFName.of('Resources'), ctx.obj(resources) as PDFDict);
+  p.node.set(PDFName.of("Resources"), ctx.obj(resources as never) as unknown as PDFDict);
   extra?.(p.node, ctx);
   return doc.save({ useObjectStreams: false });
 }
