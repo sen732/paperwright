@@ -112,6 +112,30 @@ describe('saving keeps the original protection', () => {
     assert.equal(tool('qpdf', ['--check', '--password=upw', '@'], saved).status, 0);
   });
 
+  it('revision 4 with empty /OE and /UE and no /Perms (as qpdf 12 writes it) is saved with exactly those entries', async () => {
+    // Found on Windows with qpdf 12.4.2: the save threw because /OE was present without /Perms.
+    // The shape is made here directly, so the test does not depend on the qpdf version installed.
+    const encrypted = qpdfEncrypt(await plain(), ['--encrypt', 'upw', 'opw', '128', '--use-aes=y', '--']);
+    const doc = await PDFDocument.load(encrypted, { ignoreEncryption: true, updateMetadata: false });
+    const { PDFDict, PDFHexString, PDFName } = await import('pdf-lib');
+    const enc = doc.context.lookup(doc.context.trailerInfo.Encrypt, PDFDict);
+    enc.set(PDFName.of('OE'), PDFHexString.of(''));
+    enc.set(PDFName.of('UE'), PDFHexString.of(''));
+    enc.delete(PDFName.of('Perms'));
+    const original = await doc.save({ useObjectStreams: false });
+    assert.equal(tool('qpdf', ['--check', '--password=upw', '@'], original).status, 0, 'the reshaped original is valid');
+    const before = await entries(original);
+    assert.ok(before.oe && before.oe.length === 0 && before.ue && !before.perms);
+    const opened = await openLike(original, 'opw');
+    const saved = await protectBytes((await applyOperation(opened.bytes, { kind: 'delete', pages: [2] })).bytes, opened.state);
+    const after = await entries(saved);
+    assert.ok(after.oe && after.oe.length === 0, 'empty /OE kept');
+    assert.ok(after.ue && after.ue.length === 0, 'empty /UE kept');
+    assert.equal(after.perms, undefined, 'no /Perms invented');
+    for (const pw of ['upw', 'opw']) assert.equal(tool('qpdf', ['--check', `--password=${pw}`, '@'], saved).status, 0, `check with ${pw}`);
+    assert.equal(tool('pdfinfo', ['-upw', 'upw', '@'], saved).stdout.match(/Pages:\s+(\d+)/)?.[1], '2');
+  });
+
   it('a protection that is not available is refused: nothing is written unprotected', async () => {
     const opened = await openLike(qpdfEncrypt(await plain(), variants[3]![1]), 'upw');
     await assert.rejects(protectBytes(opened.bytes, null), /Nothing was written/);

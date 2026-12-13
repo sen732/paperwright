@@ -118,3 +118,59 @@ Intermittent tests: visual-stability blank frame and crop blank frame were test 
 
 ## Checkpoint: accessibility follow-ups (Linux only)
 Tag creation for untagged PDFs, Link/Form tags, table header associations, passage language (+ script detection), mark-decorative, colour contrast; tests `tests/engine/accessibility-tagging.test.ts`, `tests/browser/accessibility-tag-ui.test.ts`. See docs/PHASE-2-EDITING.md. No PDF/UA claim (no validator offline). Windows pending.
+
+## Checkpoint: Windows Electron acceptance harness, Merged2.pdf text editing (Windows, assistant, 2026-12-13)
+
+First run by the assistant ON WINDOWS (Windows 10 19045, Node 26.13.1, Electron 45.5.0), driving the real Electron window with
+Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs are answered by the test).
+- Reproduced on the owner's Merged2.pdf (temporary copy; the original's SHA-256 is checked unchanged): page 2 has /Rotate 180 with
+  upright calibre content. (1) Its small-capitals paragraphs were cut into 2/4/2-line pieces: HTML small capitals change the line
+  step with each line's box (17.28 / 13.68 / 12.96 pt). (2) On that turned page the editor's baseline/left edges were measured in the
+  turned page, so the editor opened as an 8 px wide, 3085 px tall strip.
+- Fixed: `planBlocks` accepts varying steps in [1.05 x small, 1.3 x full size] for two-size small capitals; block `leading` is the
+  mean line distance; the listing now has `textRotation`, `frameWidth/Height` and `frameRect` per line/block, with `baseline`,
+  `firstLeft`, `bodyLeft` in the page's upright frame; the renderer puts the editor in a `.pw-editframe` turned onto the page.
+- New tests: `tests/engine/edit-text-html-smallcaps.test.ts` (fixture `tests/support/html-small-caps-fixture.ts`, original wording)
+  and `tests/electron/text-edit-windows.electron.ts` (editor overlap/size/line count/turn at device scale 1, 1.25, 1.5 and zoomed,
+  type, apply, save over the file through pw-replace.exe, restart, reopen; checked with qpdf and poppler pdftotext; Merged2 tests
+  run only when `PAPERWRIGHT_MERGED2` names the file). Windows automated: 7/7 pass with the fix, 6/7 fail without it. Page 3 drag
+  selection stays on its line and off the watermark (passed before and after).
+- Windows test tools (user profile, no admin): poppler 26.09.0 `%USERPROFILE%\pw-test-tools\poppler` (SHA-256 7A6F256A... matched the
+  GitHub release digest and the winget manifest); Python 3.12.10 (already installed) used through the venv
+  `%USERPROFILE%\pw-test-tools\pyenv` with fonttools, pillow, pypdf, reportlab and a `python3.exe` copy of the venv launcher; qpdf
+  12.4.2 in Program Files. Put `poppler...\Library\bin`, `pyenv\Scripts` and the qpdf bin on PATH for a run.
+- Windows results with those tools: engine+unit 924 tests, 809 pass, 54 fail, 60 cancelled, 1 skipped; identical failures with and
+  without this change (still open: openssl/tesseract/pdflatex-dependent tests, signatures, redaction corpus, xfdf, optimize...).
+  Existing Electron suite 21/21.
+- Fixed next (Windows-only): Chrome/Edge (Skia) print PDFs with a POSITIVE font /Descent; read signed, text boxes were 8.1 pt for
+  12 pt text (undersized edit boxes; `text-edit-ui` failed 15/31 on Windows). Descent is now always below the baseline
+  (`fonts.ts`); `tests/engine/font-descent-sign.test.ts`; `text-edit-ui` 31/31 on Windows; Electron 24/24; engine failures unchanged.
+- Fixed next: delete/extract/split kept the source's object numbers (5 pages of a 977-page book: ids up to 8985 in 4.9 KB);
+  qpdf 12.4.2 calls that file damaged. `renumberIfSparse` (structure.ts) renumbers 1..n before saving (skipped when encrypted);
+  `tests/engine/renumber-objects.test.ts` (qpdf-independent). Test helper `edit-inspect.ts`: pdf.js 6.5 (the lockfile version)
+  returns `getFieldObjects()` as a Map, so field checks saw no fields on Windows. pikepdf added to the test venv.
+  Windows engine+unit after these: 927 tests, 839 pass, 36 fail, 51 cancelled, 1 skipped; no new failures. `npm run typecheck:react` fails before and after (`EditSession.revision`, App.tsx:342).
+- Fixed next: saving a file protected by qpdf 12 with AES-128 threw (`hex` of undefined): qpdf 12 writes empty /OE and /UE and no
+  /Perms for revision 4, and `encryptDictionary` wrote all three whenever /OE existed. Each is now written only when the original
+  had it (`security/document.ts`); regression test in `encryption-preserve.test.ts` builds that shape itself (qpdf-version
+  independent). Windows engine+unit: 928 tests, 843 pass, 33 fail, 51 cancelled, 1 skipped; the only change is this file 17/17.
+- More real-Electron Windows tests (shared helpers now in `tests/electron/windows-support.ts`):
+  `workflows-windows.electron.ts`: form filling with real clicks and key presses (values read back by pypdf and after a restart);
+  picture drag and corner resize at device scale 1 and 1.5 with Ctrl+Z/Ctrl+Y (poppler `pdftoppm` draws the saved picture where
+  the screen showed it); watermark removal on a fixture (saved pages render pixel-identical to a never-watermarked file, pdftotext
+  identical) and on Merged2.pdf (the "Probably a watermark" CONFIDENTIAL text is ticked by mouse, preview checked, removed on all
+  5 pages, body text unchanged, page 3 drag selection still one line). `native-dialogs-windows.electron.ts`: the real "Unsaved
+  changes" message box answered through Windows UI Automation (`win-dialog.ps1`, built into Windows; task-dialog buttons have
+  no Invoke pattern, so it sends the dialog the button's own WM_COMMAND): Cancel keeps the window and changes, Discard closes and
+  the file is untouched. `closeApp` ends the process if a native prompt would block closing. Electron suite 30/30, twice.
+- `sign-windows.electron.ts`: Sign invisibly in the real app (wrong password refused), the copy saved through the REAL Windows
+  "Save new PDF" dialog (win-dialog.ps1 -FileName: the dialog's lower pane is missing from UI Automation on this Windows 10, so
+  the name is typed into Edit id 1001 with WM_CHAR, since WM_SETTEXT is ignored, and Save id 1 gets BM_CLICK); OpenSSL `cms -verify`
+  over the /ByteRange (whole file) and qpdf check it; a restarted app lists it as intact. Electron suite 31/31, twice.
+- Checkpoint (owner asked to stop here, 2026-12-13). Next: re-run `watermark-removal-ui` with pikepdf; real-Electron tests for
+  bookmarks, crop/resize, annotations, redaction, encryption, undo, large files, crash recovery; remaining engine failures
+  (pdfsig absent, tesseract/pdflatex absent, xfdf-comments, stamps-callouts, watermark, ltv-dss, optimize).
+- Windows limitation: the poppler Windows build has no `pdfsig` (built without NSS), so pdfsig checks in signature, forms-logic and
+  ltv-dss tests fail on Windows for lack of the tool, not of a product defect. OpenSSL 3.5 ships with Git for Windows.
+- Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.
+- Not verified: other readers, real Windows display-scale settings (only Chromium's device scale factor), 90/270-degree pages in the UI.

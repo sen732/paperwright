@@ -227,7 +227,8 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
       decode: (code) => (toUni ? (toUni.get(code) ?? null) : null),
       width: (code) => w.get(code) ?? dw,
       ascent: (numberOf(ctx, descriptor?.get(N('Ascent'))) ?? 780) / 1000,
-      descent: (numberOf(ctx, descriptor?.get(N('Descent'))) ?? -220) / 1000,
+      // Some producers (Skia when Chrome or Edge prints to PDF on Windows) write the descent as a positive number; it is always below the baseline.
+      descent: -Math.abs(numberOf(ctx, descriptor?.get(N('Descent'))) ?? 220) / 1000,
       standardUnembedded: false,
       flags: numberOf(ctx, descriptor?.get(N('Flags'))) ?? 0,
       encode: (text, used) => {
@@ -341,7 +342,8 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
     glyphName: (code) => differences.get(code) ?? (baseName !== null ? (table?.get(code) ?? null) : null),
     width: widthOf,
     ascent: (numberOf(ctx, descriptor?.get(N('Ascent'))) ?? 780) / 1000,
-    descent: (numberOf(ctx, descriptor?.get(N('Descent'))) ?? -220) / 1000,
+    // Some producers (Skia when Chrome or Edge prints to PDF on Windows) write the descent as a positive number; it is always below the baseline.
+    descent: -Math.abs(numberOf(ctx, descriptor?.get(N('Descent'))) ?? 220) / 1000,
     standardUnembedded,
     flags,
     encode: (text, used) => {

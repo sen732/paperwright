@@ -40,6 +40,7 @@ import {
   pageRefKeys,
   pruneFormFields,
   pruneUnreachable,
+  renumberIfSparse,
   remapPageLabels,
   type RefSet,
 } from './structure';
@@ -751,6 +752,7 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     }
     if (!planned.inPlace) remapPageLabels(doc, labelsBefore, planned.pageMap);
     pruneUnreachable(doc);
+    await renumberIfSparse(doc);
 
     progress('Saving the result', 0.65);
     const now = options.now ?? new Date();

@@ -177,7 +177,14 @@ export function planBlocks(lines: readonly TextRun[][]): TextRun[][][] {
     if (ok && current.length >= 2) {
       const first = current[0] as TextRun[];
       const second = current[1] as TextRun[];
-      ok = Math.abs(step - (lineBaseline(first) - lineBaseline(second))) <= 0.12 * unit;
+      const regular = Math.abs(step - (lineBaseline(first) - lineBaseline(second))) <= 0.12 * unit;
+      // Small capitals set as HTML (e-book converters): a line with a full-size capital is taller than one of small letters only,
+      // so the spacing varies from line to line between about 1.2 times the small size and 1.2 times the full size. Steps that all
+      // stay in that range continue the paragraph; a larger one is the gap before the next paragraph.
+      const big = Math.max(...joined.map(em));
+      const htmlLine = (s: number): boolean => s >= 1.05 * unit && s <= 1.3 * big;
+      const steps = [...current, line].slice(1).map((l, i) => lineBaseline([...current, line][i] as TextRun[]) - lineBaseline(l));
+      ok = regular || (!oneSize && steps.every(htmlLine));
     }
     if (ok) ok = fitting([...current, line], unit).size > 0;
     if (ok) current.push(line);
