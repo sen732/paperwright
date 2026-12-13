@@ -11,6 +11,7 @@ import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDi
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
+import { AttachmentsDialog } from './AttachmentsDialog';
 import { PdfaDialog } from './PdfaDialog';
 import { ColourDialog } from './ColourDialog';
 import { TransparencyDialog } from './TransparencyDialog';
@@ -78,7 +79,7 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -825,6 +826,7 @@ export function App() {
         onPdfa={() => setModal({ kind: 'pdfa' })}
         onColour={() => setModal({ kind: 'colour' })}
         onTransparency={() => setModal({ kind: 'transparency' })}
+        onAttachments={() => setModal({ kind: 'attachments' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
         onStampChoice={(choice) => {
@@ -1346,6 +1348,42 @@ export function App() {
             const ok = await controller.edit(activeId, { kind: 'flatten-transparency', pages, dpi, rasters }, (r) => keepPosition(current)(r));
             const done = jobs.length;
             return { ok, messages: ok ? [`Flattened ${done} region${done === 1 ? '' : 's'} on ${report.pages.filter((p) => p.paints.length > 0 && !p.refusal).length} page(s). What changed and what remains is listed in the message above the page. Use Undo to go back.`] : [] };
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'attachments' && activeId && (
+        <AttachmentsDialog
+          list={async () => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            return defaultEditRunner().listAttachments(bytes);
+          }}
+          add={async () => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Files can only be attached in the desktop app.');
+            const picked = await api.pickDataFile();
+            if (picked.canceled) return [];
+            if (!picked.ok) return [`${picked.name}: ${picked.message}`];
+            const current = viewerState?.currentPage ?? 1;
+            const ok = await controller.edit(activeId, { kind: 'attachment-add', name: picked.name, bytes: picked.data, modified: picked.modified }, (r) => keepPosition(current)(r));
+            return ok ? [`Attached ${picked.name}. Use Undo to take it out again.`] : [`${picked.name} could not be attached.`];
+          }}
+          extract={async (ids) => {
+            const api = window.paperwright;
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!api || !bytes) throw new Error('Files can only be saved in the desktop app.');
+            const got = await defaultEditRunner().extractAttachments(bytes, ids);
+            const notes = [...got.problems];
+            for (const f of got.files) if (f.checksumMatches === false) notes.push(`${f.name}: the stored checksum does not match the data (the file may be damaged).`);
+            if (got.files.length === 0) return notes;
+            const r = got.files.length === 1 ? await api.exportFile((got.files[0] as { bytes: Uint8Array }).bytes, (got.files[0] as { name: string }).name) : await api.exportFiles(got.files.map((f) => ({ name: f.name, bytes: f.bytes })), 'Choose a folder for the attachments');
+            if (!r.ok) return r.canceled ? notes : [...notes, r.message || 'The files could not be saved.'];
+            return [`Saved ${r.names.join(', ')}.`, ...notes, ...r.notes];
+          }}
+          remove={async (ids) => {
+            const current = viewerState?.currentPage ?? 1;
+            return controller.edit(activeId, { kind: 'attachment-remove', ids }, (r) => keepPosition(current)(r));
           }}
           onClose={() => setModal(null)}
         />
