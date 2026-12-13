@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -253,3 +253,37 @@ export function assertEditorOnText(v: EditorView, lines: number, turned: boolean
   else assert.equal(v.frameTransform, null, `no turned frame on an unturned page. ${detail}`);
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Native Windows dialogs (Windows UI Automation through win-dialog.ps1)
+
+const dialogScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'win-dialog.ps1');
+
+export interface DialogReport { found: boolean; texts?: string[]; buttons?: string[]; pressed?: string | null; fileName?: string; error?: string; code: number }
+
+/**
+ * Waits for the application's native dialog titled `title` and answers it: presses `button` (a message box), or types `fileName`
+ * into a file dialog and presses its Save/Open button. Resolves with what the dialog showed.
+ */
+export function answerDialog(pid: number, title: string, answer: { button?: string; fileName?: string; timeoutMs?: number }): Promise<DialogReport> {
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', dialogScript, '-ProcessId', String(pid), '-Title', title];
+  if (answer.button) args.push('-Button', answer.button);
+  if (answer.fileName) args.push('-FileName', answer.fileName);
+  if (answer.timeoutMs) args.push('-TimeoutMs', String(answer.timeoutMs));
+  return new Promise((resolve, reject) => {
+    const child = spawn('powershell.exe', args, { windowsHide: true });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+    child.stderr.on('data', (d: Buffer) => (err += d.toString()));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const line = out.trim().split(/\r?\n/).pop() ?? '';
+      try {
+        resolve({ ...(JSON.parse(line) as DialogReport), code: code ?? -1 });
+      } catch {
+        reject(new Error(`win-dialog.ps1 gave no report (exit ${code}): ${out}${err}`));
+      }
+    });
+  });
+}

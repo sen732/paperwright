@@ -153,6 +153,13 @@ Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs 
   changes" message box answered through Windows UI Automation (`win-dialog.ps1`, built into Windows; task-dialog buttons have
   no Invoke pattern, so it sends the dialog the button's own WM_COMMAND): Cancel keeps the window and changes, Discard closes and
   the file is untouched. `closeApp` ends the process if a native prompt would block closing. Electron suite 30/30, twice.
+- `sign-windows.electron.ts`: Sign invisibly in the real app (wrong password refused), the copy saved through the REAL Windows
+  "Save new PDF" dialog (win-dialog.ps1 -FileName: the dialog's lower pane is missing from UI Automation on this Windows 10, so
+  the name is typed into Edit id 1001 with WM_CHAR, since WM_SETTEXT is ignored, and Save id 1 gets BM_CLICK); OpenSSL `cms -verify`
+  over the /ByteRange (whole file) and qpdf check it; a restarted app lists it as intact. Electron suite 31/31, twice.
+- Checkpoint (owner asked to stop here, 2026-12-13). Next: re-run `watermark-removal-ui` with pikepdf; real-Electron tests for
+  bookmarks, crop/resize, annotations, redaction, encryption, undo, large files, crash recovery; remaining engine failures
+  (pdfsig absent, tesseract/pdflatex absent, xfdf-comments, stamps-callouts, watermark, ltv-dss, optimize).
 - Windows limitation: the poppler Windows build has no `pdfsig` (built without NSS), so pdfsig checks in signature, forms-logic and
   ltv-dss tests fail on Windows for lack of the tool, not of a product defect. OpenSSL 3.5 ships with Git for Windows.
 - Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.

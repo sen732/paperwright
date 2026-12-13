@@ -5,39 +5,14 @@
  */
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { buildPdf, helvetica } from '../support/text-edit-fixtures';
-import { capture, closeApp, launch, openFile, sha, suite, waitDirty, type Running } from './windows-support';
+import { answerDialog, capture, closeApp, launch, openFile, sha, suite, waitDirty, type Running } from './windows-support';
 
-const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'win-dialog.ps1');
 const windowsOnly = process.platform === 'win32' ? suite : { skip: 'SKIPPED: native Windows dialogs (Windows only)' };
-
-interface DialogReport { found: boolean; texts?: string[]; buttons?: string[]; pressed?: string | null; code: number }
-
-/** Waits for the dialog titled `title` of the application and presses `button` (Windows UI Automation). */
-function answerDialog(pid: number, title: string, button: string): Promise<DialogReport> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-ProcessId', String(pid), '-Title', title, '-Button', button], { windowsHide: true });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d: Buffer) => (out += d.toString()));
-    child.stderr.on('data', (d: Buffer) => (err += d.toString()));
-    child.on('error', reject);
-    child.on('close', (code) => {
-      const line = out.trim().split(/\r?\n/).pop() ?? '';
-      try {
-        resolve({ ...(JSON.parse(line) as DialogReport), code: code ?? -1 });
-      } catch {
-        reject(new Error(`win-dialog.ps1 gave no report (exit ${code}): ${out}${err}`));
-      }
-    });
-  });
-}
 
 /** Asks the main process to close the window, as the title bar's X does (the close handler runs; nothing is awaited here). */
 function requestClose(run: Running): Promise<unknown> {
@@ -71,7 +46,7 @@ describe('real Electron on Windows: the native "Unsaved changes" dialog', window
 
       // Close; the main process asks. Cancel.
       const closing = requestClose(r);
-      const cancel = await answerDialog(pid, 'Unsaved changes', 'Cancel');
+      const cancel = await answerDialog(pid, 'Unsaved changes', { button: 'Cancel' });
       assert.equal(cancel.code, 0, `the dialog was found and Cancel pressed: ${JSON.stringify(cancel)}`);
       assert.ok(cancel.texts?.some((t) => /unsaved changes/i.test(t)), `it says there are unsaved changes: ${JSON.stringify(cancel.texts)}`);
       assert.ok(cancel.buttons?.some((b) => b.startsWith('Discard changes and close')), `it offers to discard: ${JSON.stringify(cancel.buttons)}`);
@@ -82,7 +57,7 @@ describe('real Electron on Windows: the native "Unsaved changes" dialog', window
       // Close again and discard: the application ends and nothing was written.
       const exited = new Promise<void>((resolve) => r.app.process().once('exit', () => resolve()));
       void requestClose(r);
-      const discard = await answerDialog(pid, 'Unsaved changes', 'Discard changes and close');
+      const discard = await answerDialog(pid, 'Unsaved changes', { button: 'Discard changes and close' });
       assert.equal(discard.code, 0, `Discard pressed: ${JSON.stringify(discard)}`);
       await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error('the application did not exit after Discard')), 20_000))]);
     });
