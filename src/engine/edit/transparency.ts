@@ -72,6 +72,8 @@ export interface PageTransparency {
   refusal: string | null;
   /** Operations in the page content that set transparency (kept for rewriting). */
   stateOps: Array<{ streamIndex: number; s: number; e: number; name: string }>;
+  /** Paint operations that are NOT transparent (they stay as they are), with their generous bounds: what can end up under a flattened picture. */
+  opaque: Array<{ kind: PaintKind; streamIndex: number; e: number; box: TransparentPaint['box'] }>;
 }
 
 export interface TransparencyReport {
@@ -189,7 +191,7 @@ interface GState {
 function scanPage(doc: PDFDocument, pageIndex: number, memo: Map<string, boolean>): PageTransparency {
   const ctx = doc.context;
   const leaf = doc.getPages()[pageIndex]?.node as PDFDict;
-  const result: PageTransparency = { page: pageIndex, paints: [], regions: [], refusal: null, stateOps: [] };
+  const result: PageTransparency = { page: pageIndex, paints: [], regions: [], refusal: null, stateOps: [], opaque: [] };
   let streams: ContentStream[];
   try {
     streams = pageContentStreams(ctx, leaf);
@@ -245,7 +247,10 @@ function scanPage(doc: PDFDocument, pageIndex: number, memo: Map<string, boolean
         return;
       }
       const record = (kind: PaintKind, box: TransparentPaint['box'], reasons: string[], textMode = 0): void => {
-        if (reasons.length === 0) return;
+        if (reasons.length === 0) {
+          if (result.opaque.length < 50_000) result.opaque.push({ kind, streamIndex, e: op.e, box });
+          return;
+        }
         if (result.paints.length + pending.length >= MAX_PAINTS) {
           bad = 'the page has too many transparent objects';
           return;
@@ -597,6 +602,28 @@ function tidyResources(ctx: PDFContext, resources: PDFDict, streams: ReadonlyArr
   return changed;
 }
 
+/**
+ * What stays in the file underneath the pictures. Flattening does not remove anything that was painted before a picture: opaque text,
+ * pictures and shapes that overlap a flattened region stay in the page content, covered by the opaque picture laid over them
+ * (so they print once, as before, and look the same), but they remain in the file and text among them can still be found and copied.
+ * The count is generous: it counts everything whose bounds touch a region, whether or not the picture really hides it.
+ */
+function concealed(plan: PageTransparency, streamCount: number): string[] {
+  void streamCount;
+  const kinds = { text: 0, picture: 0, shape: 0 };
+  for (const o of plan.opaque) {
+    const inside = plan.regions.some((r) => (o.streamIndex < r.cutStream || (o.streamIndex === r.cutStream && o.e <= r.cutAt)) && o.box.x0 < r.box.x1 && o.box.x1 > r.box.x0 && o.box.y0 < r.box.y1 && o.box.y1 > r.box.y0);
+    if (!inside) continue;
+    if (o.kind === 'text') kinds.text++;
+    else if (o.kind === 'path' || o.kind === 'shading') kinds.shape++;
+    else kinds.picture++;
+  }
+  const n = kinds.text + kinds.picture + kinds.shape;
+  if (n === 0) return [];
+  const parts = [kinds.text ? `${kinds.text} piece${kinds.text === 1 ? '' : 's'} of text` : '', kinds.picture ? `${kinds.picture} picture${kinds.picture === 1 ? '' : 's'} or form${kinds.picture === 1 ? '' : 's'}` : '', kinds.shape ? `${kinds.shape} shape${kinds.shape === 1 ? '' : 's'}` : ''].filter(Boolean);
+  return [`Page ${plan.page + 1}: up to ${parts.join(', ')} that overlap${n === 1 ? 's' : ''} a flattened area ${n === 1 ? 'is' : 'are'} still in the file underneath the new picture. ${kinds.text ? 'Text among them can still be found by search and copied. ' : ''}Flattening covers content; it does not remove or sanitize it, and it is not redaction.`];
+}
+
 export function flattenTransparency(doc: PDFDocument, options: { pages: number[] | null; dpi: number; rasters: readonly FlattenRaster[] }): FlattenResult {
   const ctx = doc.context;
   const report = inspectTransparency(doc, { pages: options.pages, dpi: options.dpi });
@@ -681,6 +708,7 @@ export function flattenTransparency(doc: PDFDocument, options: { pages: number[]
     const px = plan.regions.reduce((n, r) => n + r.width * r.height, 0);
     const reasons = [...new Set(plan.paints.flatMap((p) => p.reasons))].join(', ');
     messages.push(`Page ${plan.page + 1}: ${plan.paints.length} transparent object${plan.paints.length === 1 ? '' : 's'} (${reasons}) now ${plan.regions.length === 1 ? 'a picture' : `${plan.regions.length} pictures`} of ${plan.regions.map((r) => `${r.width}×${r.height} px at ${r.dpi} dpi`).join(', ')} (${(px / 1e6).toFixed(2)} megapixels).`);
+    messages.push(...concealed(plan, streams.length));
     const lowered = plan.regions.filter((r) => r.dpi < Math.floor(options.dpi));
     if (lowered.length > 0) messages.push(`Page ${plan.page + 1}: ${lowered.length} region${lowered.length === 1 ? ' was' : 's were'} kept to ${lowered[0]?.dpi} dpi to stay a usable size.`);
   }

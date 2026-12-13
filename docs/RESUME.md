@@ -213,3 +213,6 @@ Transparency flattening: `src/engine/edit/transparency.ts`, `TransparencyDialog`
 - Fix (owner report, Windows, 24a47c3): the selected object seemed to disappear because the live preview was on by default and
   laid over the page. The preview is now off by default, reset on each selection and drawn in the panel; opaque upright unmarked
   objects get a "does not look like a watermark" hint. Browser regression at device scales 1 and 1.5.
+
+## Checkpoint: CMYK coverage extension and concealed-content report (Linux only, 2026-12-13)
+Converted now: CalRGB, annotation /C /IC /MK and /DA strings, unfiltered inline RGB pictures, axial/radial shadings (sampled ramp), baseline JPEG (own decoder `colour/jpeg.ts`, lossless CMYK output). Still reported and left: progressive/JPX images, mesh/function shadings, uncoloured patterns, compressed inline pictures, soft-mask groups. Flatten report now states what remains underneath (covered, not removed; not redaction). Tests: `colour-coverage.test.ts`, `transparency.test.ts` (11). Windows: nothing verified.

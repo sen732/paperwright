@@ -138,3 +138,41 @@ describe('flattening', () => {
     await assert.rejects(() => applyOperation(src, { kind: 'flatten-transparency', pages: [0], dpi: 150, rasters: bad }), /pixels, not/);
   });
 });
+
+describe('what stays underneath a flattened area', () => {
+  const covered = async (): Promise<Uint8Array> => {
+    const { StandardFonts, PDFName: Name } = await import('pdf-lib');
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const ctx = doc.context;
+    const font = doc.embedStandardFont(StandardFonts.Helvetica);
+    const page = doc.addPage([300, 200]);
+    const content = 'BT /F1 18 Tf 60 100 Td (UNDERNEATH-WORD) Tj ET\nq 0 0.4 0 rg 50 90 200 40 re f Q\nq /A50 gs 1 0 0 rg 40 80 220 60 re f Q\nBT /F1 12 Tf 20 20 Td (elsewhere) Tj ET';
+    page.node.set(Name.of('Contents'), ctx.register(ctx.flateStream(new TextEncoder().encode(content))));
+    page.node.set(Name.of('Resources'), ctx.obj({ Font: { F1: font.ref }, ExtGState: { A50: { Type: 'ExtGState', ca: 0.5 } } }) as never);
+    return doc.save({ useObjectStreams: false });
+  };
+
+  it('says that covered text and shapes are still in the file, that flattening is not removal, and the text really is still extractable', async () => {
+    const src = await covered();
+    const out = await flattenWithPoppler(src, null, 150);
+    const text = out.messages.join('\n');
+    assert.match(text, /1 piece of text, 1 shape/);
+    assert.match(text, /still in the file underneath the new picture/);
+    assert.match(text, /does not remove or sanitize/);
+    assert.match(text, /not redaction/);
+    qpdfOk(out.bytes);
+    // the claim is true: the covered word is still found by an independent extractor, once
+    const found = extractedText(out.bytes);
+    assert.equal(found.split('UNDERNEATH-WORD').length - 1, 1, found);
+    assert.match(found, /elsewhere/);
+    // and the picture really does hide it from the eye: rendered pixels where the word was match the original render
+    const a = render(src, 0, 100);
+    const b = render(out.bytes, 0, 100);
+    assert.ok(compare(a, b, 100).share < 0.01);
+  });
+
+  it('says nothing about hidden content when nothing overlaps', async () => {
+    const out = await flattenWithPoppler(await transparencyDoc(), [2], 100);
+    assert.doesNotMatch(out.messages.join('\n'), /still in the file underneath/);
+  });
+});
