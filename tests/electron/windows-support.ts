@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
@@ -108,7 +109,12 @@ export async function launch(scale = 1): Promise<Running> {
   if (scale !== 1) args.unshift(`--force-device-scale-factor=${scale}`);
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   if (process.env.PAPERWRIGHT_ELECTRON_NO_SANDBOX === '1' || asRoot) args.unshift('--no-sandbox');
+  // Its own profile folder for every launch: the tests never share settings with, or hold the single-instance lock of, a
+  // Paperwright the owner has open on the same PC (a second instance would quit and bring the owner's window forward).
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-electron-profile-'));
+  args.unshift(`--user-data-dir=${profile}`);
   const app = await electron.launch({ args, timeout: 60_000 });
+  app.once('close', () => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const window = await app.firstWindow();
   const problems: string[] = [];
   window.on('console', (m) => {
