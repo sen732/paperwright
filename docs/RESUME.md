@@ -140,5 +140,11 @@ Playwright's `_electron` (mouse and keyboard; only the native open/save dialogs 
   `tests/engine/renumber-objects.test.ts` (qpdf-independent). Test helper `edit-inspect.ts`: pdf.js 6.5 (the lockfile version)
   returns `getFieldObjects()` as a Map, so field checks saw no fields on Windows. pikepdf added to the test venv.
   Windows engine+unit after these: 927 tests, 839 pass, 36 fail, 51 cancelled, 1 skipped; no new failures. `npm run typecheck:react` fails before and after (`EditSession.revision`, App.tsx:342).
+- Fixed next: saving a file protected by qpdf 12 with AES-128 threw (`hex` of undefined): qpdf 12 writes empty /OE and /UE and no
+  /Perms for revision 4, and `encryptDictionary` wrote all three whenever /OE existed. Each is now written only when the original
+  had it (`security/document.ts`); regression test in `encryption-preserve.test.ts` builds that shape itself (qpdf-version
+  independent). Windows engine+unit: 928 tests, 843 pass, 33 fail, 51 cancelled, 1 skipped; the only change is this file 17/17.
+- Windows limitation: the poppler Windows build has no `pdfsig` (built without NSS), so pdfsig checks in signature, forms-logic and
+  ltv-dss tests fail on Windows for lack of the tool, not of a product defect. OpenSSL 3.5 ships with Git for Windows.
 - Branch: `dev/windows-acceptance` (from `dev/phase2-editing-continuation` 575a7c5), so the Linux development branch is not touched.
 - Not verified: other readers, real Windows display-scale settings (only Chromium's device scale factor), 90/270-degree pages in the UI.

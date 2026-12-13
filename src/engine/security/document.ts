@@ -96,7 +96,11 @@ function encryptDictionary(ctx: PDFContext, info: EncryptionInfo): PDFDict {
     P: info.p,
     O: PDFHexString.of(hex(info.o)),
     U: PDFHexString.of(hex(info.u)),
-    ...(info.oe ? { OE: PDFHexString.of(hex(info.oe)), UE: PDFHexString.of(hex(info.ue as Uint8Array)), Perms: PDFHexString.of(hex(info.perms as Uint8Array)) } : {}),
+    // Each written only when the original had it: qpdf 12 writes empty /OE and /UE (and no
+    // /Perms) even for revision 4, so the three entries are not always present together.
+    ...(info.oe ? { OE: PDFHexString.of(hex(info.oe)) } : {}),
+    ...(info.ue ? { UE: PDFHexString.of(hex(info.ue)) } : {}),
+    ...(info.perms ? { Perms: PDFHexString.of(hex(info.perms)) } : {}),
   };
   if (info.v >= 4) {
     const cf: Record<string, unknown> = {};
