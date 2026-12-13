@@ -41,6 +41,8 @@ export interface StampSpec {
   batesSuffix: string;
   batesStart: number;
   batesDigits: number;
+  /** Pages (0-based, ascending) that are numbered one after another from `batesStart`; without it the number follows the page's place in the document. */
+  batesPages?: number[];
   /** New text typed by the reader (not a header, footer or watermark): its font is named so that the page reader lists it as ordinary, editable text. */
   editable?: boolean;
 }

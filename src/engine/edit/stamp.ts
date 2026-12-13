@@ -32,6 +32,7 @@ export function validateStamp(spec: StampSpec): void {
   if (!Number.isInteger(spec.pageNumberStart) || spec.pageNumberStart < -99999 || spec.pageNumberStart > 999999) throw fail('the first page number is not valid');
   if (!Number.isInteger(spec.batesDigits) || spec.batesDigits < 1 || spec.batesDigits > 12) throw fail('the Bates number length must be 1 to 12 digits');
   if (!Number.isInteger(spec.batesStart) || spec.batesStart < 0 || spec.batesStart > 999999999) throw fail('the Bates start is not valid');
+  if (spec.batesPages && (!Array.isArray(spec.batesPages) || spec.batesPages.some((v, i, a) => !Number.isInteger(v) || v < 0 || (i > 0 && v <= (a[i - 1] as number))))) throw fail('the Bates page list is not valid');
 }
 
 function roman(n: number): string {
@@ -43,10 +44,33 @@ function roman(n: number): string {
   return out;
 }
 
+/** The Bates number of the page at this 0-based place in the document, as written on it. */
+export function batesLabel(spec: StampSpec, index: number): string {
+  let n = index;
+  if (spec.batesPages) {
+    // numbered one after another: the place of this page among the numbered ones (binary search; the list is ascending)
+    let lo = 0;
+    let hi = spec.batesPages.length - 1;
+    n = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const v = spec.batesPages[mid] as number;
+      if (v === index) {
+        n = mid;
+        break;
+      }
+      if (v < index) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    if (n < 0) throw fail('a page that is not in the Bates page list was numbered');
+  }
+  return `${spec.batesPrefix}${String(spec.batesStart + n).padStart(spec.batesDigits, '0')}${spec.batesSuffix}`;
+}
+
 /** Replaces {page} {pages} {roman} {date} {bates}. `index` is the page's place in the whole document (0-based). */
 export function expandTokens(spec: StampSpec, index: number, total: number): string {
   const page = spec.pageNumberStart + index;
-  const bates = `${spec.batesPrefix}${String(spec.batesStart + index).padStart(spec.batesDigits, '0')}${spec.batesSuffix}`;
+  const bates = batesLabel(spec, index);
   return spec.text
     .replaceAll('{pages}', String(total))
     .replaceAll('{page}', String(page))
