@@ -266,14 +266,14 @@ export function hexString(bytes: Uint8Array): string {
   return `${out}>`;
 }
 
-export function replaceRanges(source: Uint8Array, edits: Array<{ s: number; e: number; text: string }>): Uint8Array {
+export function replaceRanges(source: Uint8Array, edits: Array<{ s: number; e: number; text: string; bytes?: Uint8Array }>): Uint8Array {
   const sorted = [...edits].sort((a, b) => a.s - b.s);
   const parts: Uint8Array[] = [];
   const enc = new TextEncoder();
   let at = 0;
   for (const edit of sorted) {
     if (edit.s < at || edit.e < edit.s) throw new ContentSyntaxError('overlapping edits', edit.s);
-    parts.push(source.subarray(at, edit.s), enc.encode(edit.text));
+    parts.push(source.subarray(at, edit.s), edit.bytes ?? enc.encode(edit.text));
     at = edit.e;
   }
   parts.push(source.subarray(at));

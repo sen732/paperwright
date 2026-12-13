@@ -40,7 +40,7 @@ function writer(): { bytes: number[]; u32(v: number): void; u16(v: number): void
   };
 }
 
-function xyzTag(x: number, y: number, z: number): number[] {
+export function xyzTag(x: number, y: number, z: number): number[] {
   const w = writer();
   w.str('XYZ ');
   w.pad(4);
@@ -60,7 +60,7 @@ function curveTag(): number[] {
   return w.bytes;
 }
 
-function descTag(text: string): number[] {
+export function descTag(text: string): number[] {
   const w = writer();
   w.str('desc');
   w.pad(4);
@@ -75,7 +75,7 @@ function descTag(text: string): number[] {
   return w.bytes;
 }
 
-function textTag(text: string): number[] {
+export function textTag(text: string): number[] {
   const w = writer();
   w.str('text');
   w.pad(4);
@@ -99,6 +99,12 @@ export function generatedSrgbProfile(): Uint8Array {
   ];
   const trc = curveTag();
   tags.push(['rTRC', trc], ['gTRC', trc], ['bTRC', trc]);
+  cached = assembleProfile(tags);
+  return cached;
+}
+
+/** A display RGB profile (v2, matrix/TRC) from the given tags; gamma tags with identical bytes are stored once. */
+export function assembleProfile(tags: Array<[string, number[]]>): Uint8Array {
   // gamma tags share one curve (identical offsets), as profile makers do
   const tableSize = 12 * tags.length;
   let offset = 128 + 4 + tableSize;
@@ -155,6 +161,5 @@ export function generatedSrgbProfile(): Uint8Array {
   const out = new Uint8Array(total);
   out.set(w.bytes, 0);
   out.set(body, 128 + 4 + tableSize);
-  cached = out;
   return out;
 }

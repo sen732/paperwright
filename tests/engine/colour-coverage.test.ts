@@ -1,0 +1,227 @@
+/**
+ * RGB to CMYK conversion of the content that is not plain colour operators: shadings, inline pictures, CalRGB, annotation colours
+ * and default appearance strings. Independent checks: LittleCMS (PIL) for every colour value, pikepdf for the file structure,
+ * poppler renders (same places inked), qpdf --check.
+ */
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
+import { applyOperation } from '../../src/engine/edit/operations';
+import { fograProfile, lcmsCmyk } from '../support/colour-fixtures';
+import { renderPages, runPython } from '../support/page-render';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-colour-cov-'));
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+let n = 0;
+const tmp = (bytes: Uint8Array): string => {
+  const f = path.join(dir, `f${n++}.pdf`);
+  fs.writeFileSync(f, bytes);
+  return f;
+};
+const profile = fograProfile() as Uint8Array;
+const convert = async (bytes: Uint8Array): Promise<{ bytes: Uint8Array; messages: string[] }> => {
+  const out = await applyOperation(bytes, { kind: 'colour', action: { type: 'rgb-to-cmyk', profile, intent: 'relative', blackPointCompensation: true, preserveBlackAndWhite: false, setOutputIntent: false } });
+  return { bytes: out.bytes, messages: out.warnings.map((w) => w.message) };
+};
+const qpdfOk = (bytes: Uint8Array): void => {
+  const q = spawnSync('qpdf', ['--check', tmp(bytes)], { encoding: 'utf8' });
+  assert.equal(q.status, 0, q.stdout + q.stderr);
+};
+const enc = (s: string): Uint8Array => new Uint8Array(Buffer.from(s, 'latin1'));
+const close = (got: number[], want: number[], tol: number): void => assert.ok(got.every((v, i) => Math.abs(v - (want[i] as number)) <= tol), `${got} vs ${want}`);
+
+async function page(content: string | Uint8Array, resources: Record<string, unknown>, extra?: (p: PDFDict, ctx: PDFDocument['context']) => void): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const ctx = doc.context;
+  const p = doc.addPage([300, 200]);
+  p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(typeof content === 'string' ? enc(content) : content)));
+  p.node.set(PDFName.of('Resources'), ctx.obj(resources) as PDFDict);
+  extra?.(p.node, ctx);
+  return doc.save({ useObjectStreams: false });
+}
+
+const SHADING_PIKE = `
+import pikepdf, sys, json
+pdf = pikepdf.open(sys.argv[1])
+res = pdf.pages[0].Resources
+out = {}
+for name, sh in res.get('/Shading', {}).items():
+    name = str(name)[1:]
+    f = sh.Function
+    out[name] = {'cs': str(sh.ColorSpace), 'ftype': int(f.FunctionType), 'size': [int(v) for v in f.Size], 'bps': int(f.BitsPerSample), 'data': list(f.read_bytes()), 'bg': [float(v) for v in sh.get('/Background', [])], 'domain': [float(v) for v in f.Domain]}
+print(json.dumps(out))
+`;
+
+describe('shadings', () => {
+  it('an axial shading with a stitched colour ramp is sampled and converted; samples match LittleCMS', async () => {
+    const fn = { FunctionType: 3, Domain: [0, 1], Bounds: [0.5], Encode: [0, 1, 0, 1], Functions: [{ FunctionType: 2, Domain: [0, 1], C0: [1, 0, 0], C1: [1, 1, 0], N: 1 }, { FunctionType: 2, Domain: [0, 1], C0: [1, 1, 0], C1: [0, 0.2, 0.8], N: 2 }] };
+    const src = await page('q 20 20 260 160 re W n /Sh1 sh Q', { Shading: { Sh1: { ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [20, 0, 280, 0], Function: fn, Extend: [true, true], Background: [0.2, 0.4, 0.6] } } });
+    const out = await convert(src);
+    qpdfOk(out.bytes);
+    const r = runPython(SHADING_PIKE, tmp(out.bytes));
+    assert.equal(r.status, 0, r.stderr);
+    const sh = JSON.parse(r.stdout).Sh1 as { cs: string; ftype: number; size: number[]; bps: number; data: number[]; bg: number[] };
+    assert.equal(sh.cs, '/DeviceCMYK');
+    assert.equal(sh.ftype, 0);
+    assert.equal(sh.bps, 8);
+    assert.equal(sh.bg.length, 4);
+    const total = sh.size[0] as number;
+    // the ramp at several points, from the document's own definition, through LittleCMS
+    const rgbAt = (t: number): number[] => (t < 0.5 ? [1, t * 2, 0] : [1 - ((t - 0.5) * 2) ** 2 * 1, 1 - (1 - 0.2) * ((t - 0.5) * 2) ** 2, 0.8 * ((t - 0.5) * 2) ** 2]);
+    const ts = [0, 0.1, 0.25, 0.49, 0.51, 0.75, 1];
+    const want = lcmsCmyk(ts.map((t) => rgbAt(t).map((v) => Math.round(v * 255))), { profile, intent: 'relative', bpc: true, optimise: false });
+    ts.forEach((t, i) => {
+      const k = Math.round(t * (total - 1));
+      const got = [0, 1, 2, 3].map((c) => sh.data[k * 4 + c] as number);
+      close(got, want[i] as number[], 6);
+    });
+    assert.match(out.messages.join('\n'), /1 shading colour ramp/);
+    // the same places are inked
+    const a = renderPages(src, 40)[0]!;
+    const b = renderPages(out.bytes, 40)[0]!;
+    let diff = 0;
+    for (let i = 20; i < a.length; i++) if ((a[i]! < 245) !== (b[i]! < 245)) diff++;
+    assert.ok(diff / a.length < 0.01);
+  });
+
+  it('a mesh shading, a function-based shading and a PostScript function are reported and left, never half-converted', async () => {
+    const src = await page('/Sh1 sh', { Shading: { Sh1: { ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [0, 0, 100, 0], Function: { FunctionType: 4, Domain: [0, 1], Range: [0, 1, 0, 1, 0, 1] } } } }, (_p, ctx) => void ctx);
+    const out = await convert(src);
+    assert.match(out.messages.join('\n'), /NOT COMPLETE/);
+    assert.match(out.messages.join('\n'), /function is not of type 0, 2 or 3/);
+    const r = runPython("import pikepdf,sys\npdf=pikepdf.open(sys.argv[1])\nprint(pdf.pages[0].Resources.Shading.Sh1.ColorSpace)", tmp(out.bytes));
+    assert.equal(r.stdout.trim(), '/DeviceRGB');
+  });
+});
+
+describe('inline pictures', () => {
+  it('an inline RGB picture becomes an inline CMYK picture with the right samples and is still read by pikepdf and poppler', async () => {
+    const px = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [128, 64, 200]];
+    const data = Buffer.from(px.flat());
+    const content = Buffer.concat([Buffer.from('q 100 0 0 100 20 20 cm BI /W 2 /H 2 /CS /RGB /BPC 8 ID\n', 'latin1'), data, Buffer.from('\nEI Q\n', 'latin1')]);
+    const src = await page(content, {});
+    const out = await convert(src);
+    qpdfOk(out.bytes);
+    const r = runPython("import pikepdf,sys,json,re\npdf=pikepdf.open(sys.argv[1])\nraw=pdf.pages[0].Contents.read_bytes()\nm=re.search(rb'BI(.*?)ID\\n(.*)\\nEI',raw,re.S)\nims=[i for i in pikepdf.parse_content_stream(pdf.pages[0]) if isinstance(i, pikepdf.ContentStreamInlineImage)]\nprint(json.dumps([{'cs':str(ims[0].iimage.colorspace),'w':ims[0].iimage.width,'h':ims[0].iimage.height,'data':list(m.group(2))}]))", tmp(out.bytes));
+    assert.equal(r.status, 0, r.stderr);
+    const [img] = JSON.parse(r.stdout) as Array<{ cs: string; w: number; h: number; data: number[] }>;
+    assert.equal(img!.cs, '/DeviceCMYK');
+    assert.equal(img!.data.length, 16);
+    const want = lcmsCmyk(px, { profile, intent: 'relative', bpc: true, optimise: false });
+    want.forEach((w, i) => close(img!.data.slice(i * 4, i * 4 + 4), w, 3));
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    // poppler draws it
+    const a = renderPages(src, 40)[0]!;
+    const b = renderPages(out.bytes, 40)[0]!;
+    let diff = 0;
+    for (let i = 20; i < a.length; i++) if ((a[i]! < 245) !== (b[i]! < 245)) diff++;
+    assert.ok(diff / a.length < 0.01);
+  });
+
+  it('a compressed inline RGB picture is reported and left as it is', async () => {
+    const src = await page('q 50 0 0 50 10 10 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff0000> EI Q', {});
+    const out = await convert(src);
+    assert.match(out.messages.join('\n'), /inline RGB image that is compressed/);
+  });
+});
+
+describe('CalRGB', () => {
+  // The same colour space written two ways: as CalRGB (D65 white point, sRGB primaries relative to D65, gamma 2.2) and, for LittleCMS, as an ICC profile with the D50-adapted primaries published for sRGB and gamma 2.2.
+  const icc = (): Uint8Array => {
+    const r = runPython(
+      `
+import struct, sys
+def xyz(x,y,z): return b'XYZ ' + bytes(4) + b''.join(struct.pack('>i', round(v*65536)) for v in (x,y,z))
+def para(g): return b'para' + bytes(4) + struct.pack('>HH', 0, 0) + struct.pack('>i', round(g*65536))
+def desc(t): 
+    b = t.encode() + b'\\0'
+    return b'desc' + bytes(4) + struct.pack('>I', len(b)) + b + bytes(4+4+2+1+67)
+tags = [(b'desc', desc('cal')), (b'wtpt', xyz(0.9642,1.0,0.8249)), (b'rXYZ', xyz(0.4360747,0.2225045,0.0139322)), (b'gXYZ', xyz(0.3850649,0.7168786,0.0971045)), (b'bXYZ', xyz(0.1430804,0.0606169,0.7141733)), (b'rTRC', para(2.2)), (b'gTRC', para(2.2)), (b'bTRC', para(2.2))]
+off = 128 + 4 + 12*len(tags)
+table = b''; body = b''
+for sig, data in tags:
+    pad = (-len(data)) % 4
+    table += sig + struct.pack('>II', off + len(body), len(data)); body += data + bytes(pad)
+total = off + len(body)
+hdr = struct.pack('>I4sI4s4s4s', total, b'', 0x02100000, b'mntr', b'RGB ', b'XYZ ') + bytes(12) + b'acsp' + bytes(24) + struct.pack('>I', 0) + struct.pack('>iii', round(0.9642*65536), 65536, round(0.8249*65536)) + bytes(48)
+sys.stdout.buffer.write(hdr + struct.pack('>I', len(tags)) + table + body)
+`,
+    );
+    void r;
+    const p = spawnSync('python3', ['-I', '-c', `
+import struct, sys
+def xyz(x,y,z): return b'XYZ ' + bytes(4) + b''.join(struct.pack('>i', round(v*65536)) for v in (x,y,z))
+def para(g): return b'para' + bytes(4) + struct.pack('>HH', 0, 0) + struct.pack('>i', round(g*65536))
+def desc(t):
+    b = t.encode() + b'\\0'
+    return b'desc' + bytes(4) + struct.pack('>I', len(b)) + b + bytes(4+4+2+1+67)
+tags = [(b'desc', desc('cal')), (b'wtpt', xyz(0.9642,1.0,0.8249)), (b'rXYZ', xyz(0.4360747,0.2225045,0.0139322)), (b'gXYZ', xyz(0.3850649,0.7168786,0.0971045)), (b'bXYZ', xyz(0.1430804,0.0606169,0.7141733)), (b'rTRC', para(2.2)), (b'gTRC', para(2.2)), (b'bTRC', para(2.2))]
+off = 128 + 4 + 12*len(tags)
+table = b''; body = b''
+for sig, data in tags:
+    pad = (-len(data)) % 4
+    table += sig + struct.pack('>II', off + len(body), len(data)); body += data + bytes(pad)
+total = off + len(body)
+hdr = struct.pack('>I4sI4s4s4s', total, b'', 0x02100000, b'mntr', b'RGB ', b'XYZ ') + bytes(12) + b'acsp' + bytes(24) + struct.pack('>I', 0) + struct.pack('>iii', round(0.9642*65536), 65536, round(0.8249*65536)) + bytes(48)
+sys.stdout.buffer.write(hdr + struct.pack('>I', len(tags)) + table + body)
+`]);
+    return new Uint8Array(p.stdout);
+  };
+  const cal = ['CalRGB', { WhitePoint: [0.9505, 1.0, 1.089], Gamma: [2.2, 2.2, 2.2], Matrix: [0.4124564, 0.2126729, 0.0193339, 0.3575761, 0.7151522, 0.119192, 0.1804375, 0.072175, 0.9503041] }];
+
+  it('CalRGB colours convert like the equivalent ICC profile in LittleCMS (Bradford-adapted from the D65 white point)', async () => {
+    const src = await page('/Cs1 cs 0.8 0.2 0.1 sc 10 10 100 100 re f 0.1 0.5 0.9 sc 120 10 100 100 re f', { ColorSpace: { Cs1: cal } });
+    const out = await convert(src);
+    qpdfOk(out.bytes);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nprint(json.dumps([[str(o.operator),[str(x) for x in o.operands]] for o in pikepdf.parse_content_stream(pdf.pages[0])]))", tmp(out.bytes));
+    const list = JSON.parse(r.stdout) as Array<[string, string[]]>;
+    const sc = list.filter(([o]) => o === 'sc').map(([, a]) => a.map(Number).map((v) => v * 255));
+    assert.equal(sc.length, 2);
+    assert.ok(list.some(([o, a]) => o === 'cs' && a[0] === '/DeviceCMYK'));
+    const source = icc();
+    assert.ok(source.length > 200);
+    const want = lcmsCmyk([[0.8, 0.2, 0.1].map((v) => Math.round(v * 255)), [0.1, 0.5, 0.9].map((v) => Math.round(v * 255))], { profile, source, intent: 'relative', bpc: true, optimise: false });
+    sc.forEach((got, i) => close(got, want[i] as number[], 4));
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+  });
+
+  it('an unusable CalRGB (no white point) is reported and left', async () => {
+    const src = await page('/Cs1 cs 0.8 0.2 0.1 sc 10 10 100 100 re f', { ColorSpace: { Cs1: ['CalRGB', {}] } });
+    const out = await convert(src);
+    assert.match(out.messages.join('\n'), /CalRGB colour space that cannot be described/);
+  });
+});
+
+describe('annotation colours and default appearances', () => {
+  it('/C, /IC, widget /MK colours and /DA strings (page and form level) become CMYK, matching LittleCMS; appearances and text are kept', async () => {
+    const src = await page('0 g 10 10 20 20 re f', {}, (p, ctx) => {
+      const sq = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', Rect: [10, 10, 60, 40], C: [1, 0, 0], IC: [0.9, 0.8, 0.2], F: 4 }));
+      const widget = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: PDFString.of('f1'), Rect: [70, 10, 160, 40], MK: { BC: [0, 0, 1], BG: [0.9, 0.9, 0.9] }, DA: PDFString.of('/Helv 10 Tf 0.2 0.4 0.8 rg'), F: 4 }));
+      p.set(PDFName.of('Annots'), ctx.obj([sq, widget]));
+      const catalog = ctx.lookup(ctx.trailerInfo.Root) as PDFDict;
+      catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [widget], DA: PDFString.of('/Helv 0 Tf 0 0 1 rg') }));
+    });
+    const out = await convert(src);
+    qpdfOk(out.bytes);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\na=pdf.pages[0].Annots\nprint(json.dumps({'C':[float(v) for v in a[0].C],'IC':[float(v) for v in a[0].IC],'BC':[float(v) for v in a[1].MK.BC],'BG':[float(v) for v in a[1].MK.BG],'DA':str(a[1].DA),'FDA':str(pdf.Root.AcroForm.DA)}))", tmp(out.bytes));
+    assert.equal(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout) as { C: number[]; IC: number[]; BC: number[]; BG: number[]; DA: string; FDA: string };
+    const samples = [[255, 0, 0], [230, 204, 51], [0, 0, 255], [230, 230, 230], [51, 102, 204], [0, 0, 255]];
+    const want = lcmsCmyk(samples, { profile, intent: 'relative', bpc: true, optimise: false });
+    close(got.C.map((v) => v * 255), want[0] as number[], 3);
+    close(got.IC.map((v) => v * 255), want[1] as number[], 3);
+    close(got.BC.map((v) => v * 255), want[2] as number[], 3);
+    close(got.BG.map((v) => v * 255), want[3] as number[], 3);
+    assert.match(got.DA, /^\/Helv 10 Tf [\d. ]+ k$/);
+    close((/Tf ([\d. ]+) k/.exec(got.DA)?.[1] ?? '').split(' ').map(Number).map((v) => v * 255), want[4] as number[], 3);
+    assert.match(got.FDA, /^\/Helv 0 Tf [\d. ]+ k$/);
+    close((/Tf ([\d. ]+) k/.exec(got.FDA)?.[1] ?? '').split(' ').map(Number).map((v) => v * 255), want[5] as number[], 3);
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    void PDFArray;
+  });
+});

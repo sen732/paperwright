@@ -215,10 +215,11 @@ describe('converting a document', () => {
     assert.ok(out.codes.includes('colour-incomplete'));
     const text = out.messages.join('\n');
     assert.match(text, /NOT COMPLETE/);
-    for (const what of [/JPEG image/, /shading/i, /inline RGB image/, /annotation colour entries/]) assert.match(text, what);
+    assert.match(text, /JPEG image/);
+    for (const what of [/shading/i, /inline RGB image/, /annotation colour entries/]) assert.doesNotMatch(text.split('NOT COMPLETE')[1] ?? '', what, 'shadings, inline pictures and annotation colours are converted now');
     assert.equal(after.images.Im3!.cs, '/DeviceRGB', 'the JPEG is untouched');
     assert.equal(after.images.Im3!.filter, '/DCTDecode');
-    assert.deepEqual(after.annot[0]!.C, [1, 0, 0]);
+    assert.equal(after.annot[0]!.C.length, 4, 'the annotation colour entry is CMYK now');
 
     // text and geometry
     assert.equal(extractedText(out.bytes), extractedText(src));
