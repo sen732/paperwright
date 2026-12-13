@@ -268,10 +268,19 @@ Image.open('${jpg}').convert('RGB').save('${jpg}.png')
     assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
   });
 
-  it('a progressive JPEG is reported and left exactly as it was', async () => {
-    const src = await jpegPdf(make(prog), 64, 48);
-    const out = await convert(src);
-    assert.match(out.messages.join('\n'), /progressive/);
+  it('a progressive JPEG is decoded and converted too (the file stays valid and the samples match LittleCMS)', async () => {
+    const out = await convert(await jpegPdf(make(prog), 64, 48));
+    qpdfOk(out.bytes);
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nim=pdf.pages[0].Resources.XObject.Im1\nprint(json.dumps({'cs':str(im.ColorSpace),'n':len(im.read_bytes())}))", tmp(out.bytes));
+    assert.deepEqual(JSON.parse(r.stdout), { cs: '/DeviceCMYK', n: 64 * 48 * 4 });
+  });
+
+  it('a JPEG with an explicit ColorTransform, and a corrupt one, are reported and left exactly as they were', async () => {
+    const bad = make(jpg).slice(0, 400); // truncated in the middle of the entropy-coded data
+    const out = await convert(await jpegPdf(bad, 64, 48));
+    assert.match(out.messages.join('\n'), /NOT COMPLETE/);
+    assert.match(out.messages.join('\n'), /outside what the built-in decoder reads/);
     const r = runPython("import pikepdf,sys\npdf=pikepdf.open(sys.argv[1])\nim=pdf.pages[0].Resources.XObject.Im1\nprint(im.ColorSpace, im.Filter)", tmp(out.bytes));
     assert.equal(r.stdout.trim(), '/DeviceRGB /DCTDecode');
   });

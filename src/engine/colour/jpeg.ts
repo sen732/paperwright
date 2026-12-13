@@ -75,6 +75,7 @@ interface Comp {
   bw: number;
   bh: number;
   plane: Uint8Array;
+  coef: Int16Array;
   pw: number;
   ph: number;
   pred: number;
@@ -103,6 +104,7 @@ function decode(data: Uint8Array, maxPixels: number): DecodedJpeg | null {
   let hmax = 1;
   let vmax = 1;
   let scanned = false;
+  let progressive = false;
   const u16 = (p: number): number => ((data[p] as number) << 8) | (data[p + 1] as number);
   while (pos < data.length) {
     if (data[pos] !== 0xff) {
@@ -158,8 +160,10 @@ function decode(data: Uint8Array, maxPixels: number): DecodedJpeg | null {
       case 0xee:
         if (len >= 14 && String.fromCharCode(...data.subarray(body, body + 5)) === 'Adobe') adobe = data[body + 11] as number;
         break;
+      case 0xc2:
       case 0xc0:
       case 0xc1: {
+        if (marker === 0xc2) progressive = true;
         if (data[body] !== 8) return null;
         height = u16(body + 1);
         width = u16(body + 3);
@@ -169,14 +173,13 @@ function decode(data: Uint8Array, maxPixels: number): DecodedJpeg | null {
         for (let i = 0; i < n; i++) {
           const p = body + 6 + i * 3;
           const hv = data[p + 1] as number;
-          comps.push({ id: data[p] as number, h: hv >> 4, v: hv & 15, tq: data[p + 2] as number, dc: 0, ac: 0, bw: 0, bh: 0, plane: new Uint8Array(0), pw: 0, ph: 0, pred: 0 });
+          comps.push({ id: data[p] as number, h: hv >> 4, v: hv & 15, tq: data[p + 2] as number, dc: 0, ac: 0, bw: 0, bh: 0, plane: new Uint8Array(0), coef: new Int16Array(0), pw: 0, ph: 0, pred: 0 });
         }
         if (comps.some((c) => c.h < 1 || c.h > 4 || c.v < 1 || c.v > 4)) return null;
         hmax = Math.max(...comps.map((c) => c.h));
         vmax = Math.max(...comps.map((c) => c.v));
         break;
       }
-      case 0xc2:
       case 0xc3:
       case 0xc5:
       case 0xc6:
@@ -189,10 +192,24 @@ function decode(data: Uint8Array, maxPixels: number): DecodedJpeg | null {
       case 0xcf:
         return null; // progressive, lossless, arithmetic, hierarchical
       case 0xda: {
-        if (comps.length === 0 || scanned) return null; // a second scan means a non-sequential file
-        scanned = true;
+        if (comps.length === 0) return null;
         const ns = data[body] as number;
-        if (ns !== comps.length) return null; // multi-scan sequential files are not handled
+        const mcuW = 8 * hmax;
+        const mcuH = 8 * vmax;
+        const mx = Math.ceil(width / mcuW);
+        const my = Math.ceil(height / mcuH);
+        const alloc = (): void => {
+          for (const c of comps) {
+            if (c.pw > 0) continue;
+            c.bw = mx * c.h;
+            c.bh = my * c.v;
+            c.pw = c.bw * 8;
+            c.ph = c.bh * 8;
+            c.plane = new Uint8Array(c.pw * c.ph);
+            if (progressive) c.coef = new Int16Array(c.bw * c.bh * 64);
+          }
+        };
+        const inScan: Comp[] = [];
         for (let i = 0; i < ns; i++) {
           const cid = data[body + 1 + i * 2] as number;
           const c = comps.find((x) => x.id === cid);
@@ -200,19 +217,21 @@ function decode(data: Uint8Array, maxPixels: number): DecodedJpeg | null {
           const t = data[body + 2 + i * 2] as number;
           c.dc = t >> 4;
           c.ac = t & 15;
+          inScan.push(c);
         }
-        const mcuW = 8 * hmax;
-        const mcuH = 8 * vmax;
-        const mx = Math.ceil(width / mcuW);
-        const my = Math.ceil(height / mcuH);
-        for (const c of comps) {
-          c.bw = mx * c.h;
-          c.bh = my * c.v;
-          c.pw = c.bw * 8;
-          c.ph = c.bh * 8;
-          c.plane = new Uint8Array(c.pw * c.ph);
-        }
+        alloc();
         pos = end;
+        if (progressive) {
+          const ss = data[body + 1 + ns * 2] as number;
+          const se = data[body + 2 + ns * 2] as number;
+          const ahal = data[body + 3 + ns * 2] as number;
+          pos = progressiveScan(data, pos, inScan, comps, { width, height, hmax, vmax, mx, my, restart, ss, se, ah: ahal >> 4, al: ahal & 15 }, dcTables, acTables);
+          scanned = true;
+          continue;
+        }
+        if (scanned) return null; // a second scan of a sequential file means separate (non-interleaved) scans
+        scanned = true;
+        if (ns !== comps.length) return null;
         pos = scan(data, pos, comps, mx, my, restart, qt, dcTables, acTables);
         continue;
       }
@@ -222,6 +241,22 @@ function decode(data: Uint8Array, maxPixels: number): DecodedJpeg | null {
     pos = end;
   }
   if (!scanned) return null;
+  if (progressive) {
+    const block = new Float64Array(64);
+    const px = new Float64Array(64);
+    for (const c of comps) {
+      const q = qt[c.tq];
+      if (!q) return null;
+      for (let by = 0; by < c.bh; by++) {
+        for (let bx = 0; bx < c.bw; bx++) {
+          const base = (by * c.bw + bx) * 64;
+          for (let i = 0; i < 64; i++) block[i] = (c.coef[base + i] as number) * (q[i] as number);
+          idct(block, px);
+          for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) c.plane[(by * 8 + y) * c.pw + bx * 8 + x] = Math.min(255, Math.max(0, Math.round(px[y * 8 + x] as number)));
+        }
+      }
+    }
+  }
   const n = comps.length;
   const out = new Uint8Array(width * height * n);
   for (let ci = 0; ci < n; ci++) {
@@ -278,7 +313,8 @@ function scan(data: Uint8Array, start: number, comps: Comp[], mx: number, my: nu
   const readBit = (): number => {
     if (bitCnt === 0) {
       let b = 0;
-      if (hitMarker || pos >= data.length) b = 0;
+      if (pos >= data.length && !hitMarker) throw new Error('truncated');
+      if (hitMarker) b = 0;
       else {
         b = data[pos++] as number;
         if (b === 0xff) {
@@ -365,6 +401,186 @@ function scan(data: Uint8Array, start: number, comps: Comp[], mx: number, my: nu
     count++;
   }
   // skip to the next marker
+  while (pos < data.length - 1 && !(data[pos] === 0xff && data[pos + 1] !== 0 && !((data[pos + 1] as number) >= 0xd0 && (data[pos + 1] as number) <= 0xd7))) pos++;
+  return pos;
+}
+
+interface ProgParams {
+  width: number;
+  height: number;
+  hmax: number;
+  vmax: number;
+  mx: number;
+  my: number;
+  restart: number;
+  ss: number;
+  se: number;
+  ah: number;
+  al: number;
+}
+
+/** One scan of a progressive file: spectral selection and successive approximation, added into the components' coefficient arrays (natural order). */
+function progressiveScan(data: Uint8Array, start: number, inScan: Comp[], all: Comp[], p: ProgParams, dcT: Array<Huff | undefined>, acT: Array<Huff | undefined>): number {
+  void all;
+  let pos = start;
+  let bitBuf = 0;
+  let bitCnt = 0;
+  let hitMarker = false;
+  let eobrun = 0;
+  const readBit = (): number => {
+    if (bitCnt === 0) {
+      let b = 0;
+      if (pos >= data.length && !hitMarker) throw new Error('truncated');
+      if (!hitMarker) {
+        b = data[pos++] as number;
+        if (b === 0xff) {
+          if (data[pos] === 0) pos++;
+          else {
+            hitMarker = true;
+            pos--;
+            b = 0;
+          }
+        }
+      }
+      bitBuf = b;
+      bitCnt = 8;
+    }
+    bitCnt--;
+    return (bitBuf >> bitCnt) & 1;
+  };
+  const receive = (n: number): number => {
+    let v = 0;
+    for (let i = 0; i < n; i++) v = (v << 1) | readBit();
+    return v;
+  };
+  const extend = (v: number, n: number): number => (n === 0 ? 0 : v < 1 << (n - 1) ? v - (1 << n) + 1 : v);
+  const decodeHuff = (h: Huff): number => {
+    let code = 0;
+    for (let l = 1; l <= 16; l++) {
+      code = (code << 1) | readBit();
+      if ((h.maxcode[l] as number) >= 0 && code <= (h.maxcode[l] as number) && code >= (h.mincode[l] as number)) return h.values[(h.valptr[l] as number) + code - (h.mincode[l] as number)] as number;
+    }
+    throw new Error('bad huffman code');
+  };
+  const { ss, se, ah, al } = p;
+  const dcScan = ss === 0;
+  if (dcScan ? se !== 0 : inScan.length !== 1 || se < ss || se > 63) throw new Error('bad scan parameters');
+  const decodeBlock = (c: Comp, base: number): void => {
+    const co = c.coef;
+    if (dcScan) {
+      if (ah === 0) {
+        const dct = dcT[c.dc];
+        if (!dct) throw new Error('missing table');
+        const t = decodeHuff(dct);
+        c.pred += extend(receive(t), t);
+        co[base] = c.pred * (1 << al);
+      } else if (readBit()) co[base] = (co[base] as number) | (1 << al);
+      return;
+    }
+    const act = acT[c.ac];
+    if (!act) throw new Error('missing table');
+    if (ah === 0) {
+      if (eobrun > 0) {
+        eobrun--;
+        return;
+      }
+      for (let k = ss; k <= se; ) {
+        const rs = decodeHuff(act);
+        const s = rs & 15;
+        const r = rs >> 4;
+        if (s === 0) {
+          if (r < 15) {
+            eobrun = (1 << r) - 1 + (r ? receive(r) : 0);
+            break;
+          }
+          k += 16;
+          continue;
+        }
+        k += r;
+        if (k > 63) break;
+        co[base + (ZIGZAG[k] as number)] = extend(receive(s), s) * (1 << al);
+        k++;
+      }
+      return;
+    }
+    // refinement
+    const p1 = 1 << al;
+    const m1 = -1 << al;
+    let k = ss;
+    if (eobrun === 0) {
+      for (; k <= se; k++) {
+        const rs = decodeHuff(act);
+        let s = rs & 15;
+        let r = rs >> 4;
+        if (s) s = readBit() ? p1 : m1;
+        else if (r !== 15) {
+          eobrun = 1 << r;
+          if (r) eobrun += receive(r);
+          break;
+        }
+        do {
+          const z = base + (ZIGZAG[k] as number);
+          const cv = co[z] as number;
+          if (cv !== 0) {
+            if (readBit() && (cv & p1) === 0) co[z] = cv >= 0 ? cv + p1 : cv + m1;
+          } else if (--r < 0) break;
+          k++;
+        } while (k <= se);
+        if (s && k <= se) co[base + (ZIGZAG[k] as number)] = s;
+      }
+    }
+    if (eobrun > 0) {
+      for (; k <= se; k++) {
+        const z = base + (ZIGZAG[k] as number);
+        const cv = co[z] as number;
+        if (cv !== 0 && readBit() && (cv & p1) === 0) co[z] = cv >= 0 ? cv + p1 : cv + m1;
+      }
+      eobrun--;
+    }
+  };
+  const resetAtRestart = (): void => {
+    bitCnt = 0;
+    hitMarker = false;
+    while (pos < data.length - 1 && !(data[pos] === 0xff && (data[pos + 1] as number) >= 0xd0 && (data[pos + 1] as number) <= 0xd7)) pos++;
+    pos += 2;
+    for (const c of inScan) c.pred = 0;
+    eobrun = 0;
+  };
+  for (const c of inScan) c.pred = 0;
+  let count = 0;
+  if (inScan.length > 1 || dcScan) {
+    // interleaved MCUs (DC scans may hold one or several components)
+    const single = inScan.length === 1;
+    const c0 = inScan[0] as Comp;
+    const bw = single ? Math.ceil(Math.ceil((p.width * c0.h) / p.hmax) / 8) : 0;
+    const bh = single ? Math.ceil(Math.ceil((p.height * c0.v) / p.vmax) / 8) : 0;
+    const total = single ? bw * bh : p.mx * p.my;
+    for (let m = 0; m < total; m++) {
+      if (p.restart && count === p.restart) {
+        resetAtRestart();
+        count = 0;
+      }
+      if (single) decodeBlock(c0, ((Math.floor(m / bw)) * c0.bw + (m % bw)) * 64);
+      else {
+        const mrow = Math.floor(m / p.mx);
+        const mcol = m % p.mx;
+        for (const c of inScan) for (let by = 0; by < c.v; by++) for (let bx = 0; bx < c.h; bx++) decodeBlock(c, ((mrow * c.v + by) * c.bw + mcol * c.h + bx) * 64);
+      }
+      count++;
+    }
+  } else {
+    const c = inScan[0] as Comp;
+    const bw = Math.ceil(Math.ceil((p.width * c.h) / p.hmax) / 8);
+    const bh = Math.ceil(Math.ceil((p.height * c.v) / p.vmax) / 8);
+    for (let m = 0; m < bw * bh; m++) {
+      if (p.restart && count === p.restart) {
+        resetAtRestart();
+        count = 0;
+      }
+      decodeBlock(c, (Math.floor(m / bw) * c.bw + (m % bw)) * 64);
+      count++;
+    }
+  }
   while (pos < data.length - 1 && !(data[pos] === 0xff && data[pos + 1] !== 0 && !((data[pos + 1] as number) >= 0xd0 && (data[pos + 1] as number) <= 0xd7))) pos++;
   return pos;
 }
