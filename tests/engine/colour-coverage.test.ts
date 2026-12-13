@@ -285,3 +285,52 @@ Image.open('${jpg}').convert('RGB').save('${jpg}.png')
     assert.equal(r.stdout.trim(), '/DeviceRGB /DCTDecode');
   });
 });
+
+describe('JPEG 2000 pictures', () => {
+  const jp2 = path.join(dir, 'a.jp2');
+  const mk = spawnSync('python3', ['-I', '-c', `
+from PIL import Image
+import numpy as np
+w,h=40,30
+y,x=np.mgrid[0:h,0:w]
+a=np.stack([(x*6)%256,(y*8)%256,((x+y)*3)%256],-1).astype('uint8')
+Image.fromarray(a).save('${jp2}',irreversible=False)
+Image.open('${jp2}').convert('RGB').save('${jp2}.png')
+`]);
+  const pdfWith = async (bytes: Uint8Array, colourSpace: string | null): Promise<Uint8Array> => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const ctx = doc.context;
+    const p = doc.addPage([100, 100]);
+    const entries: Record<string, unknown> = { Type: 'XObject', Subtype: 'Image', Width: 40, Height: 30, Filter: 'JPXDecode' };
+    if (colourSpace) entries.ColorSpace = colourSpace;
+    const img = ctx.register(ctx.stream(bytes, entries as never));
+    p.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: img } } as never) as unknown as PDFDict);
+    p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(enc('q 80 0 0 60 10 10 cm /Im1 Do Q'))));
+    return doc.save({ useObjectStreams: false });
+  };
+  it('an RGB JPEG 2000 picture is decoded with OpenJPEG and stored as lossless CMYK; samples match LittleCMS applied to PIL\'s decode', async () => {
+    assert.equal(mk.status, 0, String(mk.stderr));
+    const out = await convert(await pdfWith(new Uint8Array(fs.readFileSync(jp2)), 'DeviceRGB'));
+    qpdfOk(out.bytes);
+    assert.doesNotMatch(out.messages.join('\n'), /NOT COMPLETE/);
+    const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nim=pdf.pages[0].Resources.XObject.Im1\nprint(json.dumps({'cs':str(im.ColorSpace),'f':str(im.get('/Filter')),'d':list(im.read_bytes())}))", tmp(out.bytes));
+    const img = JSON.parse(r.stdout) as { cs: string; f: string; d: number[] };
+    assert.equal(img.cs, '/DeviceCMYK');
+    assert.equal(img.f, '/FlateDecode');
+    assert.equal(img.d.length, 40 * 30 * 4);
+    const png = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open('${jp2}.png').tobytes())`], { maxBuffer: 1e8 }).stdout;
+    const idx = [0, 77, 500, 900, 1199];
+    const want = lcmsCmyk(idx.map((i) => [png[i * 3] as number, png[i * 3 + 1] as number, png[i * 3 + 2] as number]), { profile, intent: 'relative', bpc: true, optimise: false });
+    idx.forEach((i, k) => close(img.d.slice(i * 4, i * 4 + 4), want[k] as number[], 3));
+  });
+  it('a JPEG 2000 picture without a colour space entry, or a corrupt one, is reported and left exactly as it was', async () => {
+    const good = new Uint8Array(fs.readFileSync(jp2));
+    for (const [bytes, cs] of [[good, null], [good.slice(0, 60), 'DeviceRGB']] as const) {
+      const out = await convert(await pdfWith(bytes, cs));
+      assert.match(out.messages.join('\n'), cs === null ? /NOT COMPLETE[\s\S]*JPEG 2000 image whose colour space is stored only inside the file/ : /Converted 0 colour settings, 0 images/);
+      const r = runPython("import pikepdf,sys\npdf=pikepdf.open(sys.argv[1])\nim=pdf.pages[0].Resources.XObject.Im1\nprint(im.get('/ColorSpace'), im.Filter)", tmp(out.bytes));
+      assert.match(r.stdout.trim(), /JPXDecode$/);
+      assert.doesNotMatch(r.stdout, /DeviceCMYK/);
+    }
+  });
+});

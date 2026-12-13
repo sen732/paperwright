@@ -104,4 +104,60 @@ describe('RGB to CMYK, in the application', () => {
       await second.app.close();
     }
   });
+
+  it('converts progressive JPEG and JPEG 2000 pictures inside the application\'s own worker (no network, no external decoder)', async () => {
+    const fogra = fograProfile();
+    assert.ok(fogra);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-colourui2-'));
+    const profilePath = path.join(dir, 'FOGRA39L_coated.icc');
+    fs.writeFileSync(profilePath, fogra);
+    const mk = spawnSync('python3', ['-I', '-c', `
+from PIL import Image
+import numpy as np, pikepdf
+w,h=40,30
+y,x=np.mgrid[0:h,0:w]
+a=np.stack([(x*6)%256,(y*8)%256,((x+y)*3)%256],-1).astype('uint8')
+im=Image.fromarray(a)
+im.save('${dir}/a.jp2',irreversible=False); im.save('${dir}/p.jpg',progressive=True,quality=90)
+pdf=pikepdf.new()
+def add(name, path, filt):
+    s=pikepdf.Stream(pdf, open(path,'rb').read())
+    s.Type=pikepdf.Name.XObject; s.Subtype=pikepdf.Name.Image; s.Width=w; s.Height=h; s.ColorSpace=pikepdf.Name.DeviceRGB; s.Filter=pikepdf.Name(filt)
+    if filt=='/DCTDecode': s.BitsPerComponent=8
+    return s
+page=pikepdf.Page(pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Page,MediaBox=[0,0,200,100])))
+pdf.pages.append(page)
+page.Resources=pikepdf.Dictionary(XObject=pikepdf.Dictionary(J=add('J','${dir}/a.jp2','/JPXDecode'),P=add('P','${dir}/p.jpg','/DCTDecode')))
+page.Contents=pdf.make_stream(b'q 80 0 0 60 10 10 cm /J Do Q q 80 0 0 60 110 10 cm /P Do Q')
+pdf.save('${dir}/in.pdf')
+`]);
+    assert.equal(mk.status, 0, String(mk.stderr));
+    const file = path.join(dir, 'in.pdf');
+    const app = await openEditorApp();
+    try {
+      const { page, bridge, app: session } = app;
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      if ((await page.getByTestId('comment-bar').count()) === 0) await button(page, 'Comment').click();
+      await button(page, 'Colour to CMYK…').click();
+      const dialog = page.getByTestId('colour-dialog');
+      await dialog.getByLabel('CMYK output profile').setInputFiles(profilePath);
+      await dialog.getByTestId('colour-summary').waitFor();
+      const text = await dialog.getByTestId('colour-summary').innerText();
+      assert.match(text, /2 images/);
+      assert.doesNotMatch(text, /NOT COMPLETE/);
+      await dialog.getByRole('button', { name: 'Convert to CMYK' }).click();
+      await page.waitForFunction(() => /^Converted\./.test(document.querySelector('[data-testid="colour-message"]')?.textContent ?? ''));
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const tmp = path.join(dir, 'o.pdf');
+      fs.writeFileSync(tmp, await onDisk(file));
+      const r = runPython("import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nx=pdf.pages[0].Resources.XObject\nprint(json.dumps([str(x.J.ColorSpace),str(x.P.ColorSpace)]))", tmp);
+      assert.deepEqual(JSON.parse(r.stdout), ['/DeviceCMYK', '/DeviceCMYK']);
+      assert.deepEqual(session.problems, []);
+    } finally {
+      await app.app.close();
+    }
+  });
 });

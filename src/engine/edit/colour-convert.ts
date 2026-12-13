@@ -18,6 +18,7 @@ import { parseContent, replaceRanges, type Op, type Token } from '../content/tok
 import { pageContentStreams } from '../content/text-runs';
 import { calRgbProfile } from '../colour/calrgb';
 import { decodeJpeg } from '../colour/jpeg';
+import { decodeJpx } from '../colour/jpx';
 import { compileFunction } from '../colour/pdf-function';
 import { ColourProfileError, rgbToCmyk, type Intent, type RgbToCmyk } from '../colour/icc';
 import { writeContentStreams } from './content-write';
@@ -33,6 +34,8 @@ export interface ColourConvertOptions {
   preserveBlackAndWhite: boolean;
   /** Describe what would happen and change nothing. */
   dryRun?: boolean;
+  /** Decoded samples of JPEG 2000 pictures by object number (see `decodeJpxPictures`). */
+  jpx?: ReadonlyMap<number, Uint8Array>;
 }
 
 export interface ColourAction {
@@ -100,12 +103,14 @@ class Converter {
   private readonly doneImages = new Set<string>();
   private readonly doneForms = new Map<string, { inherit: string; dependsOnInherit: boolean }>();
   private readonly dryRun: boolean;
+  private readonly jpx: ReadonlyMap<number, Uint8Array> | undefined;
 
   constructor(
     private readonly doc: PDFDocument,
     private readonly o: ColourConvertOptions,
   ) {
     this.dryRun = o.dryRun === true;
+    this.jpx = o.jpx;
   }
   private get ctx(): PDFContext {
     return this.doc.context;
@@ -572,6 +577,13 @@ class Converter {
       indexed = csObj;
       base = csObj.get(1);
     }
+    if (csObj === undefined) {
+      const fl = resolve(this.ctx, d.get(N('Filter')));
+      if (fl instanceof PDFName && fl.decodeText() === 'JPXDecode') {
+        this.note('jpx-image', 'a JPEG 2000 image whose colour space is stored only inside the file (not checked, not converted)');
+        return;
+      }
+    }
     const cls = this.classify(base, resources, true);
     if (cls.kind === 'other') return;
     const w = numberOf(this.ctx, d.get(N('Width'))) ?? 0;
@@ -584,6 +596,7 @@ class Converter {
     }
     const last = names[names.length - 1];
     let jpeg: Uint8Array | null = null;
+    let isJpx = false;
     if (last === 'DCTDecode' || last === 'DCT') {
       if (names.length !== 1 || indexed) {
         this.note('jpeg-image', 'a JPEG image in RGB that is also wrapped in another filter');
@@ -602,8 +615,14 @@ class Converter {
       jpeg = dec.data;
     }
     if (last === 'JPXDecode') {
-      this.note('jpx-image', 'a JPEG 2000 image in RGB');
-      return;
+      const decoded = this.jpx?.get(ref.objectNumber);
+      const wh = w * h * 3;
+      if (names.length !== 1 || indexed || !decoded || decoded.length !== wh || (d.has(N('SMaskInData')) && (numberOf(this.ctx, d.get(N('SMaskInData'))) ?? 0) !== 0)) {
+        this.note('jpx-image', 'a JPEG 2000 image in RGB that could not be decoded here (or has its own transparency, an index or another filter)');
+        return;
+      }
+      jpeg = decoded;
+      isJpx = true;
     }
     if (!jpeg && names.some((n) => !SAFE_FILTERS.has(n))) {
       this.note('image', `an RGB image with the filter ${names.join(', ')}`);
@@ -665,7 +684,7 @@ class Converter {
       this.ctx.assign(ref, next);
       return;
     }
-    if (bpc !== 8) {
+    if (bpc !== 8 && !isJpx) {
       this.note('image', `an RGB image with ${bpc} bits per sample`);
       return;
     }
@@ -844,4 +863,30 @@ export function convertColours(doc: PDFDocument, options: ColourConvertOptions):
     throw e;
   }
   return new Converter(doc, options).run();
+}
+
+/**
+ * Decodes the JPEG 2000 pictures that are RGB (OpenJPEG, bundled with pdf.js) so the synchronous conversion can use them.
+ * Pictures that cannot be decoded are simply absent from the map; the conversion then reports them as left RGB.
+ */
+export async function decodeJpxPictures(doc: PDFDocument): Promise<Map<number, Uint8Array>> {
+  const out = new Map<number, Uint8Array>();
+  const ctx = doc.context;
+  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const d = obj.dict;
+    if (nameOf(ctx, d.get(N('Subtype')))?.decodeText() !== 'Image') continue;
+    const f = resolve(ctx, d.get(N('Filter')));
+    if (!(f instanceof PDFName && f.decodeText() === 'JPXDecode')) continue;
+    const cs = resolve(ctx, d.get(N('ColorSpace')));
+    if (cs === undefined) continue;
+    const w = numberOf(ctx, d.get(N('Width'))) ?? 0;
+    const h = numberOf(ctx, d.get(N('Height'))) ?? 0;
+    if (!(w > 0 && h > 0) || w * h > MAX_PIXELS) continue;
+    const rgb = cs instanceof PDFName ? cs.decodeText() === 'DeviceRGB' : cs instanceof PDFArray && nameOf(ctx, cs.get(0))?.decodeText() === 'ICCBased';
+    if (!rgb) continue;
+    const samples = await decodeJpx(obj.contents, 3);
+    if (samples && samples.length === w * h * 3) out.set(ref.objectNumber, samples);
+  }
+  return out;
 }

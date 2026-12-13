@@ -28,7 +28,7 @@ import { sanitizeDocument } from './sanitize';
 import { optimizeDocument, presetDpi } from './optimize';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
-import { convertColours } from './colour-convert';
+import { convertColours, decodeJpxPictures } from './colour-convert';
 import { flattenTransparency } from './transparency';
 import { applyPdfaAction, touchXmpModifyDate } from './pdfa-fix';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
@@ -579,7 +579,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
     case 'colour': {
       const a = op.action;
       if (!a || typeof a !== 'object' || a.type !== 'rgb-to-cmyk' || !(a.profile instanceof Uint8Array)) throw invalidSelection('no colour conversion was given');
-      const report = convertColours(doc, a);
+      const report = convertColours(doc, { ...a, jpx: await decodeJpxPictures(doc) });
       for (const message of report.messages) warnings.push({ code: report.complete ? 'colour' : 'colour-incomplete', message });
       if (a.setOutputIntent) for (const message of applyPrintAction(doc, { type: 'set-output-intent', standard: 'GTS_PDFX', profile: a.profile, identifier: a.identifier ?? 'CMYK output profile' })) warnings.push({ code: 'colour', message });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: identity, warnings };

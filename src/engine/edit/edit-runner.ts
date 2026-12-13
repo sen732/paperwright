@@ -17,7 +17,7 @@ import { exportFormData, type FormDataFormat } from './forms-data';
 import type { DisplayRect } from './redact';
 import { inspectHidden, type HiddenItem } from './sanitize';
 import { preflightDocument, type PreflightOptions, type PreflightReport } from './preflight';
-import { convertColours, type ColourConvertReport } from './colour-convert';
+import { decodeJpxPictures, convertColours, type ColourConvertReport } from './colour-convert';
 import { inspectPdfa, type PdfaProfile, type PdfaReport } from './pdfa';
 import { inspectAccessibility, type AccessibilityReport } from './accessibility';
 import { findWatermarks, type WatermarkListing } from './watermark';
@@ -178,7 +178,7 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
     }
     case 'colour-inspect': {
       const loaded = await loadForEdit(task.bytes);
-      return convertColours(loaded.doc, { profile: task.profile, intent: task.intent, blackPointCompensation: task.blackPointCompensation, preserveBlackAndWhite: task.preserveBlackAndWhite, dryRun: true });
+      return convertColours(loaded.doc, { profile: task.profile, intent: task.intent, blackPointCompensation: task.blackPointCompensation, preserveBlackAndWhite: task.preserveBlackAndWhite, dryRun: true, jpx: await decodeJpxPictures(loaded.doc) });
     }
     case 'pdfa-inspect': {
       const loaded = await loadForEdit(task.bytes);
