@@ -5,7 +5,7 @@
  *
  * At display scale 1 and 1.5: "Remove watermark" starts click-to-select at once (no document search, no "Looking for
  * watermarks…"); hovering a letter of the watermark draws a turned outline; clicking selects it (choosing it from the list of
- * objects under the pointer if body text is on top); the live preview is drawn and differs from the page; "Matching in the whole
+ * objects under the pointer if body text is on top); the preview, when ticked, is drawn in the panel; "Matching in the whole
  * document" finds it on all five pages; Remove, Undo, Redo, Save. The saved file is checked by tools that share no code with
  * Paperwright: qpdf (structure, and the decompressed bytes hold no CONFIDENTIAL), poppler pdftotext (no CONFIDENTIAL; every
  * longer body word of every page unchanged and in order). A restarted application finds nothing to select there any more.
@@ -67,22 +67,16 @@ async function screenAt(r: Running, x: number, y: number): Promise<{ x: number; 
   return p;
 }
 
-/** Pixels that differ between the page's own canvas and the live preview canvas (both drawn at the same size). */
-const previewDiff = (r: Running) =>
+/** The preview (drawn in the panel when asked for, at its own size): whether it is drawn and how much of it has ink. */
+const previewInk = (r: Running) =>
   r.window.evaluate(`(() => {
-    const host = document.querySelector('.pw-page-host:not([hidden]) .pw-page[data-page="1"]');
-    const page = host && host.querySelector('canvas:not(.pw-wm-preview):not([data-testid="wm-live-preview"])');
     const prev = document.querySelector('[data-testid="wm-live-preview"]');
-    if (!page || !prev || prev.width === 0 || page.width === 0) return { ready: false, diff: 0, size: '' };
-    const w = Math.min(page.width, prev.width), h = Math.min(page.height, prev.height);
-    const a = page.getContext('2d').getImageData(0, 0, w, h).data, b = prev.getContext('2d').getImageData(0, 0, w, h).data;
-    let diff = 0, ink = 0;
-    for (let i = 0; i < a.length; i += 4) {
-      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) diff++;
-      if (b[i] + b[i + 1] + b[i + 2] < 600) ink++;
-    }
-    return { ready: true, diff, ink, size: page.width + 'x' + page.height + ' / ' + prev.width + 'x' + prev.height };
-  })()`) as Promise<{ ready: boolean; diff: number; ink?: number; size: string }>;
+    if (!prev || prev.width === 0) return { ready: false, ink: 0, inPanel: false };
+    const d = prev.getContext('2d').getImageData(0, 0, prev.width, prev.height).data;
+    let ink = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 600) ink++;
+    return { ready: true, ink: ink / (prev.width * prev.height), inPanel: !!prev.closest('[data-testid="wm-pick-panel"]'), size: prev.width + 'x' + prev.height };
+  })()`) as Promise<{ ready: boolean; ink: number; inPanel: boolean; size?: string }>;
 
 /** Clicks the watermark at a letter; if body text is on top there, chooses the watermark from the list under the pointer. */
 async function pickMark(r: Running, at: { x: number; y: number }): Promise<void> {
@@ -162,14 +156,17 @@ describe('real Electron on Windows: remove the Merged2.pdf watermark by clicking
             return pts.length === 4 && Math.abs(pts[0]![0] - pts[1]![0]) > 5 && Math.abs(pts[0]![1] - pts[1]![1]) > 5;
           }), `the selection outline is turned with the text: ${JSON.stringify(sel)}`);
 
+          // selecting leaves the page as it is (no preview over it); the preview is drawn in the panel only when asked for
+          assert.equal(await r.window.getByTestId('wm-live-preview').count(), 0, 'no preview until it is asked for');
+          await panel(r).getByRole('checkbox', { name: /Show preview of the result/ }).check();
           await r.window.getByTestId('wm-live-preview').waitFor({ state: 'attached', timeout: 20_000 });
-          let pv = await previewDiff(r);
+          let pv = await previewInk(r);
           const deadline = Date.now() + 20_000;
-          while (Date.now() < deadline && !(pv.ready && pv.diff > 500)) {
+          while (Date.now() < deadline && !(pv.ready && pv.ink > 0.05)) {
             await r.window.waitForTimeout(250);
-            pv = await previewDiff(r);
+            pv = await previewInk(r);
           }
-          assert.ok(pv.ready && pv.diff > 500 && (pv.ink ?? 0) > 1000, `the live preview is drawn (with the body text) and differs from the page: ${JSON.stringify(pv)}`);
+          assert.ok(pv.ready && pv.ink > 0.05 && pv.inPanel, `the preview is drawn, in the panel: ${JSON.stringify(pv)}`);
           await waitDirty(r.window, false);
 
           // Merged2 draws the mark six times: twice on page 1, once on each other page (page 2 is stored turned 180° with the
