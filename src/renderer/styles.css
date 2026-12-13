@@ -218,3 +218,24 @@ textarea.pw-formfield { resize: none; padding: 2px; }
 .pw-wm-preview { display: flex; gap: 12px; justify-content: center; margin-top: 6px; }
 .pw-wm-preview figure { margin: 0; text-align: center; }
 .pw-wm-preview canvas { border: 1px solid var(--border); background: #fff; max-width: 260px; height: auto; }
+
+/* Remove watermark by clicking it: outlines follow the exact shape of what is under the pointer. */
+.pw-wmlayer { position: absolute; inset: 0; z-index: 4; cursor: default; touch-action: none; }
+.pw-wmlayer.is-over { cursor: pointer; }
+.pw-wmsvg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.pw-wmsvg .pw-wm-hover { fill: rgba(59, 130, 246, 0.10); stroke: #3b82f6; stroke-width: 1.5; stroke-dasharray: 4 3; }
+.pw-wmsvg .pw-wm-selected { fill: rgba(220, 38, 38, 0.10); stroke: #dc2626; stroke-width: 2; }
+.pw-wmsvg .pw-wm-selected.is-blocked { fill: rgba(120, 120, 120, 0.12); stroke: #6b7280; stroke-dasharray: 2 2; }
+.pw-wm-preview { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+.pw-wm-stack { position: absolute; z-index: 7; margin: 8px 0 0 8px; display: flex; flex-direction: column; gap: 2px; min-width: 200px; max-width: 360px; background: #fff; color: #111; border: 1px solid #c8ccd4; border-radius: 4px; padding: 4px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); font-size: 12px; }
+.pw-wm-stack-title { font-weight: 600; padding: 2px 4px; }
+.pw-wm-stack button { font: inherit; text-align: left; padding: 3px 6px; cursor: pointer; background: #f4f5f7; border: 1px solid transparent; border-radius: 3px; color: inherit; }
+.pw-wm-stack button[aria-pressed="true"] { border-color: #dc2626; background: #fde8e8; }
+.pw-wm-panel { margin: 6px 10px; padding: 6px 10px; border: 1px solid #3b5b8a; border-radius: 6px; background: rgba(59, 130, 246, 0.08); display: flex; flex-direction: column; gap: 4px; }
+.pw-wm-panel-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pw-wm-panel-spacer { flex: 1; }
+.pw-wm-panel-body { display: flex; flex-direction: column; gap: 4px; }
+.pw-wm-selected-list { margin: 0; padding-left: 18px; max-height: 120px; overflow: auto; }
+.pw-wm-scope { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; border: 0; margin: 0; padding: 0; }
+.pw-wm-scope legend { float: left; margin-right: 6px; font-weight: 600; }
+.pw-wm-panel-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

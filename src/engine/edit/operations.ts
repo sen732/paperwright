@@ -20,6 +20,7 @@ import { findLeaks, secretsFrom } from './leaks';
 import { fontResidue, redactPage } from './redact';
 import { scrubFont } from './font-scrub';
 import { removeWatermarks } from './watermark';
+import { removeMarks } from './watermark-pick';
 import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
 import { parseFormData } from './forms-data';
@@ -144,6 +145,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Flatten form';
     case 'remove-watermarks':
       return op.ids.length === 1 ? 'Remove watermark' : `Remove ${op.ids.length} watermarks`;
+    case 'remove-objects':
+      return op.scope === 'document' ? 'Remove matching watermarks in document' : op.scope === 'page' ? 'Remove matching watermarks on page' : op.ids.length === 1 ? 'Remove watermark' : `Remove ${op.ids.length} watermark objects`;
     case 'set-protection':
       return 'Set password protection';
     case 'clear-protection':
@@ -533,6 +536,15 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       if (!Array.isArray(op.ids) || op.ids.length === 0 || op.ids.length > 500 || op.ids.some((x) => typeof x !== 'string')) throw invalidSelection('choose at least one watermark');
       const done = removeWatermarks(doc, op.ids);
       warnings.push({ code: 'watermark-removed', message: `Removed ${done.removed} watermark drawing${done.removed === 1 ? '' : 's'} from ${done.pages.length} page${done.pages.length === 1 ? '' : 's'}.` });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: done.pages, warnings };
+    }
+    case 'remove-objects': {
+      if (!Number.isInteger(op.page) || op.page < 0 || op.page >= n) throw invalidSelection('that page does not exist');
+      if (!Array.isArray(op.ids) || op.ids.length === 0 || op.ids.length > 500 || op.ids.some((x) => typeof x !== 'string')) throw invalidSelection('choose at least one object');
+      if (!['selected', 'page', 'document'].includes(op.scope) || !['instance', 'all'].includes(op.forms)) throw invalidSelection('the removal settings are not valid');
+      const done = removeMarks(doc, op.page, op.ids, op.scope, op.forms);
+      const skipped = done.skipped > 0 ? ` ${done.skipped} matching object${done.skipped === 1 ? ' was' : 's were'} left because removing ${done.skipped === 1 ? 'it' : 'them'} could change other content.` : '';
+      warnings.push({ code: 'watermark-removed', message: `Removed ${done.removed} object${done.removed === 1 ? '' : 's'} from ${done.pages.length} page${done.pages.length === 1 ? '' : 's'}.${skipped}` });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: done.pages, warnings };
     }
     case 'flatten-form': {

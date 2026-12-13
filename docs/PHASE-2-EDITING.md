@@ -520,6 +520,54 @@ Greek letters) remain in the font program and in `ToUnicode` after redaction. Pa
 font. That is a recorded residual risk, not secure removal. `tests/engine/redact-fonts.test.ts` pins this behaviour.
 
 
+## Watermark removal by direct selection (default; Linux-tested, Windows Electron not yet verified)
+
+The owner asked (2026-12-13) for watermark removal to work like selecting an object in a drawing program, with no document-wide
+scan first. **Remove watermark** in the page toolbar now enters a selection mode at once; the automatic search below is kept as
+the panel's optional **Find watermarks automatically…** and is never run unless asked.
+
+*Engine* `src/engine/edit/watermark-pick.ts`: `listPageMarks(doc, page)` lists everything one page draws that can be clicked:
+each text block (consecutive runs of one style and angle inside a `BT…ET`), picture, inline picture, painted shape, form XObject
+use and, recursively (up to 8 levels, cycles refused), what each form draws, plus every annotation except links, pop-ups and
+widgets. Each entry has its exact outline on the page as shown (a turned rectangle for turned text, pictures and forms; page
+/Rotate applied), opacity, angle, paint order, nesting depth and parent, whether the file marks it as a watermark, and whether it
+can be removed (with the reason). Runner tasks `mark-list` (per page, cached by document state) and `mark-matches` (counts on the
+page and in the document, and how many places draw the form involved: run only after a click).
+Operation `{ kind: 'remove-objects', page, ids, scope: 'selected' | 'page' | 'document', forms: 'instance' | 'all' }`. A match is the
+same words / picture data / form data / shape bytes / annotation appearance at the same angle (±2°), opacity (±0.05) and size (±10%).
+For something inside a form drawn in several places, `instance` copies the form chain for the clicked place only (new resource
+names point that one `Do` at the copies) and edits the copy; `all` edits the form itself. For a whole form, `instance` removes this
+`Do` and `all` every `Do` of that form in the document. Removal range: the outermost `q…Q`, marked-content or `BT…ET` block holding
+only the object, if removing it cannot change later content (state it sets is restored by a `Q` or set again before the next
+paint; `gs` and `cm` never count as set again); otherwise, for text, only the showing operators (`'` becomes `T*`; `"` is refused);
+otherwise refused. Every changed content stream (page or form) is checked like the automatic removal: everything else it shows
+must be identical (resource names of copied forms are mapped back), or the whole operation fails and nothing is changed. Then
+unused resource entries are dropped, other pages' unused listings of removed pictures/forms too, then unreachable objects.
+An opaque picture covering at least half the page (a scan) is listed but refused, with the explanation that a mark in its pixels
+cannot be removed without guessing what is beneath; a clipping path that is also painted is refused.
+
+*Interface* `src/renderer/viewer/watermark-pick-layer.ts` (SVG outline layer per page, in page units so it follows zoom; hover
+outline, click selects, Shift/Ctrl+click adds or removes, Esc clears; when several objects are under the click a list next to the
+pointer names each, topmost first, with how deep inside drawing groups it is) and `src/renderer/components/WatermarkPickPanel.tsx`
+(selected objects with opacity/angle/notes, Remove: selected / matching on this page / matching in the whole document with counts,
+"only where I clicked / everywhere it is drawn" for shared groups, live preview switch, Clear, Find automatically, Done). The live
+preview runs the real removal in the worker and draws the resulting page over the page; if the removal would be refused the
+reason is shown and Remove is disabled. A click picks the topmost object; if it is the only thing its drawing group draws, the
+whole group is picked instead. The mode is off while the view is turned (as the other editing layers).
+
+*Tests.* `tests/engine/watermark-pick.test.ts` (11): turned outline and paint order, page rotation, scan refusal, selected / page
+/ document reach, state-leaking watermark block, overlapping objects, shared template one place vs every place, two-level nested
+forms, whole watermark form one use vs every use (form gone from file), annotations. Oracle: twin documents built without the
+mark must render pixel-identical (poppler); words gone from the decompressed file. `tests/browser/watermark-pick-ui.test.ts` (4,
+real Playwright mouse events in Chromium): no search or "Looking for watermarks…" on entry; hover outline is turned and a point
+inside the bounding box but off the text outlines nothing (fault-injected: making hit-testing use bounding boxes fails it); click,
+preview without the red ink, document-wide removal after zooming, Undo/Redo/Save, reopen in a fresh app; overlap list choosing
+the watermark beneath body text; nested shared form one place then every place; page with /Rotate 90 over a scan (scan refused
+with its reason), Shift+click two marks. The Electron watermark tests now reach the automatic search through the panel.
+*Not yet verified:* the real Windows Electron app (handed to the Windows acceptance thread), other readers, very large pages
+(listing stops at 5000 objects per page and says so), shadings painted with `sh` (not selectable), soft-masked groups as a
+whole, optional-content visibility (hidden layers are still listed).
+
 ## Watermark removal (Linux-tested)
 
 `src/engine/edit/watermark.ts`; operation `remove-watermarks` (ids chosen by the reader); `findWatermarks` is a read-only runner task.

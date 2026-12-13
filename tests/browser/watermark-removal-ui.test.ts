@@ -1,5 +1,6 @@
 /**
- * Remove watermarks in the application: the dialog lists what was found with how sure it is, only a watermark the file itself
+ * Remove watermarks in the application, through the optional "Find watermarks automatically" search (manual selection is
+ * the default and is tested in watermark-pick-ui.test.ts): the dialog lists what was found with how sure it is, only a watermark the file itself
  * marks is ticked to begin with, the preview shows the page before and after, Remove works, Undo and Redo work, and the saved
  * file reopened in a fresh application has no watermark and renders like a document that never had one.
  */
@@ -67,7 +68,8 @@ describe('Remove watermarks, in the application', () => {
       const { app, page, bridge } = first;
       await openOnDisk(page, bridge, [file], 1);
       await waitForPageRendered(page, 1);
-      await button(page, 'Remove watermark…').click();
+      await button(page, 'Remove watermark').click();
+      await button(page, 'Find watermarks automatically…').click();
       const dialog = page.getByTestId('remove-watermark-dialog');
       const marked = dialog.getByRole('checkbox', { name: new RegExp(MARKED) });
       const maybe = dialog.getByRole('checkbox', { name: new RegExp(SLANTED) });
@@ -91,7 +93,7 @@ describe('Remove watermarks, in the application', () => {
       await button(page, 'Cancel').click();
       await expectDirty(page, false);
 
-      await button(page, 'Remove watermark…').click();
+      await button(page, 'Find watermarks automatically…').click();
       await marked.waitFor();
       await button(page, 'Remove selected').click();
       await expectDirty(page, true);
@@ -116,7 +118,8 @@ describe('Remove watermarks, in the application', () => {
       const { app, page, bridge } = second;
       await openOnDisk(page, bridge, [file], 1);
       await waitForPageRendered(page, 1);
-      await button(page, 'Remove watermark…').click();
+      await button(page, 'Remove watermark').click();
+      await button(page, 'Find watermarks automatically…').click();
       const dialog = page.getByTestId('remove-watermark-dialog');
       await dialog.getByRole('checkbox', { name: new RegExp(SLANTED) }).waitFor();
       assert.equal(await dialog.getByRole('checkbox', { name: new RegExp(MARKED) }).count(), 0, 'the marked watermark is gone from the saved file');
@@ -160,7 +163,8 @@ describe('Remove watermarks, in the application', () => {
     try {
       await openOnDisk(page, bridge, [file], 1);
       await waitForPageRendered(page, 1);
-      await button(page, 'Remove watermark…').click();
+      await button(page, 'Remove watermark').click();
+      await button(page, 'Find watermarks automatically…').click();
       const dialog = page.getByTestId('remove-watermark-dialog');
       const box = dialog.getByRole('checkbox', { name: new RegExp(MARKED) });
       await box.waitFor();
@@ -192,7 +196,8 @@ describe('Remove watermarks, in the application', () => {
     try {
       await openOnDisk(page, bridge, [file], 1);
       await waitForPageRendered(page, 1);
-      await button(page, 'Remove watermark…').click();
+      await button(page, 'Remove watermark').click();
+      await button(page, 'Find watermarks automatically…').click();
       const dialog = page.getByTestId('remove-watermark-dialog');
       const box = dialog.getByRole('checkbox', { name: /picture 8/ });
       await box.waitFor();

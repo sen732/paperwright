@@ -20,6 +20,7 @@ import { preflightDocument, type PreflightOptions, type PreflightReport } from '
 import { inspectPdfa, type PdfaProfile, type PdfaReport } from './pdfa';
 import { inspectAccessibility, type AccessibilityReport } from './accessibility';
 import { findWatermarks, type WatermarkListing } from './watermark';
+import { countMarkMatches, listPageMarks, type MarkListing, type MarkMatches } from './watermark-pick';
 import { findTextBoxes } from './text-find';
 import { applyOperation, mergeDocuments, splitDocument, type MergeInput, type SplitPart } from './operations';
 import type { EditOperation, EditOptions, EditProgress, EditResult } from './types';
@@ -37,6 +38,8 @@ export type EditTask =
   | { type: 'preflight'; bytes: Uint8Array; options: PreflightOptions }
   | { type: 'pdfa-inspect'; bytes: Uint8Array; profile: PdfaProfile }
   | { type: 'watermark-find'; bytes: Uint8Array }
+  | { type: 'mark-list'; bytes: Uint8Array; pages: number[]; key: string }
+  | { type: 'mark-matches'; bytes: Uint8Array; key: string; page: number; ids: string[] }
   | { type: 'form-list'; bytes: Uint8Array }
   | { type: 'form-export'; bytes: Uint8Array; format: FormDataFormat }
   | { type: 'comments-export'; bytes: Uint8Array; source?: string }
@@ -84,6 +87,10 @@ export interface EditRunner {
   inspectAccessibility(bytes: Uint8Array, options?: RunOptions): Promise<AccessibilityReport>;
   /** The watermarks the document seems to carry, with how sure each is and where it is drawn. */
   findWatermarks(bytes: Uint8Array, options?: RunOptions): Promise<WatermarkListing>;
+  /** Everything on some pages (0-based) that can be clicked to remove it as a watermark, with its exact outline. */
+  listMarks(bytes: Uint8Array, pages: number[], key: string, options?: RunOptions): Promise<Array<{ page: number; listing: MarkListing }>>;
+  /** How many things match the chosen ones on their page and in the document, and how many places draw the form involved. */
+  countMarkMatches(bytes: Uint8Array, key: string, page: number, ids: string[], options?: RunOptions): Promise<MarkMatches>;
   /** The bookmark tree, for display and editing. */
   readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
   apply(bytes: Uint8Array, operation: EditOperation, options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
@@ -168,6 +175,14 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const loaded = await loadForEdit(task.bytes);
       return findWatermarks(loaded.doc);
     }
+    case 'mark-list': {
+      const doc = await cachedDoc(task.bytes, task.key);
+      return task.pages.map((page) => ({ page, listing: listPageMarks(doc, page) }));
+    }
+    case 'mark-matches': {
+      const doc = await cachedDoc(task.bytes, task.key);
+      return countMarkMatches(doc, task.page, task.ids);
+    }
     case 'bookmarks': {
       const loaded = await loadForEdit(task.bytes);
       return readBookmarks(loaded.doc);
@@ -234,6 +249,14 @@ export function createInlineRunner(): EditRunner {
     findWatermarks: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'watermark-find', bytes })) as WatermarkListing;
+    },
+    listMarks: async (bytes, pages, key, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'mark-list', bytes, pages, key })) as Array<{ page: number; listing: MarkListing }>;
+    },
+    countMarkMatches: async (bytes, key, page, ids, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'mark-matches', bytes, key, page, ids })) as MarkMatches;
     },
     listAnnotations: async (bytes, options) => {
       checkAborted(options?.signal);

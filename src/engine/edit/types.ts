@@ -141,6 +141,12 @@ export type EditOperation =
   | { kind: 'flatten-form' }
   /** Removes watermarks found by findWatermarks, chosen by their ids: the drawing instructions and the resources only they used. */
   | { kind: 'remove-watermarks'; ids: string[] }
+  /**
+   * Removes things the reader clicked on a page (listPageMarks ids): just those, every match on that page, or every match in
+   * the document. `forms` says whether something inside a form object drawn in several places changes only where it was
+   * clicked ('instance') or everywhere the form is drawn ('all').
+   */
+  | { kind: 'remove-objects'; page: number; ids: string[]; scope: import('./watermark-pick').MarkScope; forms: import('./watermark-pick').FormReach }
   /** Marks the document to be saved password protected (the passwords are kept by the application, never in the file). */
   | { kind: 'set-protection'; permissions: { print: boolean; modify: boolean; copy: boolean; annotate: boolean; fillForms: boolean; accessibility: boolean; assemble: boolean; printHighQuality: boolean }; strength: 'aes256' | 'aes128' }
   | { kind: 'clear-protection' }

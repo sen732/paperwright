@@ -57,7 +57,7 @@ Highlight, underline, strikethrough, squiggly, notes, text boxes, callouts,
 drawing, lines/arrows, shapes, stamps, flattening, comment lists, import/export,
 comparison: all **Not started**.
 
-## §5 Watermark detection and removal — Not started
+## §5 Watermark detection and removal — Implemented, Linux-tested (direct selection by click is the default; automatic search optional). Windows Electron verification pending; see PHASE-2-EDITING.md
 
 ## §6 Permanent redaction — Not started
 

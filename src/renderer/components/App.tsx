@@ -16,10 +16,12 @@ import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, R
 import { BookmarksPanel } from './BookmarksPanel';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
+import { WatermarkPickLayer, type PickSelection } from '../viewer/watermark-pick-layer';
+import { WatermarkPickPanel } from './WatermarkPickPanel';
 import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
-import { defaultEditRunner, type FormFieldInfo, type HiddenItem, type NewFieldType, type StampArt, type StampSpec, type WatermarkListing } from '../../engine/edit';
+import { defaultEditRunner, type FormFieldInfo, type FormReach, type HiddenItem, type MarkMatches, type MarkScope, type NewFieldType, type StampArt, type StampSpec, type WatermarkListing } from '../../engine/edit';
 import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
@@ -90,6 +92,13 @@ export function App() {
   const [marks, setMarks] = useState<{ key: string; list: RedactionMark[] }>({ key: '', list: [] });
   const [hidden, setHidden] = useState<HiddenItem[] | null>(null);
   const [watermarks, setWatermarks] = useState<WatermarkListing | null>(null);
+  const [pickMode, setPickMode] = useState(false);
+  const [pickSel, setPickSel] = useState<PickSelection | null>(null);
+  const [pickScope, setPickScope] = useState<MarkScope>('selected');
+  const [pickReach, setPickReach] = useState<FormReach>('instance');
+  const [pickPreview, setPickPreview] = useState(true);
+  const [pickMatches, setPickMatches] = useState<MarkMatches | null>(null);
+  const [pickProblem, setPickProblem] = useState<string | null>(null);
   const [annotColor, setAnnotColor] = useState('Yellow');
   const [annotOpacity, setAnnotOpacity] = useState(1);
   const [stampChoice, setStampChoice] = useState('');
@@ -429,6 +438,29 @@ export function App() {
       objectLayerRef.current = null;
     };
   }, [controller, store]);
+  const pickLayerRef = useRef<WatermarkPickLayer | null>(null);
+  useEffect(() => {
+    const host = pageParentRef.current;
+    if (!host) return undefined;
+    const layer = new WatermarkPickLayer({
+      host,
+      list: async (pages, key) => {
+        const bytes = textCtx.current.activeDoc?.edit?.bytes;
+        if (!bytes) return [];
+        return defaultEditRunner().listMarks(bytes, pages.map((p) => p - 1), key);
+      },
+      onSelection: (selection) => {
+        setPickSel(selection);
+        setPickScope('selected');
+        setPickReach('instance');
+      },
+    });
+    pickLayerRef.current = layer;
+    return () => {
+      layer.destroy();
+      pickLayerRef.current = null;
+    };
+  }, [controller, store]);
   const renderedKey = (viewerState?.renderedPages ?? []).join(',');
   useEffect(() => {
     annotLayerRef.current?.sync({
@@ -466,6 +498,77 @@ export function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editObjects, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
+  useEffect(() => {
+    pickLayerRef.current?.sync({
+      enabled: pickMode && editable && activeId !== null,
+      key: `${activeId}:${editState?.revision ?? 0}`,
+      pages: viewerState?.renderedPages ?? [],
+      rotated: (viewerState?.rotation ?? 0) !== 0,
+      busy,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickMode, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
+  // another editing mode switches the watermark selection off
+  useEffect(() => {
+    if (editText || editObjects || annotTool !== null || fillForm) setPickMode(false);
+  }, [editText, editObjects, annotTool, fillForm]);
+  useEffect(() => {
+    if (!pickMode) setPickSel(null);
+  }, [pickMode]);
+  // how many things match the selection, on the page and in the document (worked out after the click, never before)
+  const pickKey = pickSel ? `${activeId}:${editState?.revision ?? 0}:${pickSel.page}:${pickSel.marks.map((m) => m.id).join(',')}` : '';
+  useEffect(() => {
+    setPickMatches(null);
+    const bytes = activeDoc?.edit?.bytes;
+    if (!pickSel || !bytes) return;
+    let live = true;
+    defaultEditRunner()
+      .countMarkMatches(bytes, `${activeId}:${editState?.revision ?? 0}`, pickSel.page - 1, pickSel.marks.map((m) => m.id))
+      .then((m) => live && setPickMatches(m))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickKey]);
+  // the live preview: the removal is worked out for real and the page is drawn from the result, laid over the page
+  useEffect(() => {
+    setPickProblem(null);
+    const layer = pickLayerRef.current;
+    const bytes = activeDoc?.edit?.bytes;
+    if (!layer) return;
+    if (!pickSel || !bytes || pickSel.marks.some((m) => !m.removable)) {
+      void layer.showPreview(null);
+      return;
+    }
+    let live = true;
+    const page = pickSel.page;
+    const op = { kind: 'remove-objects' as const, page: page - 1, ids: pickSel.marks.map((m) => m.id), scope: pickScope, forms: pickReach };
+    defaultEditRunner()
+      .apply(bytes, op)
+      .then((result) => {
+        if (!live) return;
+        if (pickPreview) void layer.showPreview(page, (canvas, width) => controller.renderPreview(result.bytes, page - 1, canvas, width));
+        else void layer.showPreview(null);
+      })
+      .catch((e: unknown) => {
+        if (!live) return;
+        void layer.showPreview(null);
+        setPickProblem(e instanceof Error ? e.message : 'This cannot be removed.');
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickKey, pickScope, pickReach, pickPreview]);
+  useEffect(() => {
+    if (!pickMode) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !modalOpenRef.current) pickLayerRef.current?.clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pickMode]);
   useEffect(() => {
     textLayerRef.current?.sync({
       enabled: editText && editable && activeId !== null,
@@ -633,11 +736,18 @@ export function App() {
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
         onWatermark={() => setModal({ kind: 'watermark' })}
+        removingWatermark={pickMode}
         onRemoveWatermark={() => {
-          setWatermarks(null);
-          setModal({ kind: 'remove-watermark' });
-          const bytes = activeDoc?.edit?.bytes;
-          if (bytes) void defaultEditRunner().findWatermarks(bytes).then(setWatermarks, () => setWatermarks({ candidates: [], notes: ['The document could not be searched.'] }));
+          if (pickMode) {
+            setPickMode(false);
+            return;
+          }
+          setEditText(false);
+          setAddText(false);
+          setEditObjects(false);
+          setAnnotTool(null);
+          setFillForm(false);
+          setPickMode(true);
         }}
         onReplaceText={() => setModal({ kind: 'replace-text' })}
         editingText={editText}
@@ -790,6 +900,35 @@ export function App() {
             ×
           </button>
         </div>
+      )}
+      {pickMode && activeId && (
+        <WatermarkPickPanel
+          selection={pickSel}
+          matches={pickMatches}
+          scope={pickScope}
+          onScope={setPickScope}
+          reach={pickReach}
+          onReach={setPickReach}
+          preview={pickPreview}
+          onPreview={setPickPreview}
+          problem={pickProblem}
+          rotated={(viewerState?.rotation ?? 0) !== 0}
+          busy={busy}
+          onClear={() => pickLayerRef.current?.clearSelection()}
+          onDone={() => setPickMode(false)}
+          onFindAutomatically={() => {
+            setWatermarks(null);
+            setModal({ kind: 'remove-watermark' });
+            const bytes = activeDoc?.edit?.bytes;
+            if (bytes) void defaultEditRunner().findWatermarks(bytes).then(setWatermarks, () => setWatermarks({ candidates: [], notes: ['The document could not be searched.'] }));
+          }}
+          onRemove={() => {
+            if (!pickSel) return;
+            const page = pickSel.page;
+            void pickLayerRef.current?.showPreview(null);
+            runEdit({ kind: 'remove-objects', page: page - 1, ids: pickSel.marks.map((m) => m.id), scope: pickScope, forms: pickReach });
+          }}
+        />
       )}
       <div className="pw-body">
         <aside className={`pw-sidebar${sidebarTab !== 'pages' ? ' pw-sidebar-wide' : ''}`} hidden={!showThumbs || snapshot.documents.length === 0}>

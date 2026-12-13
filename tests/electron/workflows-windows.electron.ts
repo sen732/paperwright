@@ -306,8 +306,15 @@ const previewOf = (page: Running['window'], testId: string) =>
  * one that is only probably a watermark is not, and the reader ticks it (with the mouse). The before/after preview must show
  * the page and differ. Then Remove selected, Undo, Redo and Save.
  */
+/** Remove watermark starts the click-to-select mode; the document-wide search is its optional "Find watermarks automatically…". */
+async function openAutomaticSearch(r: Running): Promise<void> {
+  const mode = button(r.window, 'Remove watermark');
+  if ((await mode.getAttribute('aria-pressed')) !== 'true') await mode.click();
+  await button(r.window, 'Find watermarks automatically…').click();
+}
+
 async function removeWatermark(r: Running, name: RegExp, markedInFile: boolean): Promise<void> {
-  await button(r.window, 'Remove watermark…').click();
+  await openAutomaticSearch(r);
   const dialog = r.window.getByTestId('remove-watermark-dialog');
   const box = dialog.getByRole('checkbox', { name });
   await box.first().waitFor({ timeout: 30_000 });
@@ -388,7 +395,7 @@ describe('real Electron on Windows: remove a watermark, save, restart, reopen', 
       await capture(run, 'watermark-fixture-reopen', async () => {
         const r = run as Running;
         await openFile(r, file, 1);
-        await button(r.window, 'Remove watermark…').click();
+        await openAutomaticSearch(r);
         const dialog = r.window.getByTestId('remove-watermark-dialog');
         await dialog.waitFor();
         await r.window.waitForTimeout(1500);

@@ -20,6 +20,7 @@ export { readBookmarks, type BookmarkNode, type BookmarkTree } from './bookmarks
 export { listPageText, type TextRunInfo, type TextRunListing, type TextLineInfo, type TextBlockInfo } from './text-edit';
 export { listAnnotations, type AnnotationInfo } from './annotations';
 export type { WatermarkCandidate, WatermarkListing } from './watermark';
+export type { FormReach, MarkInfo, MarkKind, MarkListing, MarkMatches, MarkScope } from './watermark-pick';
 export { listPageObjects, type ObjectInfo, type ObjectListing } from './object-edit';
 export type { DisplayRect } from './redact';
 export type { HiddenItem, HiddenKind, SanitizeOptions } from './sanitize';

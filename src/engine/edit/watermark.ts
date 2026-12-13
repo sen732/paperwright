@@ -138,7 +138,7 @@ function slantedMatrix(m: Matrix): boolean {
   return Math.min(off, 90 - off) > 5;
 }
 
-function fnv(bytes: Uint8Array): string {
+export function fnv(bytes: Uint8Array): string {
   let h = 0x811c9dc5;
   const n = Math.min(bytes.length, 1 << 20);
   for (let i = 0; i < n; i++) h = Math.imul(h ^ bytes[i]!, 0x01000193) >>> 0;
@@ -192,7 +192,7 @@ function layerName(ctx: PDFContext, resources: PDFDict | undefined, token: Token
 }
 
 /** Whether marked-content properties (inline dictionary or a named property list) say /Subtype /Watermark. */
-function isWatermarkArtifact(ctx: PDFContext, resources: PDFDict | undefined, op: Op): boolean {
+export function isWatermarkArtifact(ctx: PDFContext, resources: PDFDict | undefined, op: Op): boolean {
   const tag = op.args[0];
   if (op.op !== 'BDC' || tag?.t !== 'name' || tag.v !== 'Artifact') return false;
   const props = op.args[1];
@@ -841,7 +841,7 @@ function withChanges(session: TextEditSession, changed: ReadonlyMap<number, Uint
 }
 
 /** A form without resources of its own draws with the page's, so names on this page cannot be judged unused. */
-function pageHasInheritingForm(ctx: PDFContext, resources: PDFDict): boolean {
+export function pageHasInheritingForm(ctx: PDFContext, resources: PDFDict): boolean {
   const xo = dictOf(ctx, resources.get(N('XObject')));
   if (!xo) return false;
   for (const [, v] of xo.entries()) {
@@ -852,7 +852,7 @@ function pageHasInheritingForm(ctx: PDFContext, resources: PDFDict): boolean {
 }
 
 /** Optional-content groups named "watermark" that no page's property list refers to any more are taken out of the layer list. */
-function dropUnusedLayers(doc: PDFDocument): void {
+export function dropUnusedLayers(doc: PDFDocument): void {
   const ctx = doc.context;
   const props = dictOf(ctx, doc.catalog.get(N('OCProperties')));
   const groups = arrayOf(ctx, props?.get(N('OCGs')));

@@ -29,6 +29,7 @@ import type { PreflightOptions, PreflightReport } from '../../engine/edit/prefli
 import type { PdfaProfile, PdfaReport } from '../../engine/edit/pdfa';
 import type { AccessibilityReport } from '../../engine/edit/accessibility';
 import type { WatermarkListing } from '../../engine/edit/watermark';
+import type { MarkListing, MarkMatches } from '../../engine/edit/watermark-pick';
 import type { EditOperation, EditOptions, EditResult } from '../../engine/edit/types';
 import type { WorkerRequest, WorkerResponse } from '../../engine/edit/worker-protocol';
 import { PaperwrightError, USER_MESSAGES, makeError, type PaperwrightErrorCode } from '../../shared/errors';
@@ -124,6 +125,14 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'watermark-find', bytes }, options) as Promise<WatermarkListing>;
   }
 
+  listMarks(bytes: Uint8Array, pages: number[], key: string, options: RunOptions = {}): Promise<Array<{ page: number; listing: MarkListing }>> {
+    return this.submit({ type: 'mark-list', bytes, pages, key }, options) as Promise<Array<{ page: number; listing: MarkListing }>>;
+  }
+
+  countMarkMatches(bytes: Uint8Array, key: string, page: number, ids: string[], options: RunOptions = {}): Promise<MarkMatches> {
+    return this.submit({ type: 'mark-matches', bytes, key, page, ids }, options) as Promise<MarkMatches>;
+  }
+
   listAnnotations(bytes: Uint8Array, options: RunOptions = {}): Promise<AnnotationInfo[]> {
     return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
   }
@@ -192,6 +201,10 @@ export class WorkerEditRunner implements EditRunner {
         return inline.inspectAccessibility(task.bytes, options);
       case 'watermark-find':
         return inline.findWatermarks(task.bytes, options);
+      case 'mark-list':
+        return inline.listMarks(task.bytes, task.pages, task.key, options);
+      case 'mark-matches':
+        return inline.countMarkMatches(task.bytes, task.key, task.page, task.ids, options);
       case 'annotation-list':
         return inline.listAnnotations(task.bytes, options);
       case 'bookmarks':

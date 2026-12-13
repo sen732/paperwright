@@ -60,6 +60,7 @@ export interface PageToolbarProps {
   onPageNumbers(): void;
   onWatermark(): void;
   onRemoveWatermark(): void;
+  removingWatermark: boolean;
   onReplaceText(): void;
   editingText: boolean;
   onToggleEditText(): void;
@@ -172,8 +173,8 @@ export function PageToolbar(p: PageToolbarProps) {
         <button type="button" disabled={off} onClick={p.onWatermark} title="Add a text watermark">
           Watermark…
         </button>
-        <button type="button" disabled={off} onClick={p.onRemoveWatermark} title="Find watermarks in the document and remove them from the page content">
-          Remove watermark…
+        <button type="button" disabled={off} aria-pressed={p.removingWatermark} onClick={p.onRemoveWatermark} title="Click a watermark on the page to select it and remove it from the page content">
+          Remove watermark
         </button>
       </div>
       <div className="pw-group" role="group" aria-label="Edit content">

@@ -191,3 +191,12 @@ Engine `pdfa.ts` / `pdfa-fix.ts` / `icc-srgb.ts`, `PdfaDialog`, runner task `pdf
 
 ## Checkpoint: integration of Windows main dea984f (Linux only)
 `origin/main` (dea984f, fast-forwarded from dev/windows-acceptance) merged into dev/phase2-editing-continuation with a normal merge; it carried tests and docs only (Electron feature tests, two browser test race fixes). One conflict in tests/browser/optimize-ui.test.ts (both sides fixed the same race): kept both waits, no assertion weakened. Linux after merge: full suite 1207/1207, both typechecks clean. Windows reported: Electron 40/40 twice, browser 190/196, engine 843/928 (85 tests blocked by missing external tools). Those 6 browser non-passes and 85 tool-blocked engine tests stay documented as open until individually understood or rerun with the tools. bookmarks-ui timeout remains open (cause not established).
+
+## Checkpoint: watermark removal by direct selection (Linux only, 2026-12-13)
+Owner request: Remove watermark must be manual click-to-select by default, no automatic scan first. Done: `watermark-pick.ts`
+(list per page, op `remove-objects` with selected/page/document reach and one-place/every-place for shared forms), selection
+layer + panel with live preview, overlap chooser, Shift+click multi-select; automatic search kept as "Find watermarks
+automatically…". Tests: engine `watermark-pick` (11), browser `watermark-pick-ui` (4, real pointer events), existing watermark
+browser and Electron tests switched to reach the automatic search through the panel. Details and limits: PHASE-2-EDITING.md
+"Watermark removal by direct selection". **Windows Electron not verified yet**: the Windows acceptance thread should add a real
+Electron test (click the watermark in Merged2.pdf copy, preview, remove, save, reopen) and report.
