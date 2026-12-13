@@ -216,3 +216,6 @@ Transparency flattening: `src/engine/edit/transparency.ts`, `TransparencyDialog`
 
 ## Checkpoint: CMYK coverage extension and concealed-content report (Linux only, 2026-12-13)
 Converted now: CalRGB, annotation /C /IC /MK and /DA strings, unfiltered inline RGB pictures, axial/radial shadings (sampled ramp), baseline JPEG (own decoder `colour/jpeg.ts`, lossless CMYK output). Still reported and left: progressive/JPX images, mesh/function shadings, uncoloured patterns, compressed inline pictures, soft-mask groups. Flatten report now states what remains underneath (covered, not removed; not redaction). Tests: `colour-coverage.test.ts`, `transparency.test.ts` (11). Windows: nothing verified.
+
+## Verified: 678a33d (Linux, 2026-12-13)
+Full suite on the exact committed state: 1264/1264 (0 failed, 0 skipped); `tsc -p tsconfig.web.json` and `tsc -p tsconfig.node.json` clean. This includes the browser colour test edited after the previous suite run. Windows: not verified.
