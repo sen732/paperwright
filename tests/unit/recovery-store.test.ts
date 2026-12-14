@@ -121,25 +121,25 @@ describe('preferences', () => {
     const dir = tmp();
     const a = new PreferencesStore(dir);
     assert.deepEqual(await a.get(), DEFAULT_PREFERENCES);
-    await a.update({ theme: 'light', accent: '#AA3355', uiScale: 1.25, leftPanelWidth: 200, restoreSession: true, autosaveSeconds: 60, author: '  Kelvin  ' });
+    await a.update({ theme: 'light', accent: '#AA3355', uiScale: 1.25, thumbsWidth: 200, restoreSession: true, autosaveSeconds: 60, author: '  Kelvin  ' });
     const b = new PreferencesStore(dir);
     const got = await b.get();
     assert.equal(got.theme, 'light');
     assert.equal(got.accent, '#aa3355');
     assert.equal(got.uiScale, 1.25);
-    assert.equal(got.leftPanelWidth, 200);
+    assert.equal(got.thumbsWidth, 200);
     assert.equal(got.restoreSession, true);
     assert.equal(got.autosaveSeconds, 60);
     assert.equal(got.author, 'Kelvin');
   });
 
   it('rejects out-of-range or wrong-typed values and survives a damaged file', async () => {
-    const p = sanitizePreferences({ theme: 'neon', accent: 'red', uiScale: 50, leftPanelWidth: -4, rightPanelWidth: 'wide', autosaveSeconds: 7, restoreSession: 'yes', extra: 1 });
+    const p = sanitizePreferences({ theme: 'neon', accent: 'red', uiScale: 50, thumbsWidth: -4, sidebarWidth: 'wide', autosaveSeconds: 7, restoreSession: 'yes', extra: 1 });
     assert.equal(p.theme, 'system');
     assert.equal(p.accent, '');
     assert.equal(p.uiScale, 2);
-    assert.equal(p.leftPanelWidth, 120);
-    assert.equal(p.rightPanelWidth, DEFAULT_PREFERENCES.rightPanelWidth);
+    assert.equal(p.thumbsWidth, 120);
+    assert.equal(p.sidebarWidth, DEFAULT_PREFERENCES.sidebarWidth);
     assert.equal(p.autosaveSeconds, 30);
     assert.equal(p.restoreSession, false);
     assert.ok(!('extra' in p));

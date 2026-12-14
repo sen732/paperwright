@@ -18,6 +18,8 @@ export interface OpenDocument {
   info: PdfDocumentInfo | null;
   /** Main-process handle for the file on disk; null for a document that has never been bound to a path. */
   fileId?: string | null;
+  /** Recovered work whose original is gone or was changed by something else: it may only be saved with Save As. */
+  saveAsOnly?: boolean;
   /** Editing state (undo history, dirty flag). Absent in viewer-only contexts. */
   edit?: EditSession | null;
   /** Last published edit snapshot, so React sees changes. */

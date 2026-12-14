@@ -10,7 +10,7 @@ export type ThemeChoice = (typeof THEMES)[number];
 export const CONTRAST = ['system', 'on', 'off'] as const;
 export type ContrastChoice = (typeof CONTRAST)[number];
 
-export const AUTOSAVE_CHOICES = [0, 10, 30, 60, 120, 300] as const;
+export const AUTOSAVE_CHOICES = [0, 5, 10, 30, 60, 120, 300] as const;
 
 export const SCALE_MIN = 0.75;
 export const SCALE_MAX = 2;
@@ -25,12 +25,12 @@ export interface Preferences {
   accent: string;
   /** Interface size (not the document's zoom). 1 is normal. */
   uiScale: number;
-  /** Width of the left panel (page thumbnails) in CSS pixels. */
-  leftPanelWidth: number;
-  /** Width of the right panel (bookmarks, comments, and so on). */
-  rightPanelWidth: number;
-  leftPanelHidden: boolean;
-  rightPanelHidden: boolean;
+  /** Width of the side panel while it shows page thumbnails, in interface pixels. */
+  thumbsWidth: number;
+  /** Width of the side panel while it shows bookmarks, comments or search. */
+  sidebarWidth: number;
+  /** The side panel is hidden. */
+  sidebarHidden: boolean;
   /** Seconds between automatic recovery copies of unsaved work; 0 turns the recovery copies off. */
   autosaveSeconds: number;
   /** Open the documents that were open when Paperwright was closed. */
@@ -46,10 +46,9 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   highContrast: 'system',
   accent: '',
   uiScale: 1,
-  leftPanelWidth: 156,
-  rightPanelWidth: 300,
-  leftPanelHidden: false,
-  rightPanelHidden: false,
+  thumbsWidth: 156,
+  sidebarWidth: 300,
+  sidebarHidden: false,
   autosaveSeconds: 30,
   restoreSession: false,
   keepBackup: false,
@@ -73,10 +72,9 @@ export function sanitizePreferences(input: unknown, base: Readonly<Preferences> 
     highContrast: pick(o.highContrast, CONTRAST, base.highContrast),
     accent: typeof o.accent === 'string' && (o.accent === '' || HEX.test(o.accent)) ? o.accent.toLowerCase() : base.accent,
     uiScale: Math.round(clamp(o.uiScale, SCALE_MIN, SCALE_MAX, base.uiScale) * 100) / 100,
-    leftPanelWidth: Math.round(clamp(o.leftPanelWidth, PANEL_MIN, PANEL_MAX, base.leftPanelWidth)),
-    rightPanelWidth: Math.round(clamp(o.rightPanelWidth, PANEL_MIN, PANEL_MAX, base.rightPanelWidth)),
-    leftPanelHidden: bool(o.leftPanelHidden, base.leftPanelHidden),
-    rightPanelHidden: bool(o.rightPanelHidden, base.rightPanelHidden),
+    thumbsWidth: Math.round(clamp(o.thumbsWidth, PANEL_MIN, PANEL_MAX, base.thumbsWidth)),
+    sidebarWidth: Math.round(clamp(o.sidebarWidth, PANEL_MIN, PANEL_MAX, base.sidebarWidth)),
+    sidebarHidden: bool(o.sidebarHidden, base.sidebarHidden),
     autosaveSeconds: typeof o.autosaveSeconds === 'number' && (AUTOSAVE_CHOICES as readonly number[]).includes(o.autosaveSeconds) ? o.autosaveSeconds : base.autosaveSeconds,
     restoreSession: bool(o.restoreSession, base.restoreSession),
     keepBackup: bool(o.keepBackup, base.keepBackup),

@@ -65,6 +65,8 @@ export interface EditSessionOptions extends Pick<EditOptions, 'now'> {
   maxHistoryBytes?: number;
   /** Where the work runs: inline by default, a worker in the desktop app. */
   runner?: EditRunner;
+  /** Start with the document marked as having unsaved changes (work recovered after a crash). */
+  startUnsaved?: boolean;
 }
 
 type Listener = () => void;
@@ -90,7 +92,8 @@ export class EditSession {
     private readonly options: EditSessionOptions,
   ) {
     this.states = [{ id: 0, bytes: initial, pageCount, label: 'Open' }];
-    this.savedId = 0;
+    // A document recovered after a crash differs from the file on disk even before any new edit.
+    this.savedId = options.startUnsaved ? -1 : 0;
     this.snapshot = this.compute();
   }
 

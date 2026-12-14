@@ -228,6 +228,13 @@ export class RecoveryStore {
     }
   }
 
+  /** Where the unsaved work of earlier processes came from (main process only): those files are about to be reopened by recovery. */
+  async pendingSourcePaths(): Promise<string[]> {
+    const out: string[] = [];
+    for (const meta of await this.metas()) if (meta.instance !== this.instance && meta.sourcePath) out.push(meta.sourcePath);
+    return out;
+  }
+
   /** Copies left by earlier processes: the work that was lost to a crash, a kill or a power cut. Newest first. */
   async list(): Promise<RecoveryView[]> {
     const out: RecoveryView[] = [];

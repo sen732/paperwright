@@ -66,6 +66,10 @@ export interface OpenFileInput {
   data: Uint8Array;
   /** Main-process handle, when the file came from disk through the desktop app. */
   fileId?: string;
+  /** The document is recovered work: unsaved from the start. */
+  unsaved?: boolean;
+  /** It may only be saved with Save As (its original is gone or was changed by something else). */
+  saveAsOnly?: boolean;
 }
 
 export interface OpenFailure {
@@ -99,13 +103,13 @@ export async function openFileBytes(
       const info = await session.getInfo();
       let edit: EditSession | null = null;
       try {
-        edit = await EditSession.open(file.data);
+        edit = await EditSession.open(file.data, file.unsaved ? { startUnsaved: true } : {});
       } catch {
         edit = null; // viewing still works; editing is simply unavailable
       }
       const addedId = session.id;
       queueMicrotask(() => void scanSignatures(store, addedId, extra.signedBytes ?? file.data));
-      store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info, fileId: file.fileId ?? null, edit, ...(extra.protection ? { protection: extra.protection, savesProtected: true } : {}), ...(extra.access ? { access: extra.access } : {}), ...(extra.method ? { encryptionMethod: extra.method } : {}) });
+      store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info, fileId: file.fileId ?? null, ...(file.saveAsOnly ? { saveAsOnly: true } : {}), edit, ...(extra.protection ? { protection: extra.protection, savesProtected: true } : {}), ...(extra.access ? { access: extra.access } : {}), ...(extra.method ? { encryptionMethod: extra.method } : {}) });
     } catch (error) {
       await session.destroy();
       throw error;

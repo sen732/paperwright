@@ -121,7 +121,9 @@ export function createUserDataHandlers(deps: UserDataHandlerDeps): Record<UserDa
       trusted(event);
       if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
       const files: PdfFileResult[] = [];
-      for (const p of await userData.recent.sessionPaths()) files.push(await deps.openOne(p));
+      // A document with unsaved work from a crash is reopened by recovery (with that work), not here as a second, older tab.
+      const recovering = new Set(await userData.recovery.pendingSourcePaths());
+      for (const p of await userData.recent.sessionPaths()) if (!recovering.has(p)) files.push(await deps.openOne(p));
       return { canceled: false, files };
     },
     [IPC_CHANNELS.recoveryWrite]: async (event, ...args): Promise<void> => {
