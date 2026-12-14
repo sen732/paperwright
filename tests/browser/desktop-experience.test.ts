@@ -487,7 +487,7 @@ describe('autosave and recovery after a window that ends without any cleanup', (
       assert.deepEqual(fs.readdirSync(folder).map((n) => n.replace(/^[0-9a-f]{32}/, 'ID').replace(/\.[0-9a-f]{12}\./, '.XX.')).sort(), ['ID.XX.pdf.rec', 'ID.json']);
       assert.deepEqual(fs.readFileSync(file), before, 'the original is untouched');
       // The copy never holds the folder of the original in anything the window can see.
-      assert.ok(!JSON.stringify(await page.evaluate(() => window.paperwright!.recoveryList())).includes(path.dirname(file)));
+      assert.ok(!JSON.stringify(await page.evaluate(() => (window as unknown as { paperwright: { recoveryList(): Promise<unknown[]> } }).paperwright.recoveryList())).includes(path.dirname(file)));
     } finally {
       // The window ends with unsaved work and nothing runs on the way out: no discard, no save.
       await first.app.close();
@@ -507,7 +507,7 @@ describe('autosave and recovery after a window that ends without any cleanup', (
       await expectDirty(page, true);
       assert.deepEqual(fs.readFileSync(file), before, 'recovering does not write the original');
       // The old copy is replaced by a copy belonging to this run (never a moment without one).
-      await until(page, async () => (await page.evaluate(() => window.paperwright!.recoveryList())).length === 0, 'the earlier run\'s copy to be replaced');
+      await until(page, async () => (await page.evaluate(() => (window as unknown as { paperwright: { recoveryList(): Promise<unknown[]> } }).paperwright.recoveryList())).length === 0, 'the earlier run\'s copy to be replaced');
       assert.equal(fs.readdirSync(path.join(dir, 'recovery')).filter((n) => n.endsWith('.json')).length, 1);
       // Saving writes the recovered work to the original, and the copy goes away.
       await button(page, 'Save').click();

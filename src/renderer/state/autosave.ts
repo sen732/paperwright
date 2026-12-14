@@ -68,7 +68,7 @@ export class AutosaveService {
   stop(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
-    for (const t of this.tracks.values()) if (t.timer) this.clearTimer(t.timer);
+    for (const t of this.tracks.values()) if (t.timer !== null) this.clearTimer(t.timer);
     this.tracks.clear();
   }
 
@@ -102,7 +102,7 @@ export class AutosaveService {
     // Closed documents: remove their copies.
     for (const [id, t] of [...this.tracks]) {
       if (ids.has(id)) continue;
-      if (t.timer) this.clearTimer(t.timer);
+      if (t.timer !== null) this.clearTimer(t.timer);
       this.tracks.delete(id);
       if (api) void api.recoveryDiscard(id).catch(() => undefined);
     }
@@ -116,7 +116,7 @@ export class AutosaveService {
     const t = this.track(doc.id);
     const dirty = doc.editState.dirty;
     if (!dirty) {
-      if (t.timer) {
+      if (t.timer !== null) {
         this.clearTimer(t.timer);
         t.timer = null;
       }
@@ -142,7 +142,7 @@ export class AutosaveService {
       return;
     }
     if (seconds <= 0) {
-      if (t.timer) this.clearTimer(t.timer);
+      if (t.timer !== null) this.clearTimer(t.timer);
       t.timer = null;
       if (t.state.kind !== 'idle') {
         t.state = { kind: 'idle' };
@@ -152,7 +152,7 @@ export class AutosaveService {
     }
     const revision = doc.editState.revision;
     if (t.written === revision) return;
-    if (t.timer) {
+    if (t.timer !== null) {
       if (seconds === this.lastSeconds) return;
       this.clearTimer(t.timer);
       t.timer = null;
@@ -172,7 +172,7 @@ export class AutosaveService {
     const ids = id ? [id] : [...this.tracks.keys()];
     for (const one of ids) {
       const t = this.tracks.get(one);
-      if (t?.timer) {
+      if (t && t.timer !== null) {
         this.clearTimer(t.timer);
         t.timer = null;
       }
@@ -187,6 +187,7 @@ export class AutosaveService {
       const doc = this.o.store.get(id);
       if (!api || !doc?.edit || !doc.editState?.dirty) return;
       if (!recoveryDecision({ encryptionMethod: doc.encryptionMethod, savesProtected: doc.savesProtected, hasProtection: doc.protection != null }).allowed) return;
+      if (t.written === doc.editState.revision) return;
       const { revision, bytes } = doc.edit.beginSave();
       t.touched = true;
       try {
