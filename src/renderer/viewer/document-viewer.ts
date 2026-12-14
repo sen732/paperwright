@@ -220,11 +220,17 @@ export class DocumentViewer {
     const doc = this.container.ownerDocument;
     const fresh: Array<PageView | null> = reuse.map((existing, i) => (existing ? null : new PageView(i + 1, doc)));
 
+    // Where the reader is now: if they scroll or go to another page while this update is drawn, commit() keeps them there.
+    const started = { page: this.currentPage, scrollTop: this.readScrollTop() };
     // Where the reader will be: the same page (and place on it) if it still exists, else the page now at that position.
     const oldIndex = this.currentPage - 1;
     let anchor = update.pageMap.indexOf(oldIndex);
     let fraction = 0;
-    if (update.page !== undefined) anchor = Math.min(Math.max(1, update.page), count) - 1;
+    // A page to show that is the page the reader is on already keeps their place on it: an edit on the page being read (a
+    // measurement, a comment) must not jump the view to the top of the page (Windows acceptance: every measurement did).
+    const target = update.page !== undefined ? Math.min(Math.max(1, update.page), count) - 1 : -1;
+    const jump = update.page !== undefined && !(anchor >= 0 && target === anchor);
+    if (jump) anchor = target;
     else if (anchor >= 0) {
       const top = this.layout.offsets[oldIndex] ?? 0;
       const height = this.layout.heights[oldIndex] ?? 0;
@@ -236,7 +242,7 @@ export class DocumentViewer {
     const scale = this.computeScale(sizes, anchor + 1);
     const layout = computeLayout(sizes, scale, { gap: this.gap, padding: this.padding });
     const scrollTop =
-      update.page !== undefined
+      jump
         ? scrollOffsetForPage(layout, anchor, this.padding)
         : (layout.offsets[anchor] ?? 0) + fraction * (layout.heights[anchor] ?? 0);
     const range = visiblePageRange(layout, scrollTop, this.scroller.clientHeight, this.margin);
@@ -298,6 +304,20 @@ export class DocumentViewer {
           for (const view of fresh) view?.destroy();
           return;
         }
+        // The reader moved while the update was being drawn (Windows acceptance: measuring on page 1, then going straight to page
+        // 2, put the reader back on page 1 when the edit appeared, and the click meant for page 2 went nowhere). Keep the place
+        // they went to, mapped into the edited document, instead of the place computed when the update started.
+        let at = anchor;
+        let top = scrollTop;
+        if (this.currentPage !== started.page || Math.abs(this.readScrollTop() - started.scrollTop) > 2) {
+          const now = this.currentPage - 1;
+          const mapped = update.pageMap.indexOf(now);
+          const oldTop = this.layout.offsets[now] ?? 0;
+          const oldHeight = this.layout.heights[now] ?? 0;
+          const part = oldHeight > 0 ? Math.min(1, Math.max(0, (this.readScrollTop() - oldTop) / oldHeight)) : 0;
+          at = Math.max(0, mapped >= 0 ? mapped : Math.min(now, count - 1));
+          top = (layout.offsets[at] ?? 0) + (mapped >= 0 ? part * (layout.heights[at] ?? 0) : 0);
+        }
         for (const page of this.pages) this.scheduler.cancel(`page-${this.session.id}-${page.pageNumber}`);
         const next = reuse.map((existing, i) => existing ?? (fresh[i] as PageView));
         const kept = new Set(next);
@@ -315,9 +335,9 @@ export class DocumentViewer {
         this.geometries = geometries;
         this.pages = next;
         syncChildren(this.content, next.map((p) => p.element));
-        this.currentPage = anchor + 1;
+        this.currentPage = at + 1;
         this.applyLayout(scale, layout);
-        this.setScrollTop(scrollTop);
+        this.setScrollTop(top);
         this.refreshRenderSet();
         this.emit();
       },

@@ -50,7 +50,12 @@ export function locateSoffice(o: LocateOptions = {}): string | null {
   return null;
 }
 
-/** Settings written into the throw-away profile: no macros, no updating of linked content, no start-up dialogs. */
+/**
+ * Settings written into the throw-away profile: no macros, no updating of linked content, no start-up dialogs, and every web request
+ * sent to a proxy that does not exist (port 9 on this computer, nothing listens), with no host exempted. LibreOffice reads its proxy
+ * from org.openoffice.Inet/Settings; the Office.Common/Internet entries alone were not used, and on Windows converting an HTML file
+ * fetched its linked style sheet from any host, this computer's own network address included (Windows acceptance, LibreOffice 26.8).
+ */
 export const profileSettings = (proxyPort = 9): string => `<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
@@ -64,6 +69,12 @@ export const profileSettings = (proxyPort = 9): string => `<?xml version="1.0" e
 <item oor:path="/org.openoffice.Office.Common/Internet"><prop oor:name="ooInetHTTPProxyPort" oor:op="fuse"><value>${proxyPort}</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Internet"><prop oor:name="ooInetHTTPSProxyName" oor:op="fuse"><value>127.0.0.1</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Internet"><prop oor:name="ooInetHTTPSProxyPort" oor:op="fuse"><value>${proxyPort}</value></prop></item>
+<item oor:path="/org.openoffice.Inet/Settings"><prop oor:name="ooInetProxyType" oor:op="fuse"><value>1</value></prop></item>
+<item oor:path="/org.openoffice.Inet/Settings"><prop oor:name="ooInetNoProxy" oor:op="fuse"><value></value></prop></item>
+<item oor:path="/org.openoffice.Inet/Settings"><prop oor:name="ooInetHTTPProxyName" oor:op="fuse"><value>127.0.0.1</value></prop></item>
+<item oor:path="/org.openoffice.Inet/Settings"><prop oor:name="ooInetHTTPProxyPort" oor:op="fuse"><value>${proxyPort}</value></prop></item>
+<item oor:path="/org.openoffice.Inet/Settings"><prop oor:name="ooInetHTTPSProxyName" oor:op="fuse"><value>127.0.0.1</value></prop></item>
+<item oor:path="/org.openoffice.Inet/Settings"><prop oor:name="ooInetHTTPSProxyPort" oor:op="fuse"><value>${proxyPort}</value></prop></item>
 </oor:items>
 `;
 
@@ -119,11 +130,30 @@ function run(binary: string, args: string[], o: { signal?: AbortSignal; timeoutM
   });
 }
 
+/**
+ * The program that answers "--version". On Windows soffice.exe is a window program: asked for its version it opens a console window
+ * that waits for Enter, so the check never finished and an installed LibreOffice was reported as not starting (Windows acceptance,
+ * LibreOffice 26.8). Its console twin soffice.com, installed next to it, prints the version and exits.
+ */
+export function versionProgram(binary: string, platform: NodeJS.Platform = process.platform, exists: (file: string) => boolean = isFile): string {
+  if (platform !== 'win32' || !/\.exe$/i.test(binary)) return binary;
+  const twin = binary.replace(/\.exe$/i, '.com');
+  return exists(twin) ? twin : binary;
+}
+
+function isFile(file: string): boolean {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export async function officeStatus(o: LocateOptions = {}): Promise<OfficeStatus> {
   const binary = locateSoffice(o);
   if (!binary) return { available: false, version: '', path: '', message: 'No office converter was found. Install LibreOffice (free) to convert Word, Excel, PowerPoint and similar files, or place it in the "libreoffice" folder of the application, then reopen this window.' };
   try {
-    const v = await run(binary, ['--version'], { timeoutMs: 60_000 });
+    const v = await run(versionProgram(binary, o.platform ?? process.platform), ['--version'], { timeoutMs: 60_000 });
     return { available: true, version: /LibreOffice\s+([\d.]+)/i.exec(v.stdout)?.[1] ?? '', path: binary, message: '' };
   } catch (e) {
     return { available: false, version: '', path: binary, message: `The office converter could not be started: ${e instanceof Error ? e.message : 'unknown error'}` };

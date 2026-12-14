@@ -12,7 +12,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { imagesToPdf, jpegOrientation, textIsDrawable, textToPdf } from '../../src/engine/convert/import';
-import { locateSoffice, officeStatus, officeToPdf } from '../../src/main/convert/soffice';
+import { locateSoffice, officeStatus, officeToPdf, versionProgram } from '../../src/main/convert/soffice';
 import { have } from '../support/ocr-fixtures';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-imp-t-'));
@@ -145,7 +145,10 @@ describe('office documents to PDF with the local converter', () => {
     await assert.rejects(p, /cancel/i);
     // the converter and everything it started are gone (nothing keeps running after Cancel)
     await new Promise((r) => setTimeout(r, 1500));
-    const left = spawnSync('pgrep', ['-f', 'paperwright-office-.*profile'], { encoding: 'utf8' }).stdout.trim();
+    const left =
+      process.platform === 'win32'
+        ? (spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name like 'soffice%'\" | Where-Object { $_.CommandLine -like '*paperwright-office-*' } | ForEach-Object { $_.ProcessId }"], { encoding: 'utf8' }).stdout ?? '').trim()
+        : (spawnSync('pgrep', ['-f', 'paperwright-office-.*profile'], { encoding: 'utf8' }).stdout ?? '').trim();
     assert.equal(left, '', `converter processes still running: ${left}`);
   });
 
@@ -185,6 +188,23 @@ print("ok")`, path.join(dir, 'base.docx'), path.join(dir, 'linked.docx'));
       assert.ok(fs.readdirSync(os.tmpdir()).filter((x) => x.startsWith('paperwright-office-')).length <= before, 'the private working folder was removed');
     } finally {
       srv.close();
+    }
+  });
+
+  it('asks the console twin soffice.com for the version on Windows (soffice.exe waits for Enter in a console window)', async () => {
+    const all = (): boolean => true;
+    const none = (): boolean => false;
+    assert.equal(versionProgram('C:\\LO\\program\\soffice.exe', 'win32', all), 'C:\\LO\\program\\soffice.com');
+    assert.equal(versionProgram('C:\\LO\\program\\SOFFICE.EXE', 'win32', all), 'C:\\LO\\program\\SOFFICE.com');
+    assert.equal(versionProgram('C:\\LO\\program\\soffice.exe', 'win32', none), 'C:\\LO\\program\\soffice.exe');
+    assert.equal(versionProgram('/usr/bin/soffice', 'linux', all), '/usr/bin/soffice');
+    if (process.platform === 'win32' && soffice) {
+      // the real installed program: before the fix this took the full 60 s and said the converter could not be started
+      const started = Date.now();
+      const s = await officeStatus();
+      assert.ok(s.available, s.message);
+      assert.match(s.version, /^\d+\.\d+/);
+      assert.ok(Date.now() - started < 30_000, `the version check took ${Date.now() - started} ms`);
     }
   });
 

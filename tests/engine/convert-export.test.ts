@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { exportPdf } from '../../src/engine/convert';
@@ -33,7 +34,7 @@ const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) 
 /** The original PDF's text as poppler reads it, and the converted file's text after LibreOffice makes a PDF of it. */
 function roundTrip(file: string): string {
   const out = fs.mkdtempSync(path.join(dir, 'lo-'));
-  const r = spawnSync('soffice', ['--headless', `-env:UserInstallation=file://${out}/profile`, '--convert-to', 'pdf', '--outdir', out, file], { encoding: 'utf8', timeout: 120_000 });
+  const r = spawnSync('soffice', ['--headless', `-env:UserInstallation=${pathToFileURL(path.join(out, 'profile')).href}`, '--convert-to', 'pdf', '--outdir', out, file], { encoding: 'utf8', timeout: 120_000 });
   assert.equal(r.status, 0, r.stderr);
   const made = path.join(out, `${path.basename(file).replace(/\.[^.]+$/, '')}.pdf`);
   assert.ok(fs.existsSync(made), `LibreOffice made no PDF: ${r.stdout}${r.stderr}`);

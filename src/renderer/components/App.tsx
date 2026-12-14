@@ -360,8 +360,8 @@ export function App() {
 
   // "Edit text" mode: a layer over the rendered pages that lists the page's text and applies changes to it.
   const textLayerRef = useRef<TextEditLayer | null>(null);
-  const textCtx = useRef({ activeId, activeDoc, currentPage: 1 });
-  textCtx.current = { activeId, activeDoc, currentPage: viewerState?.currentPage ?? 1 };
+  const textCtx = useRef({ activeId, activeDoc });
+  textCtx.current = { activeId, activeDoc };
   useEffect(() => {
     const host = pageParentRef.current;
     if (!host) return undefined;
@@ -373,24 +373,24 @@ export function App() {
         return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
       },
       commit: (page, target, text, merge) => {
-        const { activeId: id, currentPage } = textCtx.current;
+        const { activeId: id } = textCtx.current;
         if (!id) return;
         if (target.kind === 'block' && merge) {
           // Two paragraphs become one: the lines of both, the first paragraph's first, and the joined text.
           const [upper, lower] = merge.position === 'before' ? [merge.with, target.block] : [target.block, merge.with];
           const joined = merge.position === 'before' ? `${upper.text} ${text}` : `${text} ${lower.text}`;
           const lines = [...upper.lines, ...lower.lines].map((l) => ({ runs: l.runs, texts: l.texts }));
-          void controller.edit(id, { kind: 'edit-block', page: page - 1, lines, text: joined, mergeAt: upper.lines.length }, () => currentPage);
-        } else if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => currentPage);
-        else void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: target.line.runs, expected: target.line.texts, text }, () => currentPage);
+          void controller.edit(id, { kind: 'edit-block', page: page - 1, lines, text: joined, mergeAt: upper.lines.length }, () => undefined);
+        } else if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => undefined);
+        else void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: target.line.runs, expected: target.line.texts, text }, () => undefined);
       },
       format: (page, block, from, to, change) => {
-        const { activeId: id, currentPage } = textCtx.current;
+        const { activeId: id } = textCtx.current;
         if (!id) return;
-        void controller.edit(id, { kind: 'format-block', page: page - 1, lines: block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), from, to, ...change }, () => currentPage);
+        void controller.edit(id, { kind: 'format-block', page: page - 1, lines: block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), from, to, ...change }, () => undefined);
       },
       add: (page, x, y, text) => {
-        const { activeId: id, currentPage } = textCtx.current;
+        const { activeId: id } = textCtx.current;
         if (!id) return;
         if (/\{(page|pages|roman|date|bates)\}/.test(text)) {
           store.setNotice('New text cannot contain {page}, {pages}, {roman}, {date} or {bates}: those are filled in by headers, footers and Bates numbers.');
@@ -398,7 +398,7 @@ export function App() {
         }
         // The click is where the line of text sits: its left edge at the click, its middle half a line above it.
         const spec: StampSpec = { text, font: 'Helvetica', bold: false, italic: false, size: 12, color: { r: 0, g: 0, b: 0 }, opacity: 1, anchor: 'top-left', marginX: Math.max(0, x), marginY: Math.max(0, y - 6), rotation: 0, layer: 'over', pageNumberStart: 1, date: '', batesPrefix: '', batesSuffix: '', batesStart: 1, batesDigits: 6, editable: true };
-        void controller.edit(id, { kind: 'stamp', pages: [page - 1], specs: [spec] }, () => currentPage);
+        void controller.edit(id, { kind: 'stamp', pages: [page - 1], specs: [spec] }, () => undefined);
       },
       note: (message) => store.setNotice(message),
     });
@@ -422,8 +422,8 @@ export function App() {
       style: () => annotStyle.current,
       stamp: () => stampArtRef.current,
       create: (page, spec) => {
-        const { activeId: id, currentPage } = textCtx.current;
-        if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => currentPage);
+        const { activeId: id } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => undefined);
       },
       mark: (page, rect, tool) => {
         if (tool === 'sign') {
@@ -493,8 +493,8 @@ export function App() {
         return bytes ? defaultEditRunner().listFormFields(bytes) : [];
       },
       commit: (name, value) => {
-        const { activeId: id, currentPage } = textCtx.current;
-        if (id) void controller.edit(id, { kind: 'fill-form', values: { [name]: value } }, () => currentPage);
+        const { activeId: id } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'fill-form', values: { [name]: value } }, () => undefined);
       },
     });
     formLayerRef.current = layer;
@@ -515,8 +515,8 @@ export function App() {
         return defaultEditRunner().listObjects(bytes, pages.map((p) => p - 1), key);
       },
       commit: (page, object, command) => {
-        const { activeId: id, currentPage } = textCtx.current;
-        if (id) void controller.edit(id, { kind: 'object', page: page - 1, object: object.id, objectKind: object.kind, action: command }, () => currentPage);
+        const { activeId: id } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'object', page: page - 1, object: object.id, objectKind: object.kind, action: command }, () => undefined);
       },
       note: (message) => store.setNotice(message),
     });
@@ -571,7 +571,7 @@ export function App() {
         if (!id) return;
         const c = measureCtx.current.cfg;
         setMeasureNote(null);
-        void controller.edit(id, { kind: 'measure', page: page - 1, specs: [{ kind, points, scale: c.scale ?? { unit: c.unit, unitsPerPoint: 0, paper: true }, decimals: c.decimals, color: { r: 1, g: 0, b: 0 }, author: annotStyle.current.author }] }, () => page).then((ok) => {
+        void controller.edit(id, { kind: 'measure', page: page - 1, specs: [{ kind, points, scale: c.scale ?? { unit: c.unit, unitsPerPoint: 0, paper: true }, decimals: c.decimals, color: { r: 1, g: 0, b: 0 }, author: annotStyle.current.author }] }, () => undefined).then((ok) => {
           if (!ok) setMeasureNote('That measurement could not be added. ' + (store.getSnapshot().notice ?? ''));
         });
       },
@@ -726,14 +726,13 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editText, addText, editable, activeId, editState?.revision, renderedKey, viewerState?.rotation, busy]);
 
-  const keepPosition = (oldPage: number) => (result: { pageMap: number[]; pageCount: number }): number => {
-    const index = result.pageMap.indexOf(oldPage - 1);
-    return index >= 0 ? index + 1 : Math.min(Math.max(1, oldPage), result.pageCount);
-  };
+  // No page to show: the viewer keeps the reader where they are when the edit appears, on the same page (mapped through
+  // the edit) and at the same place on it. A page number captured when the edit started would be stale by then if the
+  // reader moved on meanwhile (Windows acceptance: measuring on page 1 and going straight to page 2 was undone).
+  const stayPut = (): undefined => undefined;
   const runEdit = (op: Parameters<DocumentController['edit']>[1], page?: (r: { pageMap: number[]; pageCount: number }) => number): void => {
     if (!activeId) return;
-    const current = viewerState?.currentPage ?? 1;
-    void controller.edit(activeId, op, (r) => (page ?? keepPosition(current))(r));
+    void controller.edit(activeId, op, (r) => (page ? page(r) : undefined));
   };
   const afterLast = (pages: number[]): number => (pages.length > 0 ? Math.max(...pages) : pageCount); // 0-based insertion index = last selected page number (1-based)
   const doDelete = (): void => {
@@ -1596,7 +1595,7 @@ export function App() {
           }}
           apply={async (action) => {
             const current = viewerState?.currentPage ?? 1;
-            return controller.edit(activeId, { kind: 'colour', action }, (r) => keepPosition(current)(r));
+            return controller.edit(activeId, { kind: 'colour', action }, stayPut);
           }}
           onClose={() => setModal(null)}
         />
@@ -1621,7 +1620,7 @@ export function App() {
               rasters.push({ id: job.id, width: drawn.width, height: drawn.height, rgb: drawn.rgb });
             }
             const current = viewerState?.currentPage ?? 1;
-            const ok = await controller.edit(activeId, { kind: 'flatten-transparency', pages, dpi, rasters }, (r) => keepPosition(current)(r));
+            const ok = await controller.edit(activeId, { kind: 'flatten-transparency', pages, dpi, rasters }, stayPut);
             const done = jobs.length;
             return { ok, messages: ok ? [`Flattened ${done} region${done === 1 ? '' : 's'} on ${report.pages.filter((p) => p.paints.length > 0 && !p.refusal).length} page(s). What changed and what remains is listed in the message above the page. Use Undo to go back.`] : [] };
           }}
@@ -1802,11 +1801,11 @@ export function App() {
           }}
           apply={async (result) => {
             const current = viewerState?.currentPage ?? 1;
-            return controller.edit(activeId, { kind: 'ocr-apply', pages: result.payload }, (r) => keepPosition(current)(r));
+            return controller.edit(activeId, { kind: 'ocr-apply', pages: result.payload }, stayPut);
           }}
           removeLayer={async (pages) => {
             const current = viewerState?.currentPage ?? 1;
-            return controller.edit(activeId, { kind: 'ocr-remove', pages }, (r) => keepPosition(current)(r));
+            return controller.edit(activeId, { kind: 'ocr-remove', pages }, stayPut);
           }}
           batchPick={async () => {
             const api = window.paperwright;
@@ -1870,7 +1869,7 @@ export function App() {
             if (picked.canceled) return [];
             if (!picked.ok) return [`${picked.name}: ${picked.message}`];
             const current = viewerState?.currentPage ?? 1;
-            const ok = await controller.edit(activeId, { kind: 'attachment-add', name: picked.name, bytes: picked.data, modified: picked.modified }, (r) => keepPosition(current)(r));
+            const ok = await controller.edit(activeId, { kind: 'attachment-add', name: picked.name, bytes: picked.data, modified: picked.modified }, stayPut);
             return ok ? [`Attached ${picked.name}. Use Undo to take it out again.`] : [`${picked.name} could not be attached.`];
           }}
           extract={async (ids) => {
@@ -1887,7 +1886,7 @@ export function App() {
           }}
           remove={async (ids) => {
             const current = viewerState?.currentPage ?? 1;
-            return controller.edit(activeId, { kind: 'attachment-remove', ids }, (r) => keepPosition(current)(r));
+            return controller.edit(activeId, { kind: 'attachment-remove', ids }, stayPut);
           }}
           onClose={() => setModal(null)}
         />
@@ -1901,7 +1900,7 @@ export function App() {
           }}
           apply={async (action) => {
             const current = viewerState?.currentPage ?? 1;
-            return controller.edit(activeId, { kind: 'pdfa', action }, (r) => keepPosition(current)(r));
+            return controller.edit(activeId, { kind: 'pdfa', action }, stayPut);
           }}
           onClose={() => setModal(null)}
         />
@@ -1915,7 +1914,7 @@ export function App() {
           }}
           apply={async (action) => {
             const current = viewerState?.currentPage ?? 1;
-            return controller.edit(activeId, { kind: 'print', action }, (r) => keepPosition(current)(r));
+            return controller.edit(activeId, { kind: 'print', action }, stayPut);
           }}
           onClose={() => setModal(null)}
         />
@@ -1930,7 +1929,7 @@ export function App() {
           apply={async (action) => {
             const current = viewerState?.currentPage ?? 1;
             const op = action.type === 'field-label' ? ({ kind: 'edit-form-field', name: action.field, changes: { tooltip: action.label } } as const) : ({ kind: 'accessibility', action } as const);
-            return controller.edit(activeId, op, (r) => keepPosition(current)(r));
+            return controller.edit(activeId, op, stayPut);
           }}
           onClose={() => setModal(null)}
         />

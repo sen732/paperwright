@@ -171,6 +171,29 @@ export async function realOpenDialog(run: Running): Promise<void> {
   });
 }
 
+/**
+ * Runs an action that starts an edit and resolves once that edit has been applied (not for Undo/Redo themselves: they queue and do not turn Undo off). The app turns Undo off while an
+ * edit is being applied, and a click that lands in that moment is dropped, as a button that is off ignores it; a test clicking Undo
+ * straight after typing a bookmark name could lose its click that way (Windows timing). This waits for Undo to go off and back on.
+ */
+export async function edited(page: Page, action: () => Promise<void>): Promise<void> {
+  // a string, not a function: the test runner's compiler would add helpers the page does not have
+  await page.evaluate(`(() => {
+    globalThis.__pwEditCycle?.stop();
+    const state = { off: false, done: false, stop: () => observer.disconnect() };
+    const observer = new MutationObserver(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Undo');
+      if (!b) return;
+      if (b.disabled) state.off = true;
+      else if (state.off) { state.done = true; observer.disconnect(); }
+    });
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['disabled'], childList: true });
+    globalThis.__pwEditCycle = state;
+  })()`);
+  await action();
+  await page.waitForFunction(() => (globalThis as { __pwEditCycle?: { done: boolean } }).__pwEditCycle?.done === true, undefined, { timeout: 30_000 });
+}
+
 export async function waitDirty(page: Page, dirty: boolean): Promise<void> {
   await page.waitForFunction((d) => (document.querySelectorAll('[data-testid="dirty-indicator"]').length > 0) === d, dirty, { timeout: 30_000 });
 }
