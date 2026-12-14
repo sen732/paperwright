@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { DocumentRegistry } from '../../src/main/documents';
 import { createIpcHandlers, safeFileName } from '../../src/main/ipc-handlers';
 import { APP_ENTRY_URL } from '../../src/main/security';
-import { IPC_CHANNELS, isPickedDataFile, validateExportFilesArgs } from '../../src/shared/ipc';
+import { IPC_CHANNELS, isPickedDataFile, validateExportFilesArgs, validateExportMoreFilesArgs } from '../../src/shared/ipc';
 import { commitFile } from '../../src/main/save/file-committer';
 import { hostCommitDeps } from '../support/host-commit';
 import { makeTextPdf } from '../support/fixtures';
@@ -69,6 +69,36 @@ describe('file channels', () => {
     assert.deepEqual([...(await fs.readFile(path.join(out, 'a (2).txt')))], [1, 2]);
     assert.equal(await fs.stat(path.join(dir, 'escape.txt')).then(() => true, () => false), false, 'nothing escapes the chosen folder');
     await assert.rejects(h[IPC_CHANNELS.exportFiles]!({ senderFrame: { url: 'https://evil.example/' } }, items, 'x'));
+  });
+
+  it('exportMoreFiles adds to the folder exportFiles just wrote to, once, never overwriting; the path never reaches the renderer', async () => {
+    // Regression (Windows acceptance, 2026-12-14): a Bates batch saved into a folder that already held "Akte A_bates.pdf" wrote
+    // the result as "Akte A_bates (2).pdf", but the production index written in the same call still named "Akte A_bates.pdf"
+    // (another, unrelated file). The index is now written afterwards, through this channel, from the names really used.
+    const out = path.join(dir, 'out3');
+    await fs.mkdir(out);
+    await fs.writeFile(path.join(out, 'r.txt'), 'old');
+    const h = make({ folder: out });
+    const first = (await h[IPC_CHANNELS.exportFiles]!(trusted, [{ name: 'r.txt', bytes: new Uint8Array([1]) }], 'Folder')) as { ok: boolean; names: string[]; folderToken: string };
+    assert.deepEqual(first.names, ['r (2).txt']);
+    assert.match(first.folderToken, /^[0-9a-f]{32}$/);
+    assert.equal(JSON.stringify(first).includes(out), false);
+    const more = (await h[IPC_CHANNELS.exportMoreFiles]!(trusted, first.folderToken, [{ name: 'index.csv', bytes: new Uint8Array([2]) }, { name: 'r.txt', bytes: new Uint8Array([3]) }])) as { ok: boolean; names: string[] };
+    assert.deepEqual(more, { ok: true, names: ['index.csv', 'r (3).txt'], notes: [] });
+    assert.equal(await fs.readFile(path.join(out, 'r.txt'), 'utf8'), 'old');
+    assert.deepEqual([...(await fs.readFile(path.join(out, 'index.csv')))], [2]);
+    // one use only; an unknown token and an untrusted sender are refused
+    const again = (await h[IPC_CHANNELS.exportMoreFiles]!(trusted, first.folderToken, [{ name: 'x.txt', bytes: new Uint8Array([4]) }])) as { ok: boolean; code: string };
+    assert.deepEqual([again.ok, again.code], [false, 'save-refused']);
+    assert.equal(await fs.stat(path.join(out, 'x.txt')).then(() => true, () => false), false);
+    const unknown = (await h[IPC_CHANNELS.exportMoreFiles]!(trusted, 'f'.repeat(32), [{ name: 'x.txt', bytes: new Uint8Array([4]) }])) as { ok: boolean };
+    assert.equal(unknown.ok, false);
+    const second = (await h[IPC_CHANNELS.exportFiles]!(trusted, [{ name: 's.txt', bytes: new Uint8Array([1]) }], 'Folder')) as { folderToken: string };
+    await assert.rejects(h[IPC_CHANNELS.exportMoreFiles]!({ senderFrame: { url: 'https://evil.example/' } }, second.folderToken, [{ name: 'x.txt', bytes: new Uint8Array([4]) }]));
+    await assert.rejects(h[IPC_CHANNELS.exportMoreFiles]!(trusted, '../../etc', [{ name: 'x.txt', bytes: new Uint8Array([4]) }]));
+    assert.equal(validateExportMoreFilesArgs(['a'.repeat(32), [{ name: 'a', bytes: new Uint8Array(1) }]]), true);
+    assert.equal(validateExportMoreFilesArgs(['A'.repeat(32), [{ name: 'a', bytes: new Uint8Array(1) }]]), false);
+    assert.equal(validateExportMoreFilesArgs(['a'.repeat(32), []]), false);
   });
 
   it('exportFiles validates .pdf items as PDFs before writing anything', async () => {

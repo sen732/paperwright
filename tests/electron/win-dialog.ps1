@@ -16,6 +16,8 @@ param(
   [int]$TimeoutMs = 20000
 )
 $ErrorActionPreference = 'Stop'
+# The JSON report may hold non-ASCII text (file names): write it as UTF-8, which the test decodes.
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
@@ -58,6 +60,7 @@ public delegate bool EnumProc(System.IntPtr h, System.IntPtr l);
 [DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessage(System.IntPtr h, uint m, System.IntPtr w, string l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessage(System.IntPtr h, uint m, System.IntPtr w, System.Text.StringBuilder l);
+[DllImport("user32.dll", EntryPoint = "SendMessageW")] public static extern System.IntPtr SendMessageW(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);
 '@
 function Find-Child([IntPtr]$parent, [string]$class, [int]$id) {
@@ -78,15 +81,24 @@ if ($FileName) {
   $edit = [IntPtr]::Zero
   $ok = [IntPtr]::Zero
   while (($edit -eq [IntPtr]::Zero -or $ok -eq [IntPtr]::Zero) -and (Get-Date) -lt $deadline) {
-    $edit = Find-Child $dlg 'Edit' 1001
+    # The name box is an Edit with id 1001 in a Save dialog, 1148 (inside the "File name" combo box) in an Open dialog and
+    # 1152 ("Folder:") in a folder dialog.
+    foreach ($id in 1001, 1148, 1152) { if ($edit -eq [IntPtr]::Zero) { $edit = Find-Child $dlg 'Edit' $id } }
     $ok = Find-Child $dlg 'Button' 1
     if ($edit -eq [IntPtr]::Zero -or $ok -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 200 }
   }
-  if ($edit -eq [IntPtr]::Zero -or $ok -eq [IntPtr]::Zero) { Write-Output (@{ found = $true; error = 'no file name box or default button' } | ConvertTo-Json -Compress); exit 3 }
+  if ($edit -eq [IntPtr]::Zero -or $ok -eq [IntPtr]::Zero) {
+    $seen = New-Object System.Collections.ArrayList
+    $cb2 = [PwTest.User32+EnumProc] { param($h, $l) [void]$seen.Add($h); $true }
+    [void][PwTest.User32]::EnumChildWindows($dlg, $cb2, [IntPtr]::Zero)
+    $list = foreach ($h in $seen) { $cn = New-Object System.Text.StringBuilder 256; [void][PwTest.User32]::GetClassName($h, $cn, 256); "$($cn):$([PwTest.User32]::GetDlgCtrlID($h)):$([int][PwTest.User32]::IsWindowVisible($h))" }
+    Write-Output (@{ found = $true; error = 'no file name box or default button'; texts = @($list) } | ConvertTo-Json -Compress); exit 3
+  }
   # Typed, one character at a time (WM_CHAR), over the selected default name: the dialog takes the name from what is typed;
   # text set with WM_SETTEXT shows in the box but is ignored when Save is pressed.
   [void][PwTest.User32]::SendMessage($edit, 0x00B1, [IntPtr]0, [IntPtr](-1))      # EM_SETSEL: all
-  foreach ($ch in $FileName.ToCharArray()) { [void][PwTest.User32]::SendMessage($edit, 0x0102, [IntPtr][int]$ch, [IntPtr]1) }
+  # SendMessageW: the plain declaration binds to SendMessageA, which turns a character above 0x7F into the ANSI code page's.
+  foreach ($ch in $FileName.ToCharArray()) { [void][PwTest.User32]::SendMessageW($edit, 0x0102, [IntPtr][int]$ch, [IntPtr]1) }
   $typed = New-Object System.Text.StringBuilder 1024
   [void][PwTest.User32]::SendMessage($edit, 0x000D, [IntPtr]1024, $typed)          # WM_GETTEXT
   if ($typed.ToString() -ne $FileName) { Write-Output (@{ found = $true; error = "the name box holds '$typed'" } | ConvertTo-Json -Compress); exit 3 }

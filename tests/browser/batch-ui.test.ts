@@ -95,6 +95,9 @@ describe('batch, in the application', () => {
       assert.deepEqual(series, ['CASE-00100-X', 'CASE-00101-X', 'CASE-00102-X', 'CASE-00103-X', 'CASE-00104-X', 'CASE-00105-X']);
       const csv = fs.readFileSync(path.join(folder, 'bates-index.csv'), 'utf8');
       assert.match(csv, /batch-b\.pdf,batch-b_bates\.pdf,3,3,CASE-00102-X,CASE-00104-X,yes/);
+      // the index names the file really saved, not the existing one that took its name (Windows acceptance regression)
+      assert.match(csv, /\r\nbatch-a\.pdf,batch-a_bates \(2\)\.pdf,2,2,CASE-00100-X,CASE-00101-X,yes\r\n/);
+      await dialog.getByTestId('batch-notes').getByText(/batch-a_bates\.pdf was already in that folder, so this result was saved as batch-a_bates \(2\)\.pdf/).waitFor();
       assert.equal(spawnSync('qpdf', ['--check', path.join(folder, 'batch-b_bates.pdf')]).status, 0);
       [a, b, c].forEach((f, i) => assert.equal(Buffer.compare(fs.readFileSync(f), before[i] as Buffer), 0, 'originals are untouched'));
       assert.deepEqual(app.problems, []);

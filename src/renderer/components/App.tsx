@@ -1656,12 +1656,26 @@ export function App() {
             }
             return { results: await simpleBatch(files, choice.workflow, where), index: [], csv: null };
           }}
-          save={async (items) => {
+          save={async (items, index) => {
             const api = window.paperwright;
             if (!api) throw new Error('Files can only be saved in the desktop app.');
             const r = await api.exportFiles(items, 'Choose a folder for the results (existing files are never overwritten)');
             if (!r.ok) return r.canceled ? [] : [r.message || 'The files could not be saved.'];
-            return [`Saved ${r.names.length} file${r.names.length === 1 ? '' : 's'}.`, ...r.notes];
+            // A result whose name was taken in that folder was saved as "name (2).pdf": the index must name the file really saved,
+            // so it is written afterwards, into the same folder, from the names the main process reports.
+            const saved = new Map(items.map((it, i) => [it.name, r.names[i] ?? it.name]));
+            const renamed = items.filter((it) => saved.get(it.name) !== it.name).map((it) => `${it.name} was already in that folder, so this result was saved as ${saved.get(it.name)}.`);
+            let count = r.names.length;
+            const notes = [...renamed, ...r.notes];
+            if (index && index.length > 0) {
+              const csv = batesIndexCsv(index.map((row) => ({ ...row, output: saved.get(row.output) ?? row.output })));
+              const more = r.folderToken ? await api.exportMoreFiles(r.folderToken, [{ name: 'bates-index.csv', bytes: new TextEncoder().encode(csv) }]) : null;
+              if (more?.ok) {
+                count += more.names.length;
+                if (more.names[0] !== 'bates-index.csv') notes.push(`The production index was saved as ${more.names[0]}.`);
+              } else notes.push(`The production index could not be saved: ${more?.message || 'the folder is no longer known'}.`);
+            }
+            return [`Saved ${count} file${count === 1 ? '' : 's'}.`, ...notes];
           }}
           onClose={() => setModal(null)}
         />

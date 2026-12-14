@@ -15,6 +15,7 @@ export const IPC_CHANNELS = {
   pickConvertFiles: 'paperwright:pick-convert-files',
   exportFile: 'paperwright:export-file',
   exportFiles: 'paperwright:export-files',
+  exportMoreFiles: 'paperwright:export-more-files',
   ocrStatus: 'paperwright:ocr-status',
   ocrRecognize: 'paperwright:ocr-recognize',
   ocrCancel: 'paperwright:ocr-cancel',
@@ -78,7 +79,8 @@ export type ExportResult =
   | { ok: false; canceled: boolean; code: PaperwrightErrorCode; message: string };
 
 export type ExportPartsResult =
-  | { ok: true; names: string[]; notes: string[] }
+  /** `folderToken` (exportFiles only): lets `exportMoreFiles` add files to the same folder for a short while, without a dialog. */
+  | { ok: true; names: string[]; notes: string[]; folderToken?: string }
   | { ok: false; canceled: boolean; code: PaperwrightErrorCode; message: string };
 
 export const MAX_EXPORT_PARTS = 500;
@@ -140,6 +142,11 @@ export interface PaperwrightApi {
   convertCancel(id: string): Promise<void>;
   /** Asks for a folder and writes each file there under a safe name, never overwriting. */
   exportFiles(items: ExportItem[], title: string): Promise<ExportPartsResult>;
+  /**
+   * Writes more files into the folder an `exportFiles` call just wrote to (its `folderToken`, usable once, for two minutes), never
+   * overwriting. For a file that must name the others as they were really saved, such as a production index.
+   */
+  exportMoreFiles(folderToken: string, items: ExportItem[]): Promise<ExportPartsResult>;
   /** Asks for a folder and writes each part as `<baseName>-<n>.pdf` there, never overwriting. */
   exportPdfParts(parts: Uint8Array[], baseName: string): Promise<ExportPartsResult>;
   /** Tells the main process how many documents have unsaved changes, so closing the window can warn. */
@@ -247,6 +254,12 @@ export function isOcrStatus(v: unknown): v is OcrStatus {
 export function isOcrResponse(v: unknown): v is OcrResponse {
   if (!isRecord(v) || typeof v.ok !== 'boolean') return false;
   return v.ok ? typeof v.tsv === 'string' && (v.rotate === null || typeof v.rotate === 'number') && typeof v.rotateConfidence === 'number' : typeof v.message === 'string';
+}
+
+export const FOLDER_TOKEN_PATTERN = /^[0-9a-f]{32}$/;
+
+export function validateExportMoreFilesArgs(args: readonly unknown[]): args is [string, ExportItem[]] {
+  return args.length === 2 && typeof args[0] === 'string' && FOLDER_TOKEN_PATTERN.test(args[0]) && validateExportFilesArgs([args[1], '']);
 }
 
 export function validateExportFilesArgs(args: readonly unknown[]): args is [ExportItem[], string] {

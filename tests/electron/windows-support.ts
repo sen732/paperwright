@@ -155,10 +155,20 @@ export const editable = (n: number) => `${pageSel(n)} .pw-editbox:not(.is-locked
 
 export async function openFile(run: Running, file: string, page = 1): Promise<void> {
   await run.app.evaluate(({ dialog }, p: string) => {
+    const g = globalThis as { __pwRealOpenDialog?: typeof dialog.showOpenDialog };
+    g.__pwRealOpenDialog ??= dialog.showOpenDialog;
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [p] })) as typeof dialog.showOpenDialog;
   }, file);
   await button(run.window, 'Open').click();
   await run.window.waitForSelector(`${pageSel(page)} canvas`, { timeout: 30_000 });
+}
+
+/** Puts back the real Windows open/folder dialog after `openFile` (or a test) answered it in the main process. */
+export async function realOpenDialog(run: Running): Promise<void> {
+  await run.app.evaluate(({ dialog }) => {
+    const g = globalThis as { __pwRealOpenDialog?: typeof dialog.showOpenDialog };
+    if (g.__pwRealOpenDialog) dialog.showOpenDialog = g.__pwRealOpenDialog;
+  });
 }
 
 export async function waitDirty(page: Page, dirty: boolean): Promise<void> {

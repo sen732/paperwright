@@ -153,6 +153,7 @@ describe('IPC contract', () => {
       'paperwright:convert-status',
       'paperwright:export-file',
       'paperwright:export-files',
+      'paperwright:export-more-files',
       'paperwright:export-pdf',
       'paperwright:export-pdf-parts',
       'paperwright:ocr-cancel',

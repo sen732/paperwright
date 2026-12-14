@@ -81,7 +81,7 @@ export async function openEditorApp(options: { deviceScaleFactor?: number } = {}
     if (channel === IPC_CHANNELS.convertOffice) args = [{ ...(args[0] as object), bytes: toArray((args[0] as { bytes: number[] }).bytes) }];
     const real = args.map((a) => (Array.isArray(a) && a.every((x) => typeof x === 'number') && a.length > 4 ? toArray(a) : a));
     if (channel === IPC_CHANNELS.reportDirtyCount) bridge.dirty = args[0] as number;
-    const out = await handler(trusted, ...(channel === IPC_CHANNELS.exportPdfParts ? [(args[0] as number[][]).map(toArray), args[1]] : channel === IPC_CHANNELS.exportFiles ? [(args[0] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) })), args[1]] : real));
+    const out = await handler(trusted, ...(channel === IPC_CHANNELS.exportPdfParts ? [(args[0] as number[][]).map(toArray), args[1]] : channel === IPC_CHANNELS.exportFiles ? [(args[0] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) })), args[1]] : channel === IPC_CHANNELS.exportMoreFiles ? [args[0], (args[1] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) }))] : real));
     return JSON.stringify(out, (_k, v) => (v instanceof Uint8Array ? { __u8: Array.from(v) } : v));
   });
   await page.evaluate(`(() => {
@@ -97,6 +97,7 @@ export async function openEditorApp(options: { deviceScaleFactor?: number } = {}
       pickDataFile: () => call('paperwright:pick-data-file', []),
       exportFile: (bytes, name) => call('paperwright:export-file', [bytes, name]),
       exportFiles: (items, title) => call('paperwright:export-files', [items, title]),
+      exportMoreFiles: (token, items) => call('paperwright:export-more-files', [token, items]),
       saveFile: (id, bytes, opts) => call('paperwright:save-file', opts === undefined ? [id, bytes] : [id, bytes, opts]),
       saveFileAs: (id, bytes, opts) => call('paperwright:save-file-as', opts === undefined ? [id, bytes] : [id, bytes, opts]),
       exportPdf: (bytes, name) => call('paperwright:export-pdf', [bytes, name]),
