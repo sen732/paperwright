@@ -40,7 +40,7 @@ export interface PrintOptions {
 
 export const fograProfile = (): Uint8Array | null => {
   const r = spawnSync('kpsewhich', ['FOGRA39L_coated.icc'], { encoding: 'utf8' });
-  const p = r.stdout.trim();
+  const p = (r.stdout ?? '').trim(); // no kpsewhich (no TeX, e.g. Windows): no profile
   return r.status === 0 && p && fs.existsSync(p) ? new Uint8Array(fs.readFileSync(p)) : null;
 };
 

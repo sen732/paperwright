@@ -24,7 +24,7 @@ function run(cmd: string, args: string[], cwd: string, env: Record<string, strin
   const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 120_000, env: { ...process.env, XDG_RUNTIME_DIR: cwd, HOME: cwd, ...env } });
   assert.equal(r.status, 0, `${cmd} ${args.join(' ')} failed: ${r.stdout}${r.stderr}`);
 }
-const have = (cmd: string): boolean => spawnSync('which', [cmd], { encoding: 'utf8' }).status === 0;
+const have = (cmd: string): boolean => spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8' }).status === 0;
 
 export function buildCorpus(): CorpusDoc[] {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-corpus-'));

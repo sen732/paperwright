@@ -304,7 +304,7 @@ describe('converting a document', () => {
   });
 
   it('a real pdfTeX document (xcolor text, TikZ-free rules, a PNG with alpha) converts completely, keeps its text and fonts, and renders the same shapes', async () => {
-    if (spawnSync('which', ['pdflatex'], { encoding: 'utf8' }).status !== 0) return assert.fail('pdflatex is needed for this test');
+    if (spawnSync(process.platform === 'win32' ? 'where' : 'which', ['pdflatex'], { encoding: 'utf8' }).status !== 0) return assert.fail('pdflatex is needed for this test');
     const work = fs.mkdtempSync(path.join(dir, 'tex-'));
     const mk = runPython("from PIL import Image\nim=Image.new('RGBA',(120,80))\nim.putdata([(x*2,y*3,200,255 if (x+y)%7 else 90) for y in range(80) for x in range(120)])\nim.save(__import__('sys').argv[1]+'/pic.png')", work);
     assert.equal(mk.status, 0, mk.stderr);

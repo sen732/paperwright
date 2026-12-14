@@ -28,6 +28,8 @@ export function differingPixels(a: Buffer, b: Buffer, tolerance = 0): number {
 }
 
 export function runPython(script: string, ...args: string[]): { stdout: string; status: number | null; stderr: string } {
-  const r = spawnSync('python3', ['-I', '-c', script, ...args], { encoding: 'utf8' });
-  return { stdout: r.stdout, status: r.status, stderr: r.stderr };
+  // -X utf8: on Windows Python's pipes otherwise use the ANSI code page and fail on non-Latin text (-I ignores PYTHONIOENCODING).
+  // Windows Python also writes CRLF line ends in text mode; callers split on '\n'.
+  const r = spawnSync('python3', ['-I', '-X', 'utf8', '-c', script, ...args], { encoding: 'utf8' });
+  return { stdout: (r.stdout ?? '').replace(/\r\n/g, '\n'), status: r.status, stderr: r.stderr };
 }

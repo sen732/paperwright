@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const have = (cmd: string): boolean => spawnSync('which', [cmd], { encoding: 'utf8' }).status === 0;
+const have = (cmd: string): boolean => spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8' }).status === 0;
 export const officeToolsAvailable = (): boolean => have('pandoc') && have('soffice');
 
 let cached: Uint8Array | null | undefined;
