@@ -13,6 +13,7 @@ export const MAX_REGISTERED_FILES = 500;
 export class DocumentRegistry {
   private readonly paths = new Map<string, string>();
   private readonly signatures = new Map<string, FileSignature>();
+  private readonly saveAsOnly = new Set<string>();
 
   register(filePath: string, signature?: FileSignature): string | undefined {
     if (this.paths.size >= MAX_REGISTERED_FILES) return undefined;
@@ -38,7 +39,19 @@ export class DocumentRegistry {
   }
 
   rebind(id: string, filePath: string): void {
-    if (this.paths.has(id)) this.paths.set(id, filePath);
+    if (this.paths.has(id)) {
+      this.paths.set(id, filePath);
+      this.saveAsOnly.delete(id);
+    }
+  }
+
+  /** A recovered document whose original is gone or was changed by something else: it may only be saved to a place the reader picks. */
+  markSaveAsOnly(id: string): void {
+    if (this.paths.has(id)) this.saveAsOnly.add(id);
+  }
+
+  isSaveAsOnly(id: string): boolean {
+    return this.saveAsOnly.has(id);
   }
 
   /** The id of another registered file with this path, if any. Windows compares case-insensitively. */
@@ -51,5 +64,6 @@ export class DocumentRegistry {
   release(id: string): void {
     this.paths.delete(id);
     this.signatures.delete(id);
+    this.saveAsOnly.delete(id);
   }
 }
