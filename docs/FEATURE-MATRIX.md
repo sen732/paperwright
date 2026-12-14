@@ -84,7 +84,18 @@ tree; no in-place correction of recognized words, no handwriting, no table/colum
 reconstruction beyond what the engine returns; small tilts (<4°) are written
 level; no Windows run.
 
-## §9 Conversion — Not started
+## §9 Conversion — Implemented (first checkpoint), Linux-tested; Windows not verified
+PDF to Word (.docx), Excel (.xlsx), PowerPoint (.pptx), plain text and PNG/JPEG
+pictures, done by Paperwright itself from the same page reader the text editor
+uses; pictures, plain text to PDF done natively; Word/Excel/PowerPoint/OpenDocument/
+RTF/HTML to PDF through a locally installed LibreOffice (private profile, macros
+and linked-content updates off, no network, cancel kills the whole process tree).
+Not done / limits: output is a reflowable approximation (see RESUME.md), not
+verified in Microsoft Office; tables are found by text alignment only; scanned
+pages produce no text until OCR; vector graphics, form fields, annotations,
+bookmarks and page backgrounds are not carried to Office files; text outside
+Western European letters in plain-text-to-PDF needs LibreOffice; PDF to HTML/
+Markdown/CSV/RTF/ODF not done; no TIFF; no Windows run.
 
 ## §10 Compression and optimization — Not started
 

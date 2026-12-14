@@ -12,11 +12,15 @@ export const IPC_CHANNELS = {
   pickPdfFile: 'paperwright:pick-pdf-file',
   pickPdfFiles: 'paperwright:pick-pdf-files',
   pickDataFile: 'paperwright:pick-data-file',
+  pickConvertFiles: 'paperwright:pick-convert-files',
   exportFile: 'paperwright:export-file',
   exportFiles: 'paperwright:export-files',
   ocrStatus: 'paperwright:ocr-status',
   ocrRecognize: 'paperwright:ocr-recognize',
   ocrCancel: 'paperwright:ocr-cancel',
+  convertStatus: 'paperwright:convert-status',
+  convertOffice: 'paperwright:convert-office',
+  convertCancel: 'paperwright:convert-cancel',
   saveFile: 'paperwright:save-file',
   saveFileAs: 'paperwright:save-file-as',
   closeFile: 'paperwright:close-file',
@@ -91,6 +95,11 @@ export type PickedDataFile =
   | { canceled: false; ok: true; name: string; size: number; data: Uint8Array; modified: number | null }
   | { canceled: false; ok: false; name: string; code: PaperwrightErrorCode; message: string };
 
+/** Several files of any type chosen for conversion: each is either its bytes or the reason it could not be read. */
+export type PickedConvertFiles =
+  | { canceled: true; files: [] }
+  | { canceled: false; files: Array<{ ok: true; name: string; data: Uint8Array } | { ok: false; name: string; message: string }> };
+
 export interface ExportItem {
   name: string;
   bytes: Uint8Array;
@@ -114,6 +123,8 @@ export interface PaperwrightApi {
   pickPdfFiles(): Promise<OpenPdfFilesResult>;
   /** Shows an open dialog for one file of any type (to attach to a PDF). Only name, size, bytes and date are returned. */
   pickDataFile(): Promise<PickedDataFile>;
+  /** Shows an open dialog for several pictures, text or office files to convert to PDF (at most 50 files, 100 MB each, 400 MB together). */
+  pickConvertFiles(): Promise<PickedConvertFiles>;
   /** Asks where to save one file of any type (for example an attachment taken out of a PDF). Never overwrites without the dialog's own confirmation. */
   exportFile(bytes: Uint8Array, suggestedName: string): Promise<ExportPartsResult>;
   /** Whether the local recognition engine is installed, and which languages it has. Nothing leaves the computer. */
@@ -122,6 +133,11 @@ export interface PaperwrightApi {
   ocrRecognize(request: OcrRequest): Promise<OcrResponse>;
   /** Stops recognition requests that were started with this id. */
   ocrCancel(id: string): Promise<void>;
+  /** Whether an office converter (LibreOffice) is installed on this computer. Nothing leaves the computer. */
+  convertStatus(): Promise<ConvertStatus>;
+  /** Converts one office document to PDF with the local converter. `id` lets a later `convertCancel(id)` stop it. */
+  convertOffice(request: ConvertRequest): Promise<ConvertResponse>;
+  convertCancel(id: string): Promise<void>;
   /** Asks for a folder and writes each file there under a safe name, never overwriting. */
   exportFiles(items: ExportItem[], title: string): Promise<ExportPartsResult>;
   /** Asks for a folder and writes each part as `<baseName>-<n>.pdf` there, never overwriting. */
@@ -181,6 +197,35 @@ export interface OcrRequest {
 }
 export type OcrResponse = { ok: true; tsv: string; rotate: number | null; rotateConfidence: number } | { ok: false; message: string };
 
+export interface ConvertStatus {
+  available: boolean;
+  version: string;
+  extensions: string[];
+  message: string;
+}
+export interface ConvertRequest {
+  id: string;
+  extension: string;
+  bytes: Uint8Array;
+}
+export type ConvertResponse = { ok: true; pdf: Uint8Array } | { ok: false; message: string };
+export const MAX_CONVERT_BYTES = 200 * 1024 * 1024;
+export const CONVERT_EXTENSIONS = ['doc', 'docx', 'dot', 'dotx', 'odt', 'ott', 'rtf', 'txt', 'html', 'htm', 'xls', 'xlsx', 'ods', 'csv', 'ppt', 'pptx', 'pps', 'ppsx', 'odp', 'odg', 'vsd', 'vsdx', 'pub'];
+export function validateConvertRequestArgs(args: readonly unknown[]): args is [ConvertRequest] {
+  if (args.length !== 1) return false;
+  const r = args[0];
+  if (!isRecord(r) || typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(r.id)) return false;
+  if (typeof r.extension !== 'string' || !CONVERT_EXTENSIONS.includes(r.extension)) return false;
+  return r.bytes instanceof Uint8Array && r.bytes.length > 0 && r.bytes.length <= MAX_CONVERT_BYTES;
+}
+export function isConvertStatus(v: unknown): v is ConvertStatus {
+  return isRecord(v) && typeof v.available === 'boolean' && typeof v.version === 'string' && Array.isArray(v.extensions) && v.extensions.every((e) => typeof e === 'string') && typeof v.message === 'string';
+}
+export function isConvertResponse(v: unknown): v is ConvertResponse {
+  if (!isRecord(v) || typeof v.ok !== 'boolean') return false;
+  return v.ok ? v.pdf instanceof Uint8Array : typeof v.message === 'string';
+}
+
 export const MAX_OCR_PICTURE_BYTES = 200 * 1024 * 1024;
 
 export function validateOcrRequestArgs(args: readonly unknown[]): args is [OcrRequest] {
@@ -215,6 +260,11 @@ export function validateExportFilesArgs(args: readonly unknown[]): args is [Expo
     if (it.bytes.length > MAX_PDF_BYTES || total > MAX_EXPORT_TOTAL_BYTES) return false;
   }
   return true;
+}
+
+export function isPickedConvertFiles(v: unknown): v is PickedConvertFiles {
+  if (!isRecord(v) || typeof v.canceled !== 'boolean' || !Array.isArray(v.files)) return false;
+  return v.files.every((f) => isRecord(f) && typeof f.name === 'string' && (f.ok === true ? f.data instanceof Uint8Array : f.ok === false && typeof f.message === 'string'));
 }
 
 export function isPickedDataFile(value: unknown): value is PickedDataFile {

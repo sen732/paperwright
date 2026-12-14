@@ -21,6 +21,11 @@ import {
   validateFileIdArgs,
   validateOpenPdfFilesArgs,
   validateOcrCancelArgs,
+  validateConvertRequestArgs,
+  CONVERT_EXTENSIONS,
+  type ConvertResponse,
+  type PickedConvertFiles,
+  type ConvertStatus,
   validateOcrRequestArgs,
   type OcrResponse,
   type OcrStatus,
@@ -37,6 +42,7 @@ import { MAX_PDF_BYTES } from '../shared/pdf-bytes';
 import { DocumentRegistry } from './documents';
 import { nodeFileSystem, readPdfFile, type FileSystemPort } from './file-service';
 import type { CommitOptions, CommitResult } from './save/file-committer';
+import { defaultOfficePort } from './convert/port';
 import { defaultOcrPort } from './ocr/port';
 import { isTrustedSender } from './security';
 
@@ -75,6 +81,13 @@ export interface IpcDependencies {
   platform?: NodeJS.Platform;
   /** The local recognition engine (replaced in tests). */
   ocr?: OcrPort;
+  /** The local office converter (replaced in tests). */
+  office?: OfficePort;
+}
+
+export interface OfficePort {
+  status(): Promise<{ available: boolean; version: string; message: string }>;
+  toPdf(bytes: Uint8Array, extension: string, signal: AbortSignal): Promise<Uint8Array>;
 }
 
 export interface OcrPort {
@@ -123,6 +136,8 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
   const platform = deps.platform ?? process.platform;
   const ocr: OcrPort = deps.ocr ?? defaultOcrPort();
   const ocrRuns = new Map<string, Set<AbortController>>();
+  const office: OfficePort = deps.office ?? defaultOfficePort();
+  const convertRuns = new Map<string, Set<AbortController>>();
   /** The same file? Windows paths differ in case and slash style without being different files. */
   const samePath = (a: string, b: string): boolean =>
     platform === 'win32' ? path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase() : a === b;
@@ -237,6 +252,41 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       }
     },
 
+    [IPC_CHANNELS.pickConvertFiles]: async (event, ...args): Promise<PickedConvertFiles> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
+      const selection = await deps.dialog.showOpenDialog({
+        title: 'Choose pictures, text or office files to convert to PDF',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Pictures, text and office documents', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'txt', ...CONVERT_EXTENSIONS.filter((e) => e !== 'txt')] }, { name: 'All files', extensions: ['*'] }],
+      });
+      if (selection.canceled || selection.filePaths.length === 0) return { canceled: true, files: [] };
+      const files: Extract<PickedConvertFiles, { canceled: false }>['files'] = [];
+      let total = 0;
+      for (const filePath of selection.filePaths.slice(0, 50)) {
+        const name = path.basename(filePath);
+        try {
+          const st = await fileSystem.stat(filePath);
+          if (!st.isFile) throw makeError('read-failed');
+          if (st.size > MAX_DATA_FILE_BYTES) {
+            files.push({ ok: false, name, message: `That file is larger than ${MAX_DATA_FILE_BYTES / 1024 / 1024} MB.` });
+            continue;
+          }
+          if (total + st.size > 4 * MAX_DATA_FILE_BYTES) {
+            files.push({ ok: false, name, message: 'The files chosen together are larger than 400 MB.' });
+            continue;
+          }
+          total += st.size;
+          files.push({ ok: true, name, data: await fileSystem.readFile(filePath) });
+        } catch (error) {
+          const e = error instanceof PaperwrightError ? error : makeError('read-failed', error);
+          files.push({ ok: false, name, message: e.userMessage || USER_MESSAGES[e.code] });
+        }
+      }
+      if (selection.filePaths.length > 50) files.push({ ok: false, name: `${selection.filePaths.length - 50} more files`, message: 'Only 50 files can be chosen at once.' });
+      return { canceled: false, files };
+    },
+
     [IPC_CHANNELS.exportFile]: async (event, ...args): Promise<ExportPartsResult> => {
       if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
       if (!validateExportFileArgs(args)) throw makeError('invalid-request');
@@ -259,6 +309,37 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
         const f = saveFailure(error);
         return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
       }
+    },
+
+    [IPC_CHANNELS.convertStatus]: async (event, ...args): Promise<ConvertStatus> => {
+      if (!isTrustedSender(event.senderFrame?.url) || args.length !== 0) throw makeError('invalid-request');
+      const s = await office.status();
+      return { available: s.available, version: s.version, extensions: s.available ? CONVERT_EXTENSIONS : [], message: s.message };
+    },
+
+    [IPC_CHANNELS.convertOffice]: async (event, ...args): Promise<ConvertResponse> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateConvertRequestArgs(args)) throw makeError('invalid-request');
+      const [req] = args;
+      const controller = new AbortController();
+      const list = convertRuns.get(req.id) ?? new Set<AbortController>();
+      list.add(controller);
+      convertRuns.set(req.id, list);
+      try {
+        const pdf = await office.toPdf(req.bytes, req.extension, controller.signal);
+        return { ok: true, pdf };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message.slice(0, 300) : 'The conversion failed.' };
+      } finally {
+        list.delete(controller);
+        if (list.size === 0) convertRuns.delete(req.id);
+      }
+    },
+
+    [IPC_CHANNELS.convertCancel]: async (event, ...args): Promise<void> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (args.length !== 1 || typeof args[0] !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(args[0])) throw makeError('invalid-request');
+      for (const c of convertRuns.get(args[0]) ?? []) c.abort();
     },
 
     [IPC_CHANNELS.ocrStatus]: async (event, ...args): Promise<OcrStatus> => {

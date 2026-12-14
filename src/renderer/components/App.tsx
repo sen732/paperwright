@@ -13,6 +13,8 @@ import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
 import { OcrDialog, type BatchOcrOutcome } from './OcrDialog';
+import { ConvertDialog } from './ConvertDialog';
+import { convertPdfTo, importFiles as runImport, renderPageImage } from '../convert/run-convert';
 import { ocrDocument } from '../ocr/run-ocr';
 import { ocrBridge } from '../ocr/bridge';
 import { BatchDialog } from './BatchDialog';
@@ -106,7 +108,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -967,6 +969,7 @@ export function App() {
         onColour={() => setModal({ kind: 'colour' })}
         onTransparency={() => setModal({ kind: 'transparency' })}
         onAttachments={() => setModal({ kind: 'attachments' })}
+        onConvert={() => setModal({ kind: 'convert' })}
         onOcr={() => {
           setOcrTags(false);
           setModal({ kind: 'ocr' });
@@ -1655,6 +1658,79 @@ export function App() {
             const r = await api.exportFiles(items, 'Choose a folder for the results (existing files are never overwritten)');
             if (!r.ok) return r.canceled ? [] : [r.message || 'The files could not be saved.'];
             return [`Saved ${r.names.length} file${r.names.length === 1 ? '' : 's'}.`, ...r.notes];
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'convert' && (
+        <ConvertDialog
+          status={async () => {
+            const api = window.paperwright;
+            if (!api) return { available: false, version: '', extensions: [], message: 'The office converter is only available in the desktop app.' };
+            return api.convertStatus();
+          }}
+          pageCount={activeDoc?.session?.numPages ?? 1}
+          currentPage={viewerState?.currentPage ?? 1}
+          blocked={activeId ? textCopyDenial(activeDoc?.access ?? null) : null}
+          exportPdf={async (kind, pages, dpi, signal) => {
+            const bytes = activeId ? store.get(activeId)?.edit?.bytes : undefined;
+            if (!bytes || !activeId) throw new Error('Open a PDF first.');
+            const denied = textCopyDenial(store.get(activeId)?.access ?? null);
+            if (denied) throw new Error(denied);
+            const base = (store.get(activeId)?.name ?? 'document').replace(/\.pdf$/i, '') || 'document';
+            if (kind === 'png' || kind === 'jpeg') {
+              const engine = getBrowserPdfEngine();
+              const count = activeDoc?.session?.numPages ?? 1;
+              const list = pages ?? Array.from({ length: count }, (_, i) => i);
+              const out: Array<{ name: string; bytes: Uint8Array }> = [];
+              const notes: string[] = [];
+              for (const p of list) {
+                if (signal.aborted) throw new Error('The conversion was cancelled.');
+                const r = await renderPageImage(engine, bytes, p, dpi, kind);
+                if (r.dpi !== dpi) notes.push(`Page ${p + 1} is very large, so it was drawn at ${r.dpi} dpi.`);
+                out.push({ name: `${base}-page-${String(p + 1).padStart(3, '0')}.${kind === 'png' ? 'png' : 'jpg'}`, bytes: r.data });
+              }
+              return { files: out, summary: `${out.length} picture${out.length === 1 ? '' : 's'}`, warnings: notes };
+            }
+            if (signal.aborted) throw new Error('The conversion was cancelled.');
+            const r = await convertPdfTo(getBrowserPdfEngine(), bytes, kind, pages);
+            return { files: [{ name: `${base}.${r.extension}`, bytes: r.bytes }], summary: r.summary, warnings: r.warnings };
+          }}
+          saveFiles={async (items) => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Files can only be saved in the desktop app.');
+            if (items.length === 0) return [];
+            const r = items.length === 1 ? await api.exportFile((items[0] as { bytes: Uint8Array }).bytes, (items[0] as { name: string }).name) : await api.exportFiles(items, 'Choose a folder for the converted files (existing files are never overwritten)');
+            return r.ok ? r.names : [];
+          }}
+          pick={async () => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Files can only be chosen in the desktop app.');
+            const got = await api.pickConvertFiles();
+            const files: Array<{ name: string; data: Uint8Array }> = [];
+            const problems: string[] = [];
+            for (const f of got.files) {
+              if (f.ok) files.push({ name: f.name, data: f.data });
+              else problems.push(`${f.name}: ${f.message}`);
+            }
+            return { files, problems };
+          }}
+          importFiles={async (files, options, signal, onProgress) => {
+            const api = window.paperwright;
+            const status = api ? await api.convertStatus().catch(() => null) : null;
+            const r = await runImport(
+              files,
+              options,
+              { available: status?.available === true, convert: async (bytes, ext) => (api ? api.convertOffice({ id: `cv${Date.now().toString(36)}`, extension: ext, bytes }) : { ok: false, message: 'The office converter is only available in the desktop app.' }) },
+              { signal, onProgress },
+            );
+            return r;
+          }}
+          openAsTabs={async (items) => {
+            for (const f of items) {
+              const failure = await openFileBytes(getBrowserPdfEngine(), store, { name: f.name, data: f.bytes });
+              if (failure) throw new Error(`${f.name}: ${failure.message}`);
+            }
           }}
           onClose={() => setModal(null)}
         />

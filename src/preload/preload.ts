@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -34,6 +34,11 @@ const api: PaperwrightApi = {
     if (!isPickedDataFile(result)) throw new Error('The main process returned an invalid response.');
     return result;
   },
+  async pickConvertFiles() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.pickConvertFiles);
+    if (!isPickedConvertFiles(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
   async exportFile(bytes, suggestedName) {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportFile, bytes, suggestedName);
     if (!isExportPartsResult(result)) throw new Error('The main process returned an invalid response.');
@@ -51,6 +56,19 @@ const api: PaperwrightApi = {
   },
   async ocrCancel(id) {
     await ipcRenderer.invoke(IPC_CHANNELS.ocrCancel, id);
+  },
+  async convertStatus() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.convertStatus);
+    if (!isConvertStatus(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async convertOffice(request) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.convertOffice, request);
+    if (!isConvertResponse(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async convertCancel(id) {
+    await ipcRenderer.invoke(IPC_CHANNELS.convertCancel, id);
   },
   async exportFiles(items, title) {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportFiles, items, title);
