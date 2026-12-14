@@ -1,17 +1,20 @@
 # Feature Matrix
 
-> **2026-12-14: the status column below is out of date (it still says "Not started" for areas that now exist). `docs/MASTER-VISION-AUDIT.md` is the current per-bullet audit and supersedes it until this table is rewritten.**
+Rewritten 2026-12-15 from the code and the tests (not from memory of what was planned). Source of truth for scope:
+[MASTER-VISION.md](MASTER-VISION.md) §2–§17 (unchanged). The per-bullet evidence, with file names, is in
+[MASTER-VISION-AUDIT.md](MASTER-VISION-AUDIT.md); this table is the summary and must be updated whenever the audit is.
 
-Source of truth for scope: [MASTER-VISION.md](MASTER-VISION.md) §2–§14. Every
-requirement from the specification is listed by section. Statuses (§17):
-**Verified**, **Implemented but unverified**, **Partially implemented**,
-**Unsupported**, **Blocked**, plus **Not started**.
+## How to read the status columns
 
-Columns for each implemented feature: Engine = automated engine tests, UI =
-automated UI tests, Real doc = tested on real-world documents (none yet),
-Platform = where it was verified. **Windows** below means the owner-reported
-automated run on `e483242` (full suite 206/206 and real Electron 13/13), **not**
-the 8 mandatory manual Windows gates passed (owner-reported); six manual checks remain open.
+| Word | Meaning |
+| --- | --- |
+| **Implemented** | The code exists and is reachable from the interface (or the engine API). |
+| **Linux-tested** | Automated tests passed in the Linux development environment, with independent tools (poppler, qpdf, pikepdf, pypdf, LibreOffice, Tesseract, pdftk, PDFBox) as the check where a result is a file. Engine tests, real-handler UI tests in headless Chromium, or both, as named in the audit. |
+| **Windows-tested** | Run on Windows by the separate Windows session or the owner. Only the Phase 1 viewer rows below, and the items the Windows session reported, are in this class. **Nothing is marked Windows-tested from Linux evidence.** |
+| **Production-ready** | Not claimed for any row. Reaching it needs Windows acceptance, real-world documents, and (for conformance features) an independent validator. |
+
+"—" in the Windows column means **not verified on Windows**. Anything added after the Windows session's last report
+(OCR, conversion, comparison, batch/Bates, attachments, measurement, search, and all of Section 15 below) is in that group.
 
 ## Phase 1 — Viewer (implemented; automated verification complete, manual acceptance open)
 
@@ -35,107 +38,50 @@ the 8 mandatory manual Windows gates passed (owner-reported); six manual checks 
 | High-DPI rendering | Verified | — | Pass | No | Linux | |
 | Background worker pool | Verified | Pass | — | — | Linux, Windows (automated) | Only an inspect/extract-text task exists |
 
-## §2 Full PDF content editing — Not started
-Text selection for *viewing* exists (above); editing, replacing, deleting text,
-fonts, images, shapes, links, saving changes: all **Not started**.
+## Sections 2–16 (summary of the audit)
 
-## §3 Page management — Partially implemented (local batch, not yet committed; Linux only)
-Details, limitations and evidence: [PHASE-2-EDITING.md](PHASE-2-EDITING.md).
-
-| Feature | Status | Engine | UI | Platform | Limitations |
+| § | Area | Implemented | Linux-tested | Windows | Main gaps (all still open) |
 | --- | --- | --- | --- | --- | --- |
-| Rotate pages and save | Implemented, tested | Pass | Pass (Chromium) | Linux (assistant) | Unsigned, unencrypted files only; full rewrite |
-| Delete / reorder / move / duplicate | Implemented, tested | Pass | Pass (incl. drag-and-drop) | Linux | Tags removed on delete; form fields not duplicated |
-| Insert blank / insert from file | Implemented, tested | Pass | Pass | Linux | Bookmarks of the inserted file not carried over |
-| Extract, merge, split | Implemented, tested | Pass | Pass | Linux | Bookmarks of merged-in files not carried over |
-| Undo / redo, unsaved indicator, close prompt | Implemented, tested | Pass | Pass | Linux | Snapshot history; no autosave |
-| Save / Save As | Implemented, tested with a simulated helper on Linux | Pass | Pass (real handlers, real files) | Linux | Conflict detection and optional `.bak` backup included. **Windows overwrite needs `pw-replace.exe`: source, build and packaging scripts are written, but the helper was never compiled by the assistant and nothing has run on Windows or in real Electron.** Without the helper, overwrite is refused and Save As works |
-| Crop, resize, replace page, headers/footers, numbering, labels, backgrounds, bookmark editing | Not started | | | | |
+| 2 | Content editing | Text (select/edit/replace/delete, rotated, Unicode, mixed styles, split/merge), colour/bold/italic, search and replace, adding text, object select/replace/move/resize/delete (images, paths), undo/redo | Yes | Merged2.pdf paragraph editing and unusual highlighting unverified | **Hyperlink editing; inserting a new image; image crop/rotate; typeface, size, underline, character/line spacing of existing text; moving/resizing an existing text object**; shapes as page content |
+| 3 | Page management | Insert, delete, duplicate, replace, extract, reorder, merge, split, rotate, crop, resize, blank pages, copy between documents, headers/footers, page numbers, Bates, watermark add, bookmarks (full editing) | Yes (bookmarks UI test race fixed 2026-12-15, see audit) | Partly reported earlier; `pw-replace.exe` never compiled on Windows | **Custom page labels; page backgrounds; named destinations (kept, not editable)** |
+| 4 | Annotations and review | Markup, notes, text boxes, callouts, ink, lines, shapes, stamps, flatten, comment list, XFDF import/export, **comparison** | Yes | — | Comparison does not cover annotations, form fields, bookmarks, metadata, attachments |
+| 5 | Watermarks | Text/image, detection, click selection, removal (page/document, nested), refusals | Yes | Reported earlier for direct selection | Batch removal not wired |
+| 6 | Redaction | Text, image, area, search; hidden-data inspection; metadata sanitize; secure export; font-residue refusal | Yes (four adversarial sets) | — | Batch redaction not wired; **redaction is never claimed secure while residual information could remain** (limits in PHASE-2-EDITING.md) |
+| 7 | Forms | Fill, create, properties, validation, calculation, tab order, import/export, flatten | Yes | — | XFA not supported (detected only); scripts never executed |
+| 8 | OCR | Local Tesseract, orientation, preprocessing, invisible text layer, batch | Yes | — (detection paths, process kill, packaging) | Engine must be bundled or installed; no PDF/A claim |
+| 9 | Conversion | DOCX, XLSX, PPTX, TXT, PNG, JPEG out; pictures/text in; Office/ODF/RTF/HTML in via local LibreOffice | Yes | — | HTML/CSV/ODF/TIFF/legacy Office export; TIFF import; not verified in Microsoft Office |
+| 10 | Compression | Lossless optimize, recompress/downsample, presets, batch | Yes | — | CMYK follow-up |
+| 11 | Security and signatures | Passwords, RC4/AES, public-key encryption, permissions, signing, verification, trust, timestamps, DocMDP, LTV/DSS inspection | Yes | **Certificate-encryption interoperability unverified** | No PAdES conformance claim |
+| 12 | Accessibility | Inspection, tagging, language, reading-order fixes, reports, PDF/UA assessment | Yes | — | No PDF/UA conformance claim; the application itself has not been tested with a screen reader |
+| 13 | Archival / print | Preflight, marks, bleed, boxes, ICC/CMYK conversion, transparency flattening, PDF/A inspection and preparation | Yes | — | **No PDF/A, PDF/X or PDF/UA conformance claim** (no independent validator installed) |
+| 14 | Advanced | Bookmarks, Bates, stamps, attachments, measurement, sanitize, hidden-content inspection, batch, multi-PDF and regex search, comparison | Yes | — | **Filtered search; local index; PDF portfolios; repair of damaged files on open; saved workflows and queues** |
+| 15 | Desktop experience | **See the next table** | Yes (Linux, headless Chromium + real Node stores + real process kill) | **—, main-process wiring never compiled or run in Electron** | Right contextual sidebar; shortcut map; screen-reader audit |
+| 16 | Architecture | Process separation, validated IPC, CSP and navigation lockdown, workers, cancellation, tool process-tree kill | Yes | Electron security config reported earlier | No memory-leak tests; comparison runs on the renderer thread (yields between pages) |
+| 17 | Testing | About 1,440 automated tests | — | Windows harness exists (`tests/electron`), owner-run | Memory-leak tests, large-file performance budget, third-party real-world corpus, screen-reader testing |
 
-(Viewing-only rotation remains separate and does not modify files.)
+## §15 Desktop experience in detail (checkpoint 2026-12-15)
 
-## §4 Annotations and review — Not started
-Highlight, underline, strikethrough, squiggly, notes, text boxes, callouts,
-drawing, lines/arrows, shapes, stamps, flattening, comment lists, import/export,
-comparison: all **Not started**.
+Evidence: `tests/unit/recovery-store.test.ts`, `tests/unit/recovery-kill.test.ts` (real SIGKILL of a separate process),
+`tests/unit/userdata-ipc.test.ts`, `tests/unit/appearance-autosave.test.ts`, `tests/browser/desktop-experience.test.ts`,
+`tests/unit/save-pipeline.test.ts` (moved-file save). Windows: none.
 
-## §5 Watermark detection and removal — Implemented, Linux-tested (direct selection by click is the default; automatic search optional). Windows Electron verification pending; see PHASE-2-EDITING.md
-
-## §6 Permanent redaction — Not started
-
-## §7 PDF forms — Not started
-Form widgets are not specially handled; pdf.js's default annotation rendering
-applies. XFA is disabled by design (security) and its compatibility level has
-not been investigated.
-
-## §8 Offline OCR and scan processing — Implemented, Linux-tested; Windows not verified
-Done (Linux): local Tesseract run as a separate process (no network); language
-list from installed data, several languages at once; page rendering without
-annotations; orientation detection (turned/upside-down/mixed-orientation pages)
-and a try-all-turns fallback; deskew, contrast, background evening, edge
-clearing, optional denoise/despeckle on a *copy* only; word confidence limit and
-page assessment (blank / unreliable pages and photographs get no text); invisible
-text layer (render mode 3, Identity-H font with ToUnicode, any script) placed
-over each word with CropBox and /Rotate handled; replace and remove the layer;
-tagged documents (artifact marking and a stated limitation); permission check;
-batch OCR with progress and cancel; undo/redo/save/reopen; redaction removes the
-hidden words and OCR of a redacted page cannot bring them back.
-Not done / limits: engine must be installed or bundled by the Windows packaging
-step; text font is not embedded (no PDF/A claim); OCR text is not added to the tag
-tree; no in-place correction of recognized words, no handwriting, no table/column
-reconstruction beyond what the engine returns; small tilts (<4°) are written
-level; no Windows run.
-
-## §9 Conversion — Implemented (first checkpoint), Linux-tested; Windows not verified
-PDF to Word (.docx), Excel (.xlsx), PowerPoint (.pptx), plain text and PNG/JPEG
-pictures, done by Paperwright itself from the same page reader the text editor
-uses; pictures, plain text to PDF done natively; Word/Excel/PowerPoint/OpenDocument/
-RTF/HTML to PDF through a locally installed LibreOffice (private profile, macros
-and linked-content updates off, no network, cancel kills the whole process tree).
-Not done / limits: output is a reflowable approximation (see RESUME.md), not
-verified in Microsoft Office; tables are found by text alignment only; scanned
-pages produce no text until OCR; vector graphics, form fields, annotations,
-bookmarks and page backgrounds are not carried to Office files; text outside
-Western European letters in plain-text-to-PDF needs LibreOffice; PDF to HTML/
-Markdown/CSV/RTF/ODF not done; no TIFF; no Windows run.
-
-## §10 Compression and optimization — Not started
-
-## §11 Security and digital signatures — Not started
-Encrypted PDFs are detected and reported as unsupported (tests with qpdf-generated files pass on Windows, owner-reported). No password prompt,
-no encryption, no signing, no verification.
-
-## §12 Accessibility — Partially started (viewer only)
-Basic labels exist on viewer controls. No tagged-PDF support, reading-order
-tools, PDF/UA assessment or screen-reader testing. No accessibility claim is
-made.
-
-## §13 Archival and print production — Not started
-
-## §14 Advanced professional capabilities — Comparison implemented, Linux-tested; the rest see the audit in RESUME.md
-**Document comparison** (`src/engine/compare`, toolbar "Compare…"), Linux-tested, Windows not verified:
-- Words: added, removed, changed and moved passages (Myers diff per page pair; moved = identical passage removed in one place and added in another, 6+ words), options to ignore case and punctuation; NFKC folding (ligatures, soft hyphens).
-- Typography and position of unchanged words: typeface, size, bold/italic, position (with a tolerance; a whole-page shift is one finding; text pushed along by an edit is not reported separately). Colours are compared only visually.
-- Pictures (same data / moved / resized / replaced / added / removed, by hash of the stored data) and drawn shapes (matched by box; moved, added, removed). Shape and text *colours* and picture *content* are not read from the file; the visual view covers them.
-- Pages: paired by content (word triples, picture hashes, and a 16 × 16 look-alike picture for pages without text), so inserted, removed and reordered pages are found; or by page number. Different page counts and sizes are handled.
-- Visual comparison: both pages drawn at the same resolution, pixels compared with a colour tolerance and a one-pixel edge tolerance (anti-aliasing, sub-pixel shifts and resampling are ignored; verified with sub-point shifts); stray pixels are listed as specks, not changes. Kept apart from the structural list and labelled as pictures only.
-- Scanned pages: the recognized-text layer is compared and marked "recognized text" (typography/position of it are not compared); a page without text says it cannot be compared by words.
-- Security: a document whose permissions do not allow copying is compared by pictures only; no words, structure or report are produced.
-- Viewing: side by side with marks on both pages, overlay of differences (red/green), scroll-together, zoom, next/previous difference and page, change list with filter, page map.
-- Report: PDF (Latin text; other scripts shown as "?" and counted), self-contained HTML (no scripts, all scripts of the world), JSON. Contains summary, page map, every difference, pictures of up to 40 changed pages.
-- Limits: multi-column pages are read paragraph by paragraph from the text reader (columns of scans are read by lines); text in form objects is not compared; a stored picture re-encoded identically is reported as replaced; tables are not compared cell by cell; annotations, form fields, bookmarks, metadata and attachments are not compared yet; both documents must be open as tabs.
-Other §14 items (filtered search, local indexing, portfolio support, repair/recovery review, saved workflows/queues): see RESUME.md audit.
-
-## §15 Desktop UI — Partially implemented
-Present: top toolbar, tabs, thumbnail sidebar, document info panel, central
-viewer, drag and drop, dark theme. Missing: light/system themes, custom accents,
-right contextual sidebar, resizable/collapsible panels (thumbnails can be hidden
-only), recent documents, search, bookmarks panel, autosave/recovery, UI
-scaling, high-contrast mode.
-
-## §16 Architecture — Partially implemented
-Present: main/preload/renderer separation, PDF engine, rendering engine, file
-handling, worker pool with timeout, cancellation and crash recovery, secure
-Electron configuration (verified by real-Electron tests on Windows, owner-reported). Missing: process-tree cleanup,
-memory management beyond page release, settings and recovery system, and
-dedicated OCR/conversion/security/form engines.
+| Requirement | Status | How it works / limits |
+| --- | --- | --- |
+| Autosave of unsaved sessions into separate recovery data | Implemented, Linux-tested | Copy of the edited document written to the application's own folder (not next to the file) at most N seconds (default 30; 5–300 or off) after the first unsaved change. Never writes over the original. Atomic: each version goes to a new file, one rename of the small description file commits it. Owner-only permissions where the platform supports it |
+| Crash recovery, including forced termination | Implemented, Linux-tested | Test kills a writer process with SIGKILL at ten different moments, then a new process finds exactly one complete, checksum-verified copy and an untouched original. (This test found and fixed a real bug in the first design, where the data and description files could disagree.) The window-level test ends the page with no cleanup and recovers in a new window. **Real Electron process termination has not been run** |
+| Recovery dialog at start | Implemented, Linux-tested | Lists documents with the state of the original (unchanged / changed / missing / never saved). Recover, Discard, Recover all, Discard all, Decide later |
+| Recovered work and the original | Implemented, Linux-tested | Opened as an unsaved edit. Plain Save only if the original is exactly as it was; otherwise the document can only be saved with Save As, so another program's changes are never overwritten and a missing file is never silently recreated. Old copy is removed only after the recovered document has its own copy |
+| Cleanup | Implemented, Linux-tested | Copy removed after a successful save, when changes are undone to the saved state, when the document is closed, on explicit discard, and when the reader chooses "Discard changes and close" at quit. "Close and keep a recoverable copy" keeps them. Damaged copies and leftovers of interrupted writes are removed |
+| Encrypted documents | Implemented, Linux-tested (policy) | A document opened with a password, or set to be saved with one, is **never** copied to disk; the status line says so. Passwords are never sent to the recovery store (it receives bytes only). Recovery copies hold the edited document, so a completed redaction is in them as redacted, never as the original text. A copy is as sensitive as the original file: it sits in the application data folder unencrypted until saved, closed or discarded |
+| Recent documents | Implemented, Linux-tested | Last 20, in the main process (the window sees names and handles, never folders); Recent… dialog and the start screen; Remove, Clear (files never touched) |
+| Session restoration | Implemented, Linux-tested | Optional ("Open the documents that were open last time", off by default). The list follows what is open. Documents with pending recovery are restored by recovery, not twice |
+| Missing, moved or renamed documents | Implemented, Linux-tested | Recent list shows "not found" with Locate…; restore skips gone files with a notice; **Save of an open document whose file was moved, renamed or deleted no longer recreates it silently**: it raises the conflict dialog (Save As, or Overwrite to recreate on purpose). Changed-on-disk detection existed before |
+| Themes: light, dark, system | Implemented, Linux-tested | Follows the operating system live when set to system |
+| High contrast | Implemented, Linux-tested | On/off/system (also follows "more contrast" and forced colours); full-strength text and borders, thicker outlines. Windows High Contrast themes themselves are untested |
+| Custom accent colour | Implemented, Linux-tested | Colour picker; readable text colour chosen automatically; if the colour is too close to the background (under 3:1) focus outlines use the text colour and the dialog warns |
+| Interface scaling 75%–200% | Implemented, Linux-tested | Applied as a browser zoom of the interface only (not the document). Tests: no horizontal overflow, dialogs inside the window, toolbars scroll instead of taking the page area, real mouse clicks, drags and double-click text selection land correctly at 75%, 100%, 150%, 200% in Chromium 158. Electron 45 uses a different Chromium build: re-check on Windows |
+| Resizable / hideable panel | Implemented, Linux-tested | Drag or keyboard (arrows, Shift, Home, End, Enter = default); separate widths for thumbnails and for the wider panels; limited so the page area keeps 380 px; widths persist |
+| Keyboard accessibility and focus | Implemented, Linux-tested (Tab order sample, focus ring present on 60 consecutive stops in dark and light; dialogs trap and restore focus) | Not a full audit; no screen-reader run |
+| Preferences persistence | Implemented, Linux-tested | One validated JSON file, atomic and serialized; a damaged file is kept aside as `.corrupt` and defaults are used; out-of-range or wrong-typed values are replaced. Old `localStorage` settings (author, backup) are moved over once |
+| Right contextual properties sidebar | Not started | |
+| Keyboard shortcut map / customization | Not started | |
