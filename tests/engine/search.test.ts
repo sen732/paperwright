@@ -13,7 +13,7 @@ import { after, describe, it } from 'node:test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createNodePdfEngine } from '../../src/engine/node/node-engine';
 import { searchSources, type SearchSource } from '../../src/engine/search/multi-search';
-import { findMatches, snippet } from '../../src/engine/search/text-match';
+import { findMatches, regexProblem, snippet } from '../../src/engine/search/text-match';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-search-t-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -68,6 +68,23 @@ describe('text matching', () => {
     assert.equal(s.match, 'fox');
     assert.ok(!/\n/.test(s.before + s.after));
     assert.ok(s.after.endsWith('…'));
+  });
+});
+
+describe('regular expressions', () => {
+  const re = { matchCase: false, wholeWord: false, regex: true };
+  it('finds patterns, honours case and whole word, and refuses patterns that can run away', () => {
+    const t = 'Invoice INV-2024-0042 paid; inv-2023-0007 open; case 12345 and 678.';
+    assert.deepEqual(findMatches(t, 'INV-\\d{4}-\\d{4}', re).map((m) => t.slice(m.start, m.end)), ['INV-2024-0042', 'inv-2023-0007']);
+    assert.equal(findMatches(t, 'INV-\\d{4}-\\d{4}', { ...re, matchCase: true }).length, 1);
+    assert.deepEqual(findMatches('cat concat cat', 'cat', { ...re, wholeWord: true }).map((m) => m.start), [0, 11]);
+    assert.deepEqual(findMatches(t, '\\b\\d{5}\\b', re).map((m) => t.slice(m.start, m.end)), ['12345']);
+    assert.deepEqual(findMatches('aaa', 'a*?', re), [], 'empty matches are not hits');
+    assert.match(regexProblem('(a+)+$') ?? '', /repeats inside itself/);
+    assert.match(regexProblem('(a)\\1') ?? '', /Back-references/);
+    assert.match(regexProblem('(') ?? '', /not valid/);
+    assert.equal(regexProblem('\\d+(?:,\\d{3})*'), null);
+    assert.deepEqual(findMatches('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!', '(a+)+$', re), [], 'a refused pattern finds nothing and does not run');
   });
 });
 

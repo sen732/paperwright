@@ -73,7 +73,7 @@ export function App() {
   measureCtx.current = { cfg: measureCfg };
   const [searchFiles, setSearchFiles] = useState<Array<{ key: string; name: string; data: Uint8Array; fileId: string }>>([]);
   /** The match the reader went to: marked in the pages while it is on screen. */
-  const searchMark = useRef<{ docId: string; page: number; occurrence: number; query: string; matchCase: boolean; wholeWord: boolean; navigated: boolean } | null>(null);
+  const searchMark = useRef<{ docId: string; page: number; occurrence: number; query: string; matchCase: boolean; wholeWord: boolean; regex: boolean; navigated: boolean } | null>(null);
   const [searchTick, setSearchTick] = useState(0);
   const thumbParentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -305,7 +305,7 @@ export function App() {
     const mark = searchMark.current;
     const host = pageParentRef.current;
     if (!mark || !host || mark.docId !== activeId || !view) return undefined;
-    const opts = { matchCase: mark.matchCase, wholeWord: mark.wholeWord };
+    const opts = { matchCase: mark.matchCase, wholeWord: mark.wholeWord, regex: mark.regex };
     const apply = (): number => {
       if (searchMark.current !== mark) return 0; // a new search or Clear ended this mark
       let onTarget = 0;
@@ -1169,7 +1169,7 @@ export function App() {
                     },
                   } as SearchSource & { prepare(): Promise<number> };
                 });
-              return searchSources([...open, ...files], request.query, { matchCase: request.matchCase, wholeWord: request.wholeWord, signal, onDocument });
+              return searchSources([...open, ...files], request.query, { matchCase: request.matchCase, wholeWord: request.wholeWord, regex: request.regex, signal, onDocument });
             }}
             addFiles={async () => {
               const api = window.paperwright;
@@ -1203,7 +1203,7 @@ export function App() {
                 }
                 if (!docId) return;
                 store.activate(docId);
-                searchMark.current = { docId, page, occurrence, query: request.query, matchCase: request.matchCase, wholeWord: request.wholeWord, navigated: false };
+                searchMark.current = { docId, page, occurrence, query: request.query, matchCase: request.matchCase, wholeWord: request.wholeWord, regex: request.regex, navigated: false };
                 setSearchTick((t) => t + 1);
               })();
             }}

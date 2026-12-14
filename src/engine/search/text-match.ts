@@ -8,6 +8,8 @@
 export interface MatchOptions {
   matchCase: boolean;
   wholeWord: boolean;
+  /** The query is a regular expression (JavaScript syntax, matched against the text of the page as it is). */
+  regex?: boolean;
 }
 
 export interface TextMatch {
@@ -73,7 +75,37 @@ export function foldQuery(query: string, matchCase: boolean): string {
   return fold(query.slice(0, MAX_QUERY_LENGTH), matchCase).text;
 }
 
+/**
+ * Why a regular expression is refused, or null when it is accepted. Patterns that can take exponential time on some text (a
+ * repeated group that itself repeats, or a back-reference) are refused, because a search cannot be interrupted in the middle of
+ * one page's match.
+ */
+export function regexProblem(query: string): string | null {
+  if (query.length === 0 || query.length > MAX_QUERY_LENGTH) return `The pattern must be 1 to ${MAX_QUERY_LENGTH} characters.`;
+  try {
+    new RegExp(query, 'u');
+  } catch (e) {
+    return `The pattern is not valid: ${e instanceof Error ? e.message.replace(/^Invalid regular expression: /, '') : 'syntax error'}`;
+  }
+  if (/\\[1-9]|\\k</.test(query)) return 'Back-references are not allowed in searches.';
+  // a group whose body repeats and which is itself repeated: (a+)+ (a*)* (a|b+)* (.*a){2,}
+  if (/\((?:[^()\\]|\\.)*(?:[+*]|\{\d*,\d*\})(?:[^()\\]|\\.)*\)(?:[+*]|\{\d+,\d*\})/.test(query)) return 'A repeated group that repeats inside itself can take far too long; simplify the pattern.';
+  return null;
+}
+
 export function findMatches(original: string, query: string, options: MatchOptions, limit = Number.POSITIVE_INFINITY): TextMatch[] {
+  if (options.regex) {
+    if (regexProblem(query) !== null) return [];
+    const body = options.wholeWord ? `(?<![\\p{L}\\p{N}_])(?:${query})(?![\\p{L}\\p{N}_])` : query;
+    const re = new RegExp(body, `gu${options.matchCase ? '' : 'i'}`);
+    const out: TextMatch[] = [];
+    for (const m of original.matchAll(re)) {
+      if (m[0].length === 0) continue;
+      out.push({ start: m.index, end: m.index + m[0].length });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
   const q = foldQuery(query, options.matchCase);
   if (q.length === 0) return [];
   const f = fold(original, options.matchCase);

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { regexProblem } from '../../engine/search/text-match';
 import type { DocumentResult, SearchRun, SearchSource } from '../../engine/search/multi-search';
 
 export interface SearchSourceSet {
@@ -12,6 +13,7 @@ export interface SearchRequest {
   query: string;
   matchCase: boolean;
   wholeWord: boolean;
+  regex: boolean;
 }
 
 export interface SearchPanelProps {
@@ -37,6 +39,8 @@ export function SearchPanel(props: SearchPanelProps) {
   const [query, setQuery] = useState('');
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
+  const [regex, setRegex] = useState(false);
+  const regexError = regex && query.trim() !== '' ? regexProblem(query) : null;
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [run, setRun] = useState<{ result: SearchRun; request: SearchRequest } | null>(null);
@@ -45,8 +49,8 @@ export function SearchPanel(props: SearchPanelProps) {
   const abort = useRef<AbortController | null>(null);
 
   const start = async (): Promise<void> => {
-    if (busy || query.trim() === '') return;
-    const request: SearchRequest = { query, matchCase, wholeWord };
+    if (busy || query.trim() === '' || regexError) return;
+    const request: SearchRequest = { query, matchCase, wholeWord, regex };
     const ac = new AbortController();
     abort.current = ac;
     setBusy(true);
@@ -87,13 +91,17 @@ export function SearchPanel(props: SearchPanelProps) {
         <label>
           <input type="checkbox" data-testid="search-word" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} /> Whole words
         </label>
+        <label>
+          <input type="checkbox" data-testid="search-regex" checked={regex} onChange={(e) => setRegex(e.target.checked)} /> Regular expression
+        </label>
+        {regexError && <div role="alert" data-testid="search-regex-error" style={{ fontSize: 12 }}>{regexError}</div>}
         <div>
           {busy ? (
             <button type="button" data-testid="search-cancel" onClick={() => abort.current?.abort()}>
               Cancel
             </button>
           ) : (
-            <button type="submit" data-testid="search-run" disabled={query.trim() === ''}>
+            <button type="submit" data-testid="search-run" disabled={query.trim() === '' || regexError !== null}>
               Search
             </button>
           )}{' '}

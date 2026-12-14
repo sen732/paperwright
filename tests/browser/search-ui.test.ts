@@ -99,6 +99,16 @@ describe('search across documents, in the application', () => {
       await page.waitForFunction(() => document.querySelectorAll('.pw-search-current').length > 0, undefined, { timeout: 15_000 });
       assert.equal(await page.getByTestId('search-extra').count(), 2, 'the opened file is no longer listed as an added file');
 
+      // regular expression: a refused pattern says why; a valid one finds the matches
+      await page.getByTestId('search-regex').check();
+      await input.fill('(a+)+$');
+      await page.getByTestId('search-regex-error').waitFor();
+      assert.equal(await page.getByTestId('search-run').isDisabled(), true);
+      await input.fill('Contoso (contract|supplier)');
+      await page.getByTestId('search-run').click();
+      await page.getByTestId('search-status').getByText(/^2 matches in 2 of/).waitFor();
+      await page.getByTestId('search-regex').uncheck();
+
       // nothing found: the status says so, and a scan without OCR is still reported
       await input.fill('zzzz-not-there');
       await page.getByTestId('search-run').click();
