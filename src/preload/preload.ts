@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -38,6 +38,19 @@ const api: PaperwrightApi = {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportFile, bytes, suggestedName);
     if (!isExportPartsResult(result)) throw new Error('The main process returned an invalid response.');
     return result;
+  },
+  async ocrStatus() {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.ocrStatus);
+    if (!isOcrStatus(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async ocrRecognize(request) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.ocrRecognize, request);
+    if (!isOcrResponse(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
+  async ocrCancel(id) {
+    await ipcRenderer.invoke(IPC_CHANNELS.ocrCancel, id);
   },
   async exportFiles(items, title) {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportFiles, items, title);

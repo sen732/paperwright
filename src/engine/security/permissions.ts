@@ -38,6 +38,8 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   stamp: { all: ['modify'] },
   annotate: { all: ['annotate'] },
   measure: { all: ['annotate'] },
+  'ocr-apply': { all: ['modify'] },
+  'ocr-remove': { all: ['modify'] },
   'edit-annotation': { all: ['annotate'] },
   'delete-annotation': { all: ['annotate'] },
   'import-comments': { all: ['annotate'] },

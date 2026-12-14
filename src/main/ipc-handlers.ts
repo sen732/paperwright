@@ -20,6 +20,10 @@ import {
   validateDirtyCountArgs,
   validateFileIdArgs,
   validateOpenPdfFilesArgs,
+  validateOcrCancelArgs,
+  validateOcrRequestArgs,
+  type OcrResponse,
+  type OcrStatus,
   validateSaveArgs,
   type ExportPartsResult,
   type ExportResult,
@@ -33,6 +37,7 @@ import { MAX_PDF_BYTES } from '../shared/pdf-bytes';
 import { DocumentRegistry } from './documents';
 import { nodeFileSystem, readPdfFile, type FileSystemPort } from './file-service';
 import type { CommitOptions, CommitResult } from './save/file-committer';
+import { defaultOcrPort } from './ocr/port';
 import { isTrustedSender } from './security';
 
 export interface OpenDialogOptions {
@@ -68,6 +73,14 @@ export interface IpcDependencies {
   /** Called when the renderer reports how many documents have unsaved changes. */
   onDirtyCount?(count: number): void;
   platform?: NodeJS.Platform;
+  /** The local recognition engine (replaced in tests). */
+  ocr?: OcrPort;
+}
+
+export interface OcrPort {
+  status(): Promise<OcrStatus>;
+  recognize(png: Uint8Array, o: { languages: string[]; psm: number; dpi: number; signal: AbortSignal }): Promise<string>;
+  orientation(png: Uint8Array, signal: AbortSignal): Promise<{ rotate: number; confidence: number } | null>;
 }
 
 /** A file name that is safe to suggest: no folders, no reserved characters, never empty. */
@@ -108,6 +121,8 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
   const fileSystem = deps.fileSystem ?? nodeFileSystem;
   const registry = deps.registry ?? new DocumentRegistry();
   const platform = deps.platform ?? process.platform;
+  const ocr: OcrPort = deps.ocr ?? defaultOcrPort();
+  const ocrRuns = new Map<string, Set<AbortController>>();
   /** The same file? Windows paths differ in case and slash style without being different files. */
   const samePath = (a: string, b: string): boolean =>
     platform === 'win32' ? path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase() : a === b;
@@ -244,6 +259,41 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
         const f = saveFailure(error);
         return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
       }
+    },
+
+    [IPC_CHANNELS.ocrStatus]: async (event, ...args): Promise<OcrStatus> => {
+      if (!isTrustedSender(event.senderFrame?.url) || args.length !== 0) throw makeError('invalid-request');
+      const s = await ocr.status();
+      return { available: s.available, version: s.version, languages: s.languages, orientation: s.orientation, message: s.message };
+    },
+
+    [IPC_CHANNELS.ocrRecognize]: async (event, ...args): Promise<OcrResponse> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateOcrRequestArgs(args)) throw makeError('invalid-request');
+      const [req] = args;
+      const controller = new AbortController();
+      const list = ocrRuns.get(req.id) ?? new Set<AbortController>();
+      list.add(controller);
+      ocrRuns.set(req.id, list);
+      try {
+        if (req.orientation) {
+          const o = await ocr.orientation(req.png, controller.signal);
+          return { ok: true, tsv: '', rotate: o ? o.rotate : null, rotateConfidence: o ? o.confidence : 0 };
+        }
+        const tsv = await ocr.recognize(req.png, { languages: req.languages, psm: req.psm, dpi: req.dpi, signal: controller.signal });
+        return { ok: true, tsv, rotate: null, rotateConfidence: 0 };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message.slice(0, 300) : 'Recognition failed.' };
+      } finally {
+        list.delete(controller);
+        if (list.size === 0) ocrRuns.delete(req.id);
+      }
+    },
+
+    [IPC_CHANNELS.ocrCancel]: async (event, ...args): Promise<void> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateOcrCancelArgs(args)) throw makeError('invalid-request');
+      for (const c of ocrRuns.get(args[0]) ?? []) c.abort();
     },
 
     [IPC_CHANNELS.exportFiles]: async (event, ...args): Promise<ExportPartsResult> => {

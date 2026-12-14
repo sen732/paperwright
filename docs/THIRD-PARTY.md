@@ -62,7 +62,8 @@ Each carries its own licence file, which is copied alongside it. These have been
 | --- | --- | --- |
 | `qpdf` (tested with 11.9.0 on Linux, 12.4.2 on Windows) | **Test-only:** `tests/engine/corrupted.test.ts` generates encrypted PDFs with it. `npm test` fails if it is missing | **No.** Not bundled, not called by the app. Licence (Apache-2.0 for current qpdf releases, to be confirmed) is only relevant if a later phase ships or calls it |
 | `pdfinfo` (poppler utilities; tested with 24.02.0 on Linux) | **Test-only:** `tests/support/edit-fixtures.ts` uses it as a second, unrelated page counter for every saved or edited PDF. `npm test` fails if it is missing. Poppler publishes no official Windows binaries; the documented Windows source is the community build `oschwartz10612/poppler-windows` (MIT-licensed packaging of poppler, which is GPL), downloaded by the developer, never committed or shipped | **No.** Not bundled, not called by the app. Licence implications arise only if a later phase ships or calls it |
-| `pdftoppm`/`pdftotext` (poppler), `tesseract` | Exist in the Linux workspace; **nothing in Paperwright uses them** | No |
+| `pdftoppm`/`pdftotext`/`pdfimages`/`pdffonts` (poppler) | **Test-only** independent readers for the OCR tests (word boxes, extracted text, rendered comparison). Tests that need them skip when absent | No |
+| **Tesseract OCR** (tested: 5.3.4 with Leptonica 1.82.0 on Linux) | **Used by the product** for offline OCR (section 8). Run as a separate local process by the main process (`src/main/ocr/tesseract.ts`): fixed argument list, no shell, pictures in a private temporary folder deleted afterwards, no network. Found in this order: `PAPERWRIGHT_TESSERACT`, `<resources>/ocr/tesseract(.exe)`, PATH, standard install folders (Windows: `Program Files\Tesseract-OCR`). Languages are the `*.traineddata` files in its `tessdata` folder; `osd.traineddata` enables page-orientation detection | **Not yet.** Tesseract (Apache-2.0), Leptonica (BSD-2-Clause-style) and the `tessdata` language files (Apache-2.0; `tessdata_fast`/`tessdata_best` from the tesseract-ocr GitHub project) are permissively licensed; shipping them needs their licence texts in the installer's third-party notices. No official Windows build is produced by the Tesseract project; the community build from UB Mannheim (Apache-2.0 for Tesseract, the installer adds the DLL licences) is the documented Windows source, downloaded by the developer, never committed. See "Windows packaging for OCR" in RESUME.md |
 
 If a later phase adopts any external tool for the product (OCR, conversion,
 validation), it must be added here with licence review (several candidates are
@@ -82,7 +83,7 @@ to be examined, not assumed).
 - Record every transitive dependency and its licence from the lockfile (the lockfile
   now exists; the audit has not been done).
 - Audit Electron/Chromium bundled licences from the actual installer.
-- Review fonts, icons, OCR language data (none yet), and the data files above.
+- Review fonts, icons, OCR language data (tessdata licence texts to be included with a bundled engine), and the data files above.
 - Produce `LICENSE`, `THIRD-PARTY-LICENSES.txt`, `NOTICE.txt` if required, and
   `docs/LEGAL-COMPLIANCE.md`.
 - Paperwright's own licence has **not** been chosen; no `LICENSE` file exists.

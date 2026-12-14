@@ -27,6 +27,7 @@ import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
 import { optimizeDocument, presetDpi } from './optimize';
 import { addMeasurement, validateMeasure } from './measure';
+import { applyOcrLayer, isTagged, removeOcrStreams } from './ocr-layer';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
 import { convertColours, decodeJpxPictures } from './colour-convert';
@@ -125,6 +126,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Replace text';
     case 'annotate':
       return op.specs.length === 1 ? 'Add comment' : `Add ${op.specs.length} comments`;
+    case 'ocr-apply':
+      return `Add searchable text to ${plural(op.pages.length, 'page')}`;
+    case 'ocr-remove':
+      return `Remove recognized text from ${plural(op.pages.length, 'page')}`;
     case 'measure':
       return op.specs.length === 1 ? 'Add measurement' : `Add ${op.specs.length} measurements`;
     case 'edit-annotation':
@@ -435,6 +440,19 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const leafRef = refs[i];
       if (!leaf || !leafRef) throw makeError('edit-failed');
       for (const spec of op.specs) await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'ocr-apply': {
+      const entries = pages.map((p, i) => ({ leaf: p.node, ref: refs[i] as PDFRef, rotation: normalizeAngle(before[i]?.rotation ?? 0) }));
+      const done = applyOcrLayer(doc, entries, op.pages, isTagged(doc));
+      const changed = op.pages.map((p) => p.page);
+      if (isTagged(doc)) warnings.push({ code: 'ocr-tagged', message: 'The document has tags. The recognized text is marked as an artifact and is not added to the tag tree, so screen readers do not read it; use the accessibility tools to tag the content.' });
+      void done;
+      return { leaves: refs, pageMap: identity, inPlace: true, changed, warnings };
+    }
+    case 'ocr-remove': {
+      const selection = normalizeSelection(op.pages, n);
+      for (const i of selection) removeOcrStreams(doc.context, pages[i]?.node as PDFDict);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
     case 'measure': {

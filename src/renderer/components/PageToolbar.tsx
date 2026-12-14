@@ -100,6 +100,7 @@ export interface PageToolbarProps {
   onColour(): void;
   onTransparency(): void;
   onAttachments(): void;
+  onOcr(): void;
   onBatch(): void;
   measuring: boolean;
   onMeasure(): void;
@@ -308,6 +309,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onAttachments} title="See the files attached to this PDF, save them out, attach new files or remove them. Attachments are never opened or run.">
           Attachments…
+        </button>
+        <button type="button" disabled={off} onClick={p.onOcr} title="Make scanned pages searchable: reads them with a recognition engine on this computer and adds the words as invisible text. Nothing is sent anywhere and the pages look the same.">
+          Recognize text…
         </button>
         <button type="button" disabled={off} onClick={p.onPreflight} title="Check fonts, page boxes and bleed, colour, output intents, transparency and picture resolution for print; add bleed, printer marks and an output intent. Inspection only: this is not a PDF/X or PDF/A conformance test.">
           Preflight…

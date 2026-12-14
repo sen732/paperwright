@@ -77,6 +77,7 @@ export async function openEditorApp(options: { deviceScaleFactor?: number } = {}
   // Arrays cross the Playwright boundary; the in-page shim rebuilds Uint8Arrays on both sides.
   await page.exposeFunction('__pwCall', async (channel: string, args: unknown[]) => {
     const handler = handlers[channel as keyof typeof handlers];
+    if (channel === IPC_CHANNELS.ocrRecognize) args = [{ ...(args[0] as object), png: toArray((args[0] as { png: number[] }).png) }];
     const real = args.map((a) => (Array.isArray(a) && a.every((x) => typeof x === 'number') && a.length > 4 ? toArray(a) : a));
     if (channel === IPC_CHANNELS.reportDirtyCount) bridge.dirty = args[0] as number;
     const out = await handler(trusted, ...(channel === IPC_CHANNELS.exportPdfParts ? [(args[0] as number[][]).map(toArray), args[1]] : channel === IPC_CHANNELS.exportFiles ? [(args[0] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) })), args[1]] : real));
@@ -99,6 +100,9 @@ export async function openEditorApp(options: { deviceScaleFactor?: number } = {}
       saveFileAs: (id, bytes, opts) => call('paperwright:save-file-as', opts === undefined ? [id, bytes] : [id, bytes, opts]),
       exportPdf: (bytes, name) => call('paperwright:export-pdf', [bytes, name]),
       exportPdfParts: (parts, base) => call('paperwright:export-pdf-parts', [parts, base]),
+      ocrStatus: () => call('paperwright:ocr-status', []),
+      ocrRecognize: (request) => call('paperwright:ocr-recognize', [{ ...request, png: Array.from(request.png) }]),
+      ocrCancel: (id) => call('paperwright:ocr-cancel', [id]),
       closeFile: (id) => call('paperwright:close-file', [id]),
       reportDirtyCount: (n) => call('paperwright:report-dirty-count', [n]),
     };

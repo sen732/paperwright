@@ -14,6 +14,9 @@ export const IPC_CHANNELS = {
   pickDataFile: 'paperwright:pick-data-file',
   exportFile: 'paperwright:export-file',
   exportFiles: 'paperwright:export-files',
+  ocrStatus: 'paperwright:ocr-status',
+  ocrRecognize: 'paperwright:ocr-recognize',
+  ocrCancel: 'paperwright:ocr-cancel',
   saveFile: 'paperwright:save-file',
   saveFileAs: 'paperwright:save-file-as',
   closeFile: 'paperwright:close-file',
@@ -113,6 +116,12 @@ export interface PaperwrightApi {
   pickDataFile(): Promise<PickedDataFile>;
   /** Asks where to save one file of any type (for example an attachment taken out of a PDF). Never overwrites without the dialog's own confirmation. */
   exportFile(bytes: Uint8Array, suggestedName: string): Promise<ExportPartsResult>;
+  /** Whether the local recognition engine is installed, and which languages it has. Nothing leaves the computer. */
+  ocrStatus(): Promise<OcrStatus>;
+  /** Recognizes one page picture (PNG) with the local engine. `id` lets a later `ocrCancel(id)` stop it. */
+  ocrRecognize(request: OcrRequest): Promise<OcrResponse>;
+  /** Stops recognition requests that were started with this id. */
+  ocrCancel(id: string): Promise<void>;
   /** Asks for a folder and writes each file there under a safe name, never overwriting. */
   exportFiles(items: ExportItem[], title: string): Promise<ExportPartsResult>;
   /** Asks for a folder and writes each part as `<baseName>-<n>.pdf` there, never overwriting. */
@@ -152,6 +161,47 @@ export function validateExportPartsArgs(args: readonly unknown[]): args is [Uint
 
 export function validateExportFileArgs(args: readonly unknown[]): args is [Uint8Array, string] {
   return args.length === 2 && args[0] instanceof Uint8Array && args[0].length <= MAX_DATA_FILE_BYTES && typeof args[1] === 'string' && args[1].length <= 300;
+}
+
+export interface OcrStatus {
+  available: boolean;
+  version: string;
+  languages: string[];
+  orientation: boolean;
+  message: string;
+}
+export interface OcrRequest {
+  id: string;
+  png: Uint8Array;
+  languages: string[];
+  psm: number;
+  dpi: number;
+  /** Only find which way up the page is (returns `rotate`; no text is recognized). */
+  orientation: boolean;
+}
+export type OcrResponse = { ok: true; tsv: string; rotate: number | null; rotateConfidence: number } | { ok: false; message: string };
+
+export const MAX_OCR_PICTURE_BYTES = 200 * 1024 * 1024;
+
+export function validateOcrRequestArgs(args: readonly unknown[]): args is [OcrRequest] {
+  if (args.length !== 1) return false;
+  const r = args[0];
+  if (!isRecord(r)) return false;
+  if (typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(r.id)) return false;
+  if (!(r.png instanceof Uint8Array) || r.png.length === 0 || r.png.length > MAX_OCR_PICTURE_BYTES) return false;
+  if (!Array.isArray(r.languages) || r.languages.length < 1 || r.languages.length > 6 || !r.languages.every((l) => typeof l === 'string' && /^[A-Za-z0-9_]{2,30}$/.test(l))) return false;
+  if (!Number.isInteger(r.psm) || !Number.isInteger(r.dpi) || typeof r.orientation !== 'boolean') return false;
+  return true;
+}
+export function validateOcrCancelArgs(args: readonly unknown[]): args is [string] {
+  return args.length === 1 && typeof args[0] === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(args[0]);
+}
+export function isOcrStatus(v: unknown): v is OcrStatus {
+  return isRecord(v) && typeof v.available === 'boolean' && typeof v.version === 'string' && Array.isArray(v.languages) && v.languages.every((l) => typeof l === 'string') && typeof v.orientation === 'boolean' && typeof v.message === 'string';
+}
+export function isOcrResponse(v: unknown): v is OcrResponse {
+  if (!isRecord(v) || typeof v.ok !== 'boolean') return false;
+  return v.ok ? typeof v.tsv === 'string' && (v.rotate === null || typeof v.rotate === 'number') && typeof v.rotateConfidence === 'number' : typeof v.message === 'string';
 }
 
 export function validateExportFilesArgs(args: readonly unknown[]): args is [ExportItem[], string] {

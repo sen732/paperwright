@@ -66,9 +66,23 @@ Form widgets are not specially handled; pdf.js's default annotation rendering
 applies. XFA is disabled by design (security) and its compatibility level has
 not been investigated.
 
-## §8 Offline OCR and scan processing — Not started
-(A `tesseract` binary exists in the development workspace, but nothing uses it
-and it is not a declared dependency.)
+## §8 Offline OCR and scan processing — Implemented, Linux-tested; Windows not verified
+Done (Linux): local Tesseract run as a separate process (no network); language
+list from installed data, several languages at once; page rendering without
+annotations; orientation detection (turned/upside-down/mixed-orientation pages)
+and a try-all-turns fallback; deskew, contrast, background evening, edge
+clearing, optional denoise/despeckle on a *copy* only; word confidence limit and
+page assessment (blank / unreliable pages and photographs get no text); invisible
+text layer (render mode 3, Identity-H font with ToUnicode, any script) placed
+over each word with CropBox and /Rotate handled; replace and remove the layer;
+tagged documents (artifact marking and a stated limitation); permission check;
+batch OCR with progress and cancel; undo/redo/save/reopen; redaction removes the
+hidden words and OCR of a redacted page cannot bring them back.
+Not done / limits: engine must be installed or bundled by the Windows packaging
+step; text font is not embedded (no PDF/A claim); OCR text is not added to the tag
+tree; no in-place correction of recognized words, no handwriting, no table/column
+reconstruction beyond what the engine returns; small tilts (<4°) are written
+level; no Windows run.
 
 ## §9 Conversion — Not started
 

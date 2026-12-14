@@ -12,6 +12,9 @@ import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
+import { OcrDialog, type BatchOcrOutcome } from './OcrDialog';
+import { ocrDocument } from '../ocr/run-ocr';
+import { ocrBridge } from '../ocr/bridge';
 import { BatchDialog } from './BatchDialog';
 import { SearchPanel } from './SearchPanel';
 import { MeasurePanel, type MeasureConfig } from './MeasurePanel';
@@ -20,7 +23,7 @@ import { measurementsCsv, type MeasureKind } from '../../engine/edit';
 import { searchSources, type SearchSource } from '../../engine/search/multi-search';
 import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/search-highlight';
 import { isEncrypted } from '../../engine/security/document';
-import { textCopyDenial } from '../../engine/security/permissions';
+import { denial, textCopyDenial } from '../../engine/security/permissions';
 import { openFileBytes } from '../state/open-files';
 import { batesBatch, batesIndexCsv, simpleBatch, type EditOperation } from '../../engine/edit';
 import { PdfaDialog } from './PdfaDialog';
@@ -102,7 +105,8 @@ export function App() {
       }),
     [store],
   );
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  const [ocrTags, setOcrTags] = useState(false);
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -963,6 +967,12 @@ export function App() {
         onColour={() => setModal({ kind: 'colour' })}
         onTransparency={() => setModal({ kind: 'transparency' })}
         onAttachments={() => setModal({ kind: 'attachments' })}
+        onOcr={() => {
+          setOcrTags(false);
+          setModal({ kind: 'ocr' });
+          const bytes = activeDoc?.edit?.bytes;
+          if (bytes) void defaultEditRunner().analyze(bytes).then((a) => setOcrTags(a.isTagged), () => undefined);
+        }}
         onBatch={() => setModal({ kind: 'batch' })}
         stampChoice={stampChoice}
         stampArmed={stampArmed}
@@ -1645,6 +1655,79 @@ export function App() {
             const r = await api.exportFiles(items, 'Choose a folder for the results (existing files are never overwritten)');
             if (!r.ok) return r.canceled ? [] : [r.message || 'The files could not be saved.'];
             return [`Saved ${r.names.length} file${r.names.length === 1 ? '' : 's'}.`, ...r.notes];
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'ocr' && activeId && (
+        <OcrDialog
+          status={async () => {
+            const api = window.paperwright;
+            if (!api) return { available: false, version: '', languages: [], orientation: false, message: 'Recognition is only available in the desktop app.' };
+            return api.ocrStatus();
+          }}
+          pageCount={activeDoc?.session?.numPages ?? 1}
+          currentPage={viewerState?.currentPage ?? 1}
+          blocked={denial({ kind: 'ocr-apply', pages: [] }, activeDoc?.access ?? null)}
+          hasTags={ocrTags}
+          recognize={async (options, signal, onProgress) => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            const api = window.paperwright;
+            if (!bytes || !api) throw new Error('The document is not ready.');
+            return ocrDocument(getBrowserPdfEngine(), bytes, options, ocrBridge(api), { signal, onProgress: (done, total) => onProgress(done, total) });
+          }}
+          apply={async (result) => {
+            const current = viewerState?.currentPage ?? 1;
+            return controller.edit(activeId, { kind: 'ocr-apply', pages: result.payload }, (r) => keepPosition(current)(r));
+          }}
+          removeLayer={async (pages) => {
+            const current = viewerState?.currentPage ?? 1;
+            return controller.edit(activeId, { kind: 'ocr-remove', pages }, (r) => keepPosition(current)(r));
+          }}
+          batchPick={async () => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Batch work is only available in the desktop app.');
+            const got = await api.pickPdfFiles();
+            const files: Array<{ name: string; bytes: Uint8Array }> = [];
+            const problems: string[] = [];
+            for (const f of got.files) {
+              if (f.ok) files.push({ name: f.name, bytes: f.data });
+              else problems.push(`${f.name}: ${f.message}`);
+            }
+            return { files, problems };
+          }}
+          batchRun={async (files, options, signal, onProgress) => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Batch work is only available in the desktop app.');
+            const runner = defaultEditRunner();
+            const out: BatchOcrOutcome[] = [];
+            for (let i = 0; i < files.length; i++) {
+              const f = files[i] as { name: string; bytes: Uint8Array };
+              if (signal.aborted) {
+                out.push({ name: f.name, bytes: null, summary: 'Stopped before this file.' });
+                continue;
+              }
+              onProgress(i, files.length, f.name);
+              try {
+                if (await isEncrypted(f.bytes)) throw new Error('It is protected. Open it here first (the password is asked for), then recognize it from its own tab.');
+                const r = await ocrDocument(getBrowserPdfEngine(), f.bytes, { ...options, pages: undefined }, ocrBridge(api), { signal });
+                if (r.payload.length === 0) {
+                  out.push({ name: f.name, bytes: null, summary: `No text added (${r.reports.map((x) => x.status).filter((v, j, a) => a.indexOf(v) === j).join(', ') || 'no pages'}).` });
+                  continue;
+                }
+                const applied = await runner.apply(f.bytes, { kind: 'ocr-apply', pages: r.payload }, { signal });
+                out.push({ name: f.name, bytes: applied.bytes, summary: `Text added to ${r.payload.length} of ${r.reports.length} pages.` });
+              } catch (e) {
+                out.push({ name: f.name, bytes: null, summary: signal.aborted ? 'Stopped.' : `Failed: ${e instanceof Error ? e.message : 'unknown error'}` });
+              }
+            }
+            return out;
+          }}
+          batchSave={async (items) => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Files can only be saved in the desktop app.');
+            const r = await api.exportFiles(items, 'Choose a folder for the searchable copies (existing files are never overwritten)');
+            return r.ok ? r.names : [];
           }}
           onClose={() => setModal(null)}
         />
