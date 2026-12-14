@@ -102,6 +102,7 @@ export interface PageToolbarProps {
   onAttachments(): void;
   onOcr(): void;
   onConvert(): void;
+  onCompare(): void;
   onBatch(): void;
   measuring: boolean;
   onMeasure(): void;
@@ -310,6 +311,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onAttachments} title="See the files attached to this PDF, save them out, attach new files or remove them. Attachments are never opened or run.">
           Attachments…
+        </button>
+        <button type="button" disabled={off} onClick={p.onCompare} title="Compare this document with another open document: changed words, typefaces, sizes, positions, pictures, shapes and pages, with the two pages side by side and a report you can save. Everything is compared on this computer.">
+          Compare…
         </button>
         <button type="button" onClick={p.onConvert} title="Convert this PDF to Word, Excel, PowerPoint, text or pictures, or make PDFs from pictures, text and office documents. Everything is converted on this computer.">
           Convert…

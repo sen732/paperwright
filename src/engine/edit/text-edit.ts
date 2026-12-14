@@ -27,6 +27,8 @@ export interface TextRunInfo {
   rect: { x: number; y: number; width: number; height: number };
   /** The exact outline of the text as shown (four corners), which for rotated text is much smaller than `rect`. */
   quad: Array<[number, number]>;
+  /** For each character of `text`, how far along the run (0..1) it ends, worked out from the font's widths; null when the characters do not match the codes one to one. */
+  charEnds: number[] | null;
 }
 
 /**
@@ -174,6 +176,22 @@ function familyFor(name: string, flags: number): string {
   return 'Arial, Helvetica, sans-serif';
 }
 
+/** Where each character of a run ends along it (0..1), by the font's own widths; null when characters and codes do not line up. */
+function charEndsOf(run: TextRun): number[] | null {
+  const codes = run.codes;
+  if (!run.font || codes.length === 0 || codes.length !== run.text.length) return null;
+  let total = 0;
+  const ends: number[] = [];
+  for (const code of codes) {
+    const w = run.font.width(code);
+    if (!Number.isFinite(w) || w < 0) return null;
+    total += w;
+    ends.push(total);
+  }
+  if (total <= 0) return null;
+  return ends.map((e) => e / total);
+}
+
 /** Lists the text of one page for the interface. */
 export function listPageText(doc: PDFDocument, pageIndex: number, rotation: number): TextRunListing {
   const leaf = doc.getPages()[pageIndex]?.node;
@@ -253,7 +271,7 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       pageHeight,
       runs: text.runs
         .filter((r) => r.text.trim().length > 0)
-        .map((r) => ({ id: r.id, text: r.text, editable: r.editable, reason: r.reason, fontName: r.font?.baseFont || r.fontResource, fontSize: r.fontSize, rect: displayRect(doc.context, leaf, rotation, r), quad: r.quad.map(([x, y]) => toDisplay(visibleBox(doc.context, leaf).crop, rotation, x, y)) })),
+        .map((r) => ({ id: r.id, text: r.text, editable: r.editable, reason: r.reason, fontName: r.font?.baseFont || r.fontResource, fontSize: r.fontSize, rect: displayRect(doc.context, leaf, rotation, r), quad: r.quad.map(([x, y]) => toDisplay(visibleBox(doc.context, leaf).crop, rotation, x, y)), charEnds: charEndsOf(r) })),
       lines: lineGroups.map((group) => lineInfo(group)),
       blocks: blocks.map((b) => blockInfo(b)),
       problem: null,

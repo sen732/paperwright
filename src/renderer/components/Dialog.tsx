@@ -7,10 +7,12 @@ export interface DialogProps {
   actions: ReactNode;
   onCancel(): void;
   testId?: string;
+  /** Fills most of the window (for views of pages). */
+  wide?: boolean;
 }
 
 /** A modal dialog: Escape cancels, focus stays inside, and the page behind is inert. */
-export function Dialog({ title, children, actions, onCancel, testId }: DialogProps) {
+export function Dialog({ title, children, actions, onCancel, testId, wide }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -23,7 +25,7 @@ export function Dialog({ title, children, actions, onCancel, testId }: DialogPro
     <div className="pw-modal-backdrop" role="presentation">
       <div
         ref={ref}
-        className="pw-modal"
+        className={wide ? 'pw-modal pw-modal-wide' : 'pw-modal'}
         role="dialog"
         aria-modal="true"
         aria-label={title}

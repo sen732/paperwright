@@ -14,6 +14,9 @@ import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
 import { OcrDialog, type BatchOcrOutcome } from './OcrDialog';
 import { ConvertDialog } from './ConvertDialog';
+import { CompareSession } from '../compare/run-compare';
+import { CompareDialog } from './CompareDialog';
+import { compareDenial } from '../../engine/security/permissions';
 import { convertPdfTo, importFiles as runImport, renderPageImage } from '../convert/run-convert';
 import { ocrDocument } from '../ocr/run-ocr';
 import { ocrBridge } from '../ocr/bridge';
@@ -108,7 +111,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
@@ -970,6 +973,7 @@ export function App() {
         onTransparency={() => setModal({ kind: 'transparency' })}
         onAttachments={() => setModal({ kind: 'attachments' })}
         onConvert={() => setModal({ kind: 'convert' })}
+        onCompare={() => setModal({ kind: 'compare' })}
         onOcr={() => {
           setOcrTags(false);
           setModal({ kind: 'ocr' });
@@ -1658,6 +1662,36 @@ export function App() {
             const r = await api.exportFiles(items, 'Choose a folder for the results (existing files are never overwritten)');
             if (!r.ok) return r.canceled ? [] : [r.message || 'The files could not be saved.'];
             return [`Saved ${r.names.length} file${r.names.length === 1 ? '' : 's'}.`, ...r.notes];
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'compare' && activeId && (
+        <CompareDialog
+          documents={snapshot.documents.map((d) => ({ id: d.id, name: d.name, pageCount: d.session?.numPages ?? 0 }))}
+          activeId={activeId}
+          start={async (otherId, options, signal, onProgress) => {
+            const a = store.get(activeId);
+            const b = store.get(otherId);
+            if (!a?.edit?.bytes || !b?.edit?.bytes) throw new Error('A document is not ready.');
+            return CompareSession.start({
+              engine: getBrowserPdfEngine(),
+              bytesA: a.edit.bytes,
+              bytesB: b.edit.bytes,
+              nameA: a.name,
+              nameB: b.name,
+              options,
+              blockedA: compareDenial(a.access ?? null) ? `${a.name}: ${compareDenial(a.access ?? null)} Only the pictures of the pages are compared, and no report can be saved.` : null,
+              blockedB: compareDenial(b.access ?? null) ? `${b.name}: ${compareDenial(b.access ?? null)} Only the pictures of the pages are compared, and no report can be saved.` : null,
+              signal,
+              onProgress,
+            });
+          }}
+          saveReport={async (bytes, name) => {
+            const api = window.paperwright;
+            if (!api) throw new Error('Files can only be saved in the desktop app.');
+            const r = await api.exportFile(bytes, name);
+            return r.ok ? r.names : [];
           }}
           onClose={() => setModal(null)}
         />

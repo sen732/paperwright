@@ -104,6 +104,11 @@ export function textCopyDenial(access: Access | null): string | null {
   return check({ all: ['copy'] }, access);
 }
 
+/** The reason the words and structure of this document may not be read out into a comparison (or its report), or `null`. */
+export function compareDenial(access: Access | null): string | null {
+  return check({ all: ['copy'] }, access);
+}
+
 /** The reason the protection may not be changed, or `null`. */
 export function protectionDenial(access: Access | null): string | null {
   return check('owner', access);

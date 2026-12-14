@@ -10,9 +10,12 @@
  * PAPERWRIGHT_ALLOW_MISSING_TEST_TOOLS=1 downgrades missing qpdf/pdfinfo to a loud warning (exit 0).
  */
 
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { canCreateFileSymlink, hostHelperStatus } from '../tests/support/host-commit';
 import { ALLOW_MISSING_ENV, allowMissingTools, missingToolMessage, resolveTool, type ToolName } from '../tests/support/tools';
 
+const nodeRequire = createRequire(import.meta.url);
 let failed = false;
 let incomplete = false;
 const line = (ok: boolean | 'warn', label: string, detail: string): void =>
@@ -40,6 +43,23 @@ if (process.platform === 'win32') {
     line(false, 'pw-replace.exe', helper.state === 'not-needed' ? '' : helper.message);
     console.log('      Run "npm run build:helper" first (docs/WINDOWS-BUILD.md).');
   }
+}
+
+// Optional prerequisites of the OCR, conversion and comparison tests. Without them those tests skip (or, for `sharp`, cannot load).
+const probe = (command: string, args: string[]): string | null => {
+  const r = spawnSync(command, args, { encoding: 'utf8', timeout: 20_000 });
+  return r.error || r.status !== 0 ? null : (`${r.stdout}${r.stderr}`.split('\n')[0] ?? '').trim();
+};
+const optional: Array<[string, string | null, string]> = [
+  ['sharp (npm)', (() => { try { return nodeRequire.resolve('sharp'); } catch { return null; } })(), 'not declared in package.json: install it with "npm install --save-dev sharp" (online) before running the OCR, conversion and comparison tests'],
+  ['tesseract', probe('tesseract', ['--version']), 'OCR tests that recognize text are skipped (docs/THIRD-PARTY.md, Windows packaging)'],
+  ['soffice', probe('soffice', ['--version']), 'Office-to-PDF and round-trip conversion tests are skipped (LibreOffice is optional and never bundled)'],
+  ['pdftotext/pdftoppm', probe('pdftotext', ['-v']) && probe('pdftoppm', ['-v']), 'poppler checks in the OCR, conversion and comparison tests are skipped'],
+  ['python3 libraries', probe('python3', ['-I', '-c', 'import reportlab, PIL, docx, openpyxl, pptx; print("reportlab PIL python-docx openpyxl python-pptx")']), 'fixtures made with reportlab and checks with python-docx/openpyxl/python-pptx are skipped'],
+];
+for (const [name, found, hint] of optional) {
+  if (found) line(true, name, found);
+  else line('warn', name, `not found: ${hint}`);
 }
 
 if (canCreateFileSymlink()) line(true, 'file symlinks', 'allowed (the file-symlink test runs)');

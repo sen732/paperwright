@@ -1,5 +1,7 @@
 # Feature Matrix
 
+> **2026-12-14: the status column below is out of date (it still says "Not started" for areas that now exist). `docs/MASTER-VISION-AUDIT.md` is the current per-bullet audit and supersedes it until this table is rewritten.**
+
 Source of truth for scope: [MASTER-VISION.md](MASTER-VISION.md) §2–§14. Every
 requirement from the specification is listed by section. Statuses (§17):
 **Verified**, **Implemented but unverified**, **Partially implemented**,
@@ -110,7 +112,19 @@ made.
 
 ## §13 Archival and print production — Not started
 
-## §14 Advanced professional capabilities — Not started
+## §14 Advanced professional capabilities — Comparison implemented, Linux-tested; the rest see the audit in RESUME.md
+**Document comparison** (`src/engine/compare`, toolbar "Compare…"), Linux-tested, Windows not verified:
+- Words: added, removed, changed and moved passages (Myers diff per page pair; moved = identical passage removed in one place and added in another, 6+ words), options to ignore case and punctuation; NFKC folding (ligatures, soft hyphens).
+- Typography and position of unchanged words: typeface, size, bold/italic, position (with a tolerance; a whole-page shift is one finding; text pushed along by an edit is not reported separately). Colours are compared only visually.
+- Pictures (same data / moved / resized / replaced / added / removed, by hash of the stored data) and drawn shapes (matched by box; moved, added, removed). Shape and text *colours* and picture *content* are not read from the file; the visual view covers them.
+- Pages: paired by content (word triples, picture hashes, and a 16 × 16 look-alike picture for pages without text), so inserted, removed and reordered pages are found; or by page number. Different page counts and sizes are handled.
+- Visual comparison: both pages drawn at the same resolution, pixels compared with a colour tolerance and a one-pixel edge tolerance (anti-aliasing, sub-pixel shifts and resampling are ignored; verified with sub-point shifts); stray pixels are listed as specks, not changes. Kept apart from the structural list and labelled as pictures only.
+- Scanned pages: the recognized-text layer is compared and marked "recognized text" (typography/position of it are not compared); a page without text says it cannot be compared by words.
+- Security: a document whose permissions do not allow copying is compared by pictures only; no words, structure or report are produced.
+- Viewing: side by side with marks on both pages, overlay of differences (red/green), scroll-together, zoom, next/previous difference and page, change list with filter, page map.
+- Report: PDF (Latin text; other scripts shown as "?" and counted), self-contained HTML (no scripts, all scripts of the world), JSON. Contains summary, page map, every difference, pictures of up to 40 changed pages.
+- Limits: multi-column pages are read paragraph by paragraph from the text reader (columns of scans are read by lines); text in form objects is not compared; a stored picture re-encoded identically is reported as replaced; tables are not compared cell by cell; annotations, form fields, bookmarks, metadata and attachments are not compared yet; both documents must be open as tabs.
+Other §14 items (filtered search, local indexing, portfolio support, repair/recovery review, saved workflows/queues): see RESUME.md audit.
 
 ## §15 Desktop UI — Partially implemented
 Present: top toolbar, tabs, thumbnail sidebar, document info panel, central
