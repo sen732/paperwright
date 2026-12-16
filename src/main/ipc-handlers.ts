@@ -48,6 +48,8 @@ import type { CommitOptions, CommitResult } from './save/file-committer';
 import { defaultOfficePort } from './convert/port';
 import { defaultOcrPort } from './ocr/port';
 import { isTrustedSender } from './security';
+import { createUserData, createUserDataHandlers, type UserData } from './userdata/handlers';
+import os from 'node:os';
 
 export interface OpenDialogOptions {
   title: string;
@@ -86,6 +88,8 @@ export interface IpcDependencies {
   ocr?: OcrPort;
   /** The local office converter (replaced in tests). */
   office?: OfficePort;
+  /** Preferences, recent documents and recovery copies. Without it they live in a throw-away folder. */
+  userData?: UserData;
 }
 
 export interface OfficePort {
@@ -135,6 +139,7 @@ export const MAX_FILES_PER_OPEN = 50;
 
 export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, IpcHandler> {
   const fileSystem = deps.fileSystem ?? nodeFileSystem;
+  const userData = deps.userData ?? createUserData(path.join(os.tmpdir(), `paperwright-userdata-${process.pid}`));
   const registry = deps.registry ?? new DocumentRegistry();
   const platform = deps.platform ?? process.platform;
   const ocr: OcrPort = deps.ocr ?? defaultOcrPort();
@@ -162,6 +167,8 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
     if (!fileId) {
       return { ok: false, name: result.name, code: 'invalid-request', message: `Too many files are open. ${USER_MESSAGES['invalid-request']}` };
     }
+    // The list of recent documents is a convenience: a failure to record one never prevents opening.
+    void userData.recent.add(filePath).catch(() => undefined);
     return { ...result, fileId };
   }
 
@@ -202,7 +209,19 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
     }
   }
 
+  const userDataHandlers = createUserDataHandlers({
+    userData,
+    registry,
+    openOne,
+    pickOne: async () => {
+      const selection = await deps.dialog.showOpenDialog({ title: 'Locate the PDF', properties: ['openFile'], filters: [{ name: 'PDF documents', extensions: ['pdf'] }] });
+      return selection.canceled ? undefined : selection.filePaths[0];
+    },
+    stat: (p) => fileSystem.stat(p),
+  });
+
   return {
+    ...userDataHandlers,
     [IPC_CHANNELS.openPdfFiles]: async (event, ...args): Promise<OpenPdfFilesResult> => {
       if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
       if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
@@ -451,6 +470,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       const [fileId, bytes, options] = args;
       const target = registry.pathOf(fileId);
       if (!target) throw makeError('invalid-request');
+      if (registry.isSaveAsOnly(fileId)) return { ok: false, canceled: false, code: 'save-refused', message: 'This recovered document can only be saved with Save As, to a place you choose.' };
       try {
         await checkedBytes(bytes);
         const result = await deps.commit(target, bytes, {
@@ -498,6 +518,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
         });
         registry.rebind(fileId, target);
         registry.setSignature(fileId, result.signature);
+        void userData.recent.add(target).catch(() => undefined);
         return { ok: true, name: path.basename(target), notes: result.notes };
       } catch (error) {
         return saveFailure(error);

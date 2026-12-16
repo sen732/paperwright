@@ -18,6 +18,10 @@ export interface ToolbarProps {
   onGoTo(page: number): void;
   onToggleThumbs(): void;
   onToggleInfo(): void;
+  onRecent(): void;
+  onPreferences(): void;
+  /** One line about the recovery copy of the active document (null: nothing to say). */
+  recoveryStatus: string | null;
 }
 
 export function Toolbar(props: ToolbarProps) {
@@ -34,6 +38,9 @@ export function Toolbar(props: ToolbarProps) {
       <div className="pw-group">
         <button type="button" onClick={props.onOpen} title="Open PDF (Ctrl+O)">
           Open
+        </button>
+        <button type="button" onClick={props.onRecent} title="Recent documents">
+          Recent…
         </button>
       </div>
       <div className="pw-group" role="group" aria-label="Navigation">
@@ -93,12 +100,20 @@ export function Toolbar(props: ToolbarProps) {
           ⟳
         </button>
       </div>
+      {props.recoveryStatus && (
+        <span className="pw-recovery-status" role="status" data-testid="recovery-status">
+          {props.recoveryStatus}
+        </span>
+      )}
       <div className="pw-group pw-group-end" role="group" aria-label="Panels">
         <button type="button" aria-pressed={props.showThumbs} onClick={props.onToggleThumbs}>
           Thumbnails
         </button>
         <button type="button" disabled={disabled} aria-pressed={props.showInfo} onClick={props.onToggleInfo}>
           Info
+        </button>
+        <button type="button" onClick={props.onPreferences} title="Preferences">
+          Preferences…
         </button>
       </div>
     </div>

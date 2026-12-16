@@ -18,7 +18,7 @@ Historical resume text (2026-12-02 and before) is in git history; `docs/STATUS.m
 - Test infrastructure: each browser test process builds into its own temp dir (`PAPERWRIGHT_DIST`), so test files can run at the same time. `visual-stability.test.ts` waits for the view to reach the edit's page count (see PHASE-2-EDITING.md).
 
 ## Known defects / open items
-- Bookmarks UI test has an intermittent timeout (cause not found); documented in PHASE-2-EDITING.md.
+- Bookmarks UI test intermittent timeout: cause found and fixed 2026-12-15 (panel did not re-read after rename+undo returned the document key to an earlier value); see MASTER-VISION-AUDIT.md. Windows still reports it as open until a Windows run passes it.
 - Real Merged2.pdf and the owner's Ctrl+Alt+D diagnostic (`window.__pwTextGeometry`) were never seen by the assistant.
 - Not implemented (MASTER-VISION scope remains): style controls and mixed sizes in a paragraph, form-XObject text, conversions, OCR, forms, signatures, encryption editing, redaction, annotations, accessibility, etc.
 
@@ -288,6 +288,17 @@ Audit first: no comparison code existed. New (`src/engine/compare/*`, `src/rende
 **Gate for this checkpoint:** both typechecks clean; full suite 1399/1400, the one failure being the known intermittent `bookmarks-ui` test (passes on isolated reruns; hypothesis in `docs/MASTER-VISION-AUDIT.md`). Also added: `docs/MASTER-VISION-AUDIT.md` (audit of every MASTER-VISION bullet against code and tests, with priorities), `docs/LICENSE-INVENTORY.md` + `scripts/license-inventory.ts` (all 71 lockfile packages; undeclared test dependency `sharp` found), `scripts/check-test-tools.ts` now reports sharp, tesseract, soffice, poppler and the Python libraries that the OCR/conversion/comparison tests use.
 Next (see audit priorities): §15 UI foundations (settings: theme/accent/scale/high contrast, recent documents, autosave/recovery), then links/named destinations/page labels/backgrounds, then §14 gaps.
 
+## Checkpoint: Section 15 desktop experience, dependency fix, bookmarks race (Linux only, 2026-12-15)
+- **Dependencies:** `sharp` (`^0.35.6`) declared in `devDependencies`; `package-lock.json` changed by additions only; `npm ci --ignore-scripts` verified in an empty folder. Test-only; never ships (Windows libvips binary is LGPL-3.0-or-later).
+- **Bookmarks race:** root cause and fix in MASTER-VISION-AUDIT.md (re-read the document after every commit).
+- **Main process** (`src/main/userdata/`): `atomic.ts` (temp file + fsync + rename), `preferences-store.ts`, `recent-store.ts` (recent list + session list, paths never leave the main process), `recovery-store.ts`, `handlers.ts` (13 new IPC channels, all with `isTrustedSender` and strict argument validation; the contract test lists them). `src/main/main.ts` creates the stores in `app.getPath('userData')` and has the new close prompt: **Electron-only, never compiled or run here**.
+- **Recovery design:** copies in `<userData>/recovery`; each version is a new data file, the small description file (names data file, SHA-256, original's path and signature) is replaced by one atomic rename = the commit point; superseded data removed after. `list()` offers only copies from earlier processes. A copy of the original's state decides Save (plain Save only if the original is unchanged, else Save As only: `registry.markSaveAsOnly`, `saveFile` refuses). Policy for encrypted documents: `src/shared/recovery-policy.ts` (never copied).
+- **Window:** `src/renderer/state/{appearance,preferences-client,autosave}.ts`, `components/{DesktopDialogs,Splitter}.tsx`, App wiring (Recent…, Preferences…, recovery dialog, status line). Interface scale is a CSS `zoom` on `#root`; dialogs use `--vh/--vw` because viewport units ignore the zoom; toolbars are height-limited and scroll.
+- **Behaviour change:** saving an open file that has been moved/renamed/deleted raises the conflict dialog instead of recreating it (`file-committer.ts`).
+- **Tests added:** `tests/unit/{recovery-store,recovery-kill,userdata-ipc,appearance-autosave}.test.ts`, `tests/browser/desktop-experience.test.ts` (11), moved-file case in `save-pipeline.test.ts`. The kill test found a real consistency bug in the first recovery design (data and description files disagreeing after a kill); fixed by the single-commit-point design above. Harness: `openEditorApp({ startup: true, userDataDir, instance })` installs the bridge before the page's startup code runs so recovery, restore and preferences can be tested.
+- **Not verified:** anything in Electron or on Windows (main.ts wiring, real process termination of the app, Windows High Contrast, the Chromium zoom behaviour of Electron 45, real file dialogs for Locate/Save As of recovered work).
+- **Next:** hyperlink editing, custom page labels, image insertion, page backgrounds, PDF portfolios, filtered search, repair on open, saved workflows (see the audit's priority list).
+
 ## Checkpoint: Windows acceptance of the new features at a44560e (Windows, assistant, 2026-12-14/15)
 Branch `dev/windows-acceptance` (fast-forwarded to `dev/phase2-editing-continuation` a44560e). Windows 10 19045, Node 26.13.1,
 Electron 45.5.0. Test tools added with the owner's approval: Tesseract 5.4.0 (UB-Mannheim, eng + osd only) and LibreOffice 26.8.3
@@ -324,3 +335,17 @@ Electron 45.5.0. Test tools added with the owner's approval: Tesseract 5.4.0 (UB
   - Still tool gaps: pdfsig (signature-ui), DejaVu at Linux paths (redact-font-ui), TeX FOGRA39L/pdflatex (colour, preflight).
 - Not yet done on Windows: real-Electron OCR, conversion, multi-PDF search and comparison flows; accessibility/PDF/A/preflight/CMYK;
   recheck of the 12 earlier Windows defects at 100%/150% on this commit.
+
+## Checkpoint: Section 15 merged into the Windows branch (Windows, assistant, 2026-12-16)
+Merged `dev/phase2-editing-continuation` db28150 (preferences, themes, recent documents, session restore, autosave and crash
+recovery) into `dev/windows-acceptance`. Conflicts: `ipc-handlers.ts` (kept `writeInto`/`exportMoreFiles` and the user-data
+handlers), `editor-app.ts` bridge (both export channels and `out ?? null`), `package-lock.json` (dev side, sharp with win32 binary;
+`npm ci` and `require('sharp')` checked on Windows), this file (both sides).
+- Windows results on the merge: typechecks clean; unit 259 (one POSIX-only skip) after a test fix; real-Electron suite 47/48 before
+  the API-list fix, `app.electron.ts` 13/13 after it.
+- Test fixes (not product defects): `userdata-ipc.test.ts` saved through `{ platform }` only, so on Windows the save had no native
+  replace helper and was refused; it now uses `hostCommitDeps()` like the other save tests. `app.electron.ts` exposed-API list now
+  includes the Section 15 functions.
+- Section 15 itself is **not yet verified on Windows in the real app** (preferences/recent paths under %APPDATA%, autosave and
+  recovery after a real kill, themes and interface scale at 150%). Next, then: OCR, conversion, search and comparison Electron
+  tests (see the previous Windows checkpoint for open items).

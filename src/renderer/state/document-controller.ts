@@ -343,13 +343,13 @@ export class DocumentController {
     try {
       const bytes = await protectBytes(plain, doc.protection);
       const options = { backup: this.deps.keepBackup?.() === true, force };
-      const result = asNew ? await api.saveFileAs(doc.fileId, bytes, options) : await api.saveFile(doc.fileId, bytes, options);
+      const result = asNew || doc.saveAsOnly ? await api.saveFileAs(doc.fileId, bytes, options) : await api.saveFile(doc.fileId, bytes, options);
       if (!result.ok) {
         if (result.code === 'save-conflict') this.store.patch(id, { conflict: true });
         else if (!result.canceled) this.store.setNotice(result.message);
         return false;
       }
-      this.store.patch(id, { conflict: false });
+      this.store.patch(id, { conflict: false, ...(doc.saveAsOnly ? { saveAsOnly: false } : {}) });
       doc.edit.completeSave(revision);
       void scanSignatures(this.store, id, bytes);
       if (result.name !== doc.name) this.store.patch(id, { name: result.name });

@@ -19,6 +19,7 @@ import { commitFile } from './save/file-committer';
 import { createProcessLauncher } from './save/helper-client';
 import { createHelperProvider } from './save/helper-provider';
 import { buildWebPreferences } from './window-config';
+import { createUserData, type UserData } from './userdata/handlers';
 import {
   APP_ENTRY_URL,
   APP_SCHEME,
@@ -57,6 +58,7 @@ function registerAppProtocol(): void {
 }
 
 let dirtyCount = 0;
+let userData: UserData | undefined;
 
 function registerIpc(): void {
   // The helper is looked up again whenever it was not usable (or its file changed), so building it while Paperwright is
@@ -90,7 +92,11 @@ function registerIpc(): void {
       },
     },
   });
+  userData = createUserData(app.getPath('userData'));
+  // Leftovers of interrupted writes from an earlier run are removed; complete recovery copies are kept for the reader to decide.
+  void userData.recovery.sweep().catch(() => undefined);
   const handlers = createIpcHandlers({
+    userData,
     onDirtyCount: (count) => {
       dirtyCount = count;
     },
@@ -146,21 +152,27 @@ function createWindow(): void {
   window.once('ready-to-show', () => window.show());
   let confirmedClose = false;
   window.on('close', (event) => {
-    if (confirmedClose || dirtyCount === 0) return;
+    if (confirmedClose) return;
+    if (dirtyCount === 0) {
+      // Nothing is unsaved, so no recovery copy of this run is needed.
+      userData?.recovery.discardMineSync();
+      return;
+    }
     event.preventDefault();
     const choice = dialog.showMessageBoxSync(window, {
       type: 'warning',
-      buttons: ['Cancel', 'Discard changes and close'],
+      buttons: ['Cancel', 'Close and keep a recoverable copy', 'Discard changes and close'],
       defaultId: 0,
       cancelId: 0,
       title: 'Unsaved changes',
       message: dirtyCount === 1 ? 'A document has unsaved changes.' : `${dirtyCount} documents have unsaved changes.`,
-      detail: 'If you close now, those changes will be lost.',
+      detail: 'A recoverable copy is offered the next time Paperwright starts (documents opened with a password are never copied). If you discard, the changes are lost.',
     });
-    if (choice === 1) {
-      confirmedClose = true;
-      window.close();
-    }
+    if (choice === 0) return;
+    // Closing and keeping: the copies written so far stay, and the next run offers them.
+    if (choice === 2) userData?.recovery.discardMineSync();
+    confirmedClose = true;
+    window.close();
   });
   void window.loadURL(APP_ENTRY_URL);
 }

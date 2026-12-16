@@ -30,6 +30,13 @@ import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/searc
 import { isEncrypted } from '../../engine/security/document';
 import { denial, textCopyDenial } from '../../engine/security/permissions';
 import { openFileBytes } from '../state/open-files';
+import { DEFAULT_PREFERENCES, PANEL_MIN } from '../../shared/preferences';
+import { PreferencesClient } from '../state/preferences-client';
+import { applyAppearance, readSystemSettings, resolveAppearance, watchSystemSettings } from '../state/appearance';
+import { AutosaveService, describeRecovery } from '../state/autosave';
+import { PreferencesDialog, RecentDialog, RecentList, RecoveryDialog } from './DesktopDialogs';
+import { Splitter } from './Splitter';
+import type { RecentDocument, RecoverableDocument } from '../../shared/ipc';
 import { batesBatch, batesIndexCsv, simpleBatch, type EditOperation } from '../../engine/edit';
 import { PdfaDialog } from './PdfaDialog';
 import { ColourDialog } from './ColourDialog';
@@ -87,13 +94,10 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const registryRef = useRef<ViewRegistry | null>(null);
   const [, bump] = useState(0);
-  const [keepBackup, setKeepBackup] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('pw.keepBackup') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const prefsClient = useMemo(() => new PreferencesClient(() => window.paperwright), []);
+  const prefs = useSyncExternalStore(prefsClient.subscribe, prefsClient.getSnapshot);
+  const keepBackup = prefs.keepBackup;
+  const setKeepBackup = (on: boolean): void => void prefsClient.set({ keepBackup: on });
   const keepBackupRef = useRef(keepBackup);
   keepBackupRef.current = keepBackup;
   const [outputAsk, setOutputAsk] = useState<{ message: string; resolve(value: OutputChoice | null): void } | null>(null);
@@ -117,7 +121,14 @@ export function App() {
   modalOpenRef.current = modal !== null;
   const [dragging, setDragging] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const [showThumbs, setShowThumbs] = useState(true);
+  const showThumbs = !prefs.sidebarHidden;
+  const setShowThumbs = useCallback(
+    (value: boolean | ((current: boolean) => boolean)) => {
+      const next = typeof value === 'function' ? value(!prefsClient.getSnapshot().sidebarHidden) : value;
+      void prefsClient.set({ sidebarHidden: !next });
+    },
+    [prefsClient],
+  );
   const [editText, setEditText] = useState(false);
   const [addText, setAddText] = useState(false);
   const [editObjects, setEditObjects] = useState(false);
@@ -144,13 +155,8 @@ export function App() {
   const stampRequest = useRef(0);
   const stampArtRef = useRef<StampArt | null>(null);
   const pictureInput = useRef<HTMLInputElement>(null);
-  const [author, setAuthor] = useState(() => {
-    try {
-      return window.localStorage.getItem('pw.author') ?? 'Reviewer';
-    } catch {
-      return 'Reviewer';
-    }
-  });
+  const author = prefs.author;
+  const setAuthor = (name: string): void => void prefsClient.set({ author: name });
   const colorTouched = useRef(false);
   const annotStyle = useRef({ color: ANNOTATION_COLORS[0]!.value, opacity: 1, author: 'Reviewer' });
   annotStyle.current = { color: (ANNOTATION_COLORS.find((c) => c.name === annotColor) ?? ANNOTATION_COLORS[0]!).value, opacity: annotOpacity, author: author.trim() || 'Reviewer' };
@@ -222,6 +228,141 @@ export function App() {
     },
     [openInput],
   );
+
+  // --- desktop experience: appearance, recovery copies, recent documents, session ---
+  const [system, setSystem] = useState(() => readSystemSettings());
+  useEffect(() => watchSystemSettings(() => setSystem(readSystemSettings())), []);
+  useEffect(() => {
+    applyAppearance(document.documentElement, resolveAppearance(prefs, system));
+  }, [prefs.theme, prefs.highContrast, prefs.accent, prefs.uiScale, system]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [desktopModal, setDesktopModal] = useState<'prefs' | 'recent' | null>(null);
+  const [recent, setRecent] = useState<RecentDocument[] | null>(null);
+  const [recoverable, setRecoverable] = useState<RecoverableDocument[] | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [startupDone, setStartupDone] = useState(false);
+  const [previewWidth, setPreviewWidth] = useState<number | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = (): void => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const autosave = useMemo(() => new AutosaveService({ store, api: () => window.paperwright, seconds: () => prefsClient.getSnapshot().autosaveSeconds }), [store, prefsClient]);
+  useEffect(() => {
+    autosave.start();
+    return () => autosave.stop();
+  }, [autosave]);
+  useEffect(() => {
+    autosave.check();
+  }, [autosave, prefs.autosaveSeconds]);
+  const recoveryState = useSyncExternalStore(autosave.subscribe, () => autosave.stateOf(store.getSnapshot().activeId ?? ''));
+
+  // However wide the stored width is, the page area keeps room (a larger interface scale or a smaller window leaves less).
+  const maxPanelWidth = Math.floor(viewportWidth / prefs.uiScale) - 380;
+  const panelWidth = Math.max(PANEL_MIN, Math.min(maxPanelWidth, previewWidth ?? (sidebarTab === 'pages' ? prefs.thumbsWidth : prefs.sidebarWidth)));
+
+  const refreshRecent = useCallback(async () => {
+    const api = window.paperwright;
+    if (!api) return;
+    try {
+      setRecent(await api.listRecent());
+    } catch {
+      setRecent([]);
+    }
+  }, []);
+
+  const openFromResult = useCallback(
+    async (file: import('../../shared/ipc').PdfFileResult, extra: { unsaved?: boolean; saveAsOnly?: boolean } = {}): Promise<boolean> => {
+      if (!file.ok) {
+        store.setNotice(`${file.name}: ${file.message}`);
+        return false;
+      }
+      const failure = await openFileBytes(getBrowserPdfEngine(), store, { name: file.name, data: file.data, fileId: file.fileId, ...extra });
+      if (failure) store.setNotice(`${failure.name}: ${failure.message}`);
+      return failure === null;
+    },
+    [store],
+  );
+
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    void (async () => {
+      const api = window.paperwright;
+      try {
+        const loaded = await prefsClient.load();
+        if (api) {
+          const found = await api.recoveryList();
+          if (found.length > 0) setRecoverable(found);
+          if (loaded.restoreSession) {
+            const restored = await api.restoreSession();
+            const notes: string[] = [];
+            for (const f of restored.files) {
+              if (f.ok) await openInput([{ name: f.name, data: f.data, fileId: f.fileId }]);
+              else notes.push(`${f.name}: ${f.message}`);
+            }
+            if (notes.length > 0) store.setNotice(`Some documents from last time could not be opened.\n${notes.join('\n')}`);
+          }
+          await refreshRecent();
+        }
+      } catch (error) {
+        store.setNotice(error instanceof Error ? error.message : String(error));
+      } finally {
+        setStartupDone(true);
+      }
+    })();
+  }, [prefsClient, store, openInput, refreshRecent]);
+
+  // The main process keeps the list of open documents so they can be opened again at the next start.
+  const openFileIds = snapshot.documents.flatMap((d) => (d.fileId && !d.saveAsOnly ? [d.fileId] : [])).join(',');
+  useEffect(() => {
+    if (!startupDone) return;
+    void window.paperwright?.reportOpenDocuments(openFileIds === '' ? [] : openFileIds.split(',')).catch(() => undefined);
+  }, [openFileIds, startupDone]);
+  useEffect(() => {
+    if (startupDone && snapshot.documents.length === 0) void refreshRecent();
+  }, [startupDone, snapshot.documents.length, refreshRecent]);
+
+  const recoverOne = useCallback(
+    async (id: string): Promise<void> => {
+      const api = window.paperwright;
+      if (!api) return;
+      const got = await api.recoveryOpen(id);
+      if (!got.ok) {
+        store.setNotice(got.message);
+        setRecoverable((cur) => cur?.filter((r) => r.id !== id) ?? null);
+        return;
+      }
+      const ok = await openFromResult({ ok: true, fileId: got.fileId, name: got.name, size: got.data.length, data: got.data }, { unsaved: true, saveAsOnly: got.saveAsOnly });
+      if (!ok) return;
+      // The recovered document gets its own recovery copy first; only then is the old one removed, so there is never a moment without one.
+      const doc = store.getSnapshot().documents.find((d) => d.fileId === got.fileId);
+      if (doc) await autosave.flush(doc.id);
+      await api.recoveryForget(id);
+      setRecoverable((cur) => cur?.filter((r) => r.id !== id) ?? null);
+    },
+    [store, openFromResult, autosave],
+  );
+
+  const openRecentById = async (id: string): Promise<void> => {
+    const api = window.paperwright;
+    if (!api) return;
+    const file = await api.openRecent(id);
+    if (await openFromResult(file)) setDesktopModal(null);
+    await refreshRecent();
+  };
+  const locateRecentById = async (id: string): Promise<void> => {
+    const api = window.paperwright;
+    if (!api) return;
+    const picked = await api.locateRecent(id);
+    if (!picked.canceled && picked.file && (await openFromResult(picked.file))) setDesktopModal(null);
+    await refreshRecent();
+  };
+  const forgetRecentById = async (id: string | null): Promise<void> => {
+    await window.paperwright?.forgetRecent(id);
+    await refreshRecent();
+  };
 
   // Keyboard shortcuts. They call through a ref so the handler always sees the latest actions.
   const actionsRef = useRef<{
@@ -831,6 +972,12 @@ export function App() {
         onGoTo={(page) => view?.viewer.goToPage(page)}
         onToggleThumbs={() => setShowThumbs((v) => !v)}
         onToggleInfo={() => setShowInfo((v) => !v)}
+        onRecent={() => {
+          void refreshRecent();
+          setDesktopModal('recent');
+        }}
+        onPreferences={() => setDesktopModal('prefs')}
+        recoveryStatus={describeRecovery(recoveryState, editState?.dirty ?? false)}
       />
       <PageToolbar
         enabled={editable}
@@ -844,14 +991,7 @@ export function App() {
         dirty={editState?.dirty ?? false}
         busy={busy}
         keepBackup={keepBackup}
-        onKeepBackup={(on) => {
-          setKeepBackup(on);
-          try {
-            window.localStorage.setItem('pw.keepBackup', on ? '1' : '0');
-          } catch {
-            /* a preference that cannot be stored is simply not remembered */
-          }
-        }}
+        onKeepBackup={setKeepBackup}
         onUndo={() => activeId && void controller.undo(activeId)}
         onRedo={() => activeId && void controller.redo(activeId)}
         onSave={doSave}
@@ -1129,7 +1269,7 @@ export function App() {
         />
       )}
       <div className="pw-body">
-        <aside className={`pw-sidebar${sidebarTab !== 'pages' ? ' pw-sidebar-wide' : ''}`} hidden={!showThumbs || snapshot.documents.length === 0}>
+        <aside className={`pw-sidebar${sidebarTab !== 'pages' ? ' pw-sidebar-wide' : ''}`} hidden={!showThumbs || snapshot.documents.length === 0} style={{ width: panelWidth }}>
           <div className="pw-sidebar-tabs" role="group" aria-label="Sidebar view">
             <button type="button" aria-pressed={sidebarTab === 'pages'} onClick={() => setSidebarTab('pages')}>
               Pages
@@ -1232,14 +1372,7 @@ export function App() {
               editable={editable}
               busy={busy}
               author={author}
-              onAuthor={(name) => {
-                setAuthor(name);
-                try {
-                  window.localStorage.setItem('pw.author', name);
-                } catch {
-                  /* not remembered */
-                }
-              }}
+              onAuthor={setAuthor}
               onGoTo={(page) => view?.viewer.goToPage(page)}
               onChange={(page, id, contents) => runEdit({ kind: 'edit-annotation', page, id, contents })}
               onDelete={(page, id) => runEdit({ kind: 'delete-annotation', page, ids: [id] })}
@@ -1271,6 +1404,20 @@ export function App() {
             />
           )}
         </aside>
+        {showThumbs && snapshot.documents.length > 0 && (
+          <Splitter
+            label={sidebarTab === 'pages' ? 'Resize the page thumbnails panel' : 'Resize the side panel'}
+            width={panelWidth}
+            scale={prefs.uiScale}
+            defaultWidth={sidebarTab === 'pages' ? DEFAULT_PREFERENCES.thumbsWidth : DEFAULT_PREFERENCES.sidebarWidth}
+            max={maxPanelWidth}
+            onPreview={setPreviewWidth}
+            onCommit={(w) => {
+              setPreviewWidth(null);
+              void prefsClient.set(sidebarTab === 'pages' ? { thumbsWidth: w } : { sidebarWidth: w });
+            }}
+          />
+        )}
         <main className={textCopyDenial(activeDoc?.access ?? null) ? 'pw-main pw-no-copy' : 'pw-main'} data-copy-restricted={textCopyDenial(activeDoc?.access ?? null) ? 'true' : undefined}>
           <div ref={pageParentRef} className="pw-page-parent" />
           {snapshot.documents.length === 0 && (
@@ -1280,6 +1427,17 @@ export function App() {
               <button type="button" onClick={() => void handleOpen()}>
                 Open PDF…
               </button>
+              {recent && recent.length > 0 && (
+                <div className="pw-empty-recent">
+                  <h2>Recent documents</h2>
+                  <RecentList
+                    items={recent.slice(0, 6)}
+                    onOpen={(id) => void openRecentById(id)}
+                    onLocate={(id) => void locateRecentById(id)}
+                    onForget={(id) => void forgetRecentById(id)}
+                  />
+                </div>
+              )}
             </div>
           )}
           {viewerState?.error && (
@@ -2007,6 +2165,42 @@ export function App() {
           onConfirm={(inputs) => {
             setModal(null);
             void controller.merge(inputs);
+          }}
+        />
+      )}
+      {desktopModal === 'prefs' && (
+        <PreferencesDialog prefs={prefs} system={system} problem={prefsClient.problem} onChange={(patch) => void prefsClient.set(patch)} onClose={() => setDesktopModal(null)} />
+      )}
+      {desktopModal === 'recent' && (
+        <RecentDialog
+          items={recent}
+          onOpen={(id) => void openRecentById(id)}
+          onLocate={(id) => void locateRecentById(id)}
+          onForget={(id) => void forgetRecentById(id)}
+          onClear={() => void forgetRecentById(null)}
+          onClose={() => setDesktopModal(null)}
+        />
+      )}
+      {recoverable !== null && recoverable.length > 0 && modal === null && (
+        <RecoveryDialog
+          items={recoverable}
+          busy={recoveryBusy}
+          onClose={() => setRecoverable(null)}
+          onRecover={(id) => {
+            setRecoveryBusy(true);
+            void recoverOne(id).finally(() => setRecoveryBusy(false));
+          }}
+          onDiscard={(id) => {
+            void window.paperwright?.recoveryForget(id).then(() => setRecoverable((cur) => cur?.filter((r) => r.id !== id) ?? null));
+          }}
+          onRecoverAll={() => {
+            setRecoveryBusy(true);
+            void (async () => {
+              for (const r of recoverable) await recoverOne(r.id);
+            })().finally(() => setRecoveryBusy(false));
+          }}
+          onDiscardAll={() => {
+            void window.paperwright?.recoveryForget(null).then(() => setRecoverable(null));
           }}
         />
       )}

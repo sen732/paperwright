@@ -72,6 +72,9 @@ describe('compare, in the application', () => {
       // the pages are in step when one is scrolled
       await dialog.getByTestId('compare-zoom').selectOption('2');
       const scroller = dialog.getByTestId('compare-pane-a').locator('.pw-cmp-scroll');
+      // The pages are laid out larger after the zoom change; scrolling before that would be limited by the old, shorter content
+      // (a race that showed under load), so wait until there is room to scroll 300 pixels in both panes.
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-testid="compare-pane-a"] .pw-cmp-scroll, [data-testid="compare-pane-b"] .pw-cmp-scroll')).every((e) => e.scrollHeight - e.clientHeight >= 320));
       await scroller.evaluate((el) => (el.scrollTop = 300));
       await page.waitForFunction(() => {
         const s = document.querySelectorAll('[data-testid="compare-pane-b"] .pw-cmp-scroll');

@@ -578,6 +578,17 @@ describe('commit safety: conflicts, backups, recovery after uncertain helper out
     await commitFile(target, bytes, hostCommitDeps(), { expected: sig, force: true });
     assert.deepEqual(new Uint8Array(await fs.readFile(target)), bytes);
   });
+  it('does not silently recreate a file that was moved, renamed or deleted after it was opened; forcing recreates it', async () => {
+    const { target, sig } = await make();
+    const moved = `${target}.moved`;
+    await fs.rename(target, moved);
+    const bytes = await makeFeatureDoc({ pages: 1 });
+    await assert.rejects(commitFile(target, bytes, hostCommitDeps(), { expected: sig }), /no longer where it was opened from/);
+    await assert.rejects(fs.stat(target), 'nothing was created at the old place');
+    assert.deepEqual(await findOrphanTemps(target), []);
+    await commitFile(target, bytes, hostCommitDeps(), { expected: sig, force: true });
+    assert.deepEqual(new Uint8Array(await fs.readFile(target)), bytes);
+  });
   it('returns the new signature, so the next save is not a false conflict', async () => {
     const { target, sig } = await make();
     const first = await commitFile(target, await makeFeatureDoc({ pages: 1 }), hostCommitDeps(), { expected: sig });

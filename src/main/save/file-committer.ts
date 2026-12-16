@@ -243,6 +243,11 @@ async function commitLocked(target: string, bytes: Uint8Array, deps: CommitDeps,
     fail('save-refused', 'The destination is a shortcut or link, not an ordinary file. Use Save As to choose another file.');
   }
   const before: FileSignature | undefined = existing ? { size: existing.size, mtimeMs: existing.mtimeMs } : undefined;
+  if (!existing && options.expected && !options.force) {
+    // The file was opened from here and is gone: moved, renamed or deleted. Writing now would silently create a second copy at the
+    // old place while the reader believes they are saving the original, so the reader decides (Save As, or Overwrite to recreate it).
+    fail('save-conflict', 'The file is no longer where it was opened from. It may have been moved, renamed or deleted. Paperwright did not recreate it. Save As lets you choose where to save.');
+  }
   if (existing && options.expected && !options.force && !sameSignature(before, options.expected)) {
     fail('save-conflict', 'The file was changed by another program after it was opened. Paperwright did not overwrite it. Save As keeps both versions.');
   }

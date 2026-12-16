@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, isPreferences, isRecentList, isRecoverableList, isRecoveredFile, isPdfFileResult, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -105,6 +105,61 @@ const api: PaperwrightApi = {
   },
   async closeFile(fileId) {
     await ipcRenderer.invoke(IPC_CHANNELS.closeFile, fileId);
+  },
+  async getPreferences() {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.getPreferences);
+    if (!isPreferences(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async setPreferences(patch) {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.setPreferences, patch);
+    if (!isPreferences(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async listRecent() {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.listRecent);
+    if (!isRecentList(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async openRecent(id) {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.openRecent, id);
+    if (!isPdfFileResult(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async forgetRecent(id) {
+    await ipcRenderer.invoke(IPC_CHANNELS.forgetRecent, id);
+  },
+  async locateRecent(id) {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.locateRecent, id);
+    if (!isPickedPdf(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async reportOpenDocuments(fileIds) {
+    await ipcRenderer.invoke(IPC_CHANNELS.reportOpenDocuments, fileIds);
+  },
+  async restoreSession() {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.restoreSession);
+    if (!isOpenPdfFilesResult(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async recoveryWrite(info, bytes) {
+    await ipcRenderer.invoke(IPC_CHANNELS.recoveryWrite, info, bytes);
+  },
+  async recoveryDiscard(key) {
+    await ipcRenderer.invoke(IPC_CHANNELS.recoveryDiscard, key);
+  },
+  async recoveryList() {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.recoveryList);
+    if (!isRecoverableList(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async recoveryOpen(id) {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.recoveryOpen, id);
+    if (!isRecoveredFile(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async recoveryForget(id) {
+    await ipcRenderer.invoke(IPC_CHANNELS.recoveryForget, id);
   },
 };
 

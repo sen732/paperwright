@@ -6,6 +6,7 @@
 
 import { type PaperwrightErrorCode } from './errors';
 import { MAX_PDF_BYTES } from './pdf-bytes';
+import type { Preferences } from './preferences';
 
 export const IPC_CHANNELS = {
   openPdfFiles: 'paperwright:open-pdf-files',
@@ -28,6 +29,19 @@ export const IPC_CHANNELS = {
   exportPdf: 'paperwright:export-pdf',
   exportPdfParts: 'paperwright:export-pdf-parts',
   reportDirtyCount: 'paperwright:report-dirty-count',
+  getPreferences: 'paperwright:get-preferences',
+  setPreferences: 'paperwright:set-preferences',
+  listRecent: 'paperwright:list-recent',
+  openRecent: 'paperwright:open-recent',
+  forgetRecent: 'paperwright:forget-recent',
+  locateRecent: 'paperwright:locate-recent',
+  reportOpenDocuments: 'paperwright:report-open-documents',
+  restoreSession: 'paperwright:restore-session',
+  recoveryWrite: 'paperwright:recovery-write',
+  recoveryDiscard: 'paperwright:recovery-discard',
+  recoveryList: 'paperwright:recovery-list',
+  recoveryOpen: 'paperwright:recovery-open',
+  recoveryForget: 'paperwright:recovery-forget',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -109,6 +123,38 @@ export interface ExportItem {
 
 export const FILE_ID_PATTERN = /^[0-9a-f]{32}$/;
 
+/** A recently opened document as the window sees it: a handle and a name, never a folder. */
+export interface RecentDocument {
+  id: string;
+  name: string;
+  openedAt: number;
+  /** False when the file is no longer where it was (moved, renamed or deleted). */
+  exists: boolean;
+}
+
+/** Work that an earlier run of Paperwright left unsaved (it was closed by a crash, a kill or a power cut). */
+export interface RecoverableDocument {
+  id: string;
+  name: string;
+  savedAt: number;
+  size: number;
+  /** `unchanged`: the original is as it was; `changed`: it was modified by something else; `missing`: moved, renamed or deleted; `none`: it was never saved. */
+  source: 'unchanged' | 'changed' | 'missing' | 'none';
+}
+
+export type RecoveredFile =
+  | { ok: true; fileId: string; name: string; data: Uint8Array; source: RecoverableDocument['source']; saveAsOnly: boolean }
+  | { ok: false; message: string };
+
+export interface RecoveryWriteInfo {
+  /** The window's own id for the document; only used to replace the previous copy of the same document. */
+  key: string;
+  /** The file handle the document was opened from, or empty. */
+  fileId: string;
+  name: string;
+  revision: number;
+}
+
 /** The API surface the preload script exposes as `window.paperwright`. */
 export interface PaperwrightApi {
   /** Shows a native open dialog and returns the chosen PDFs' bytes. */
@@ -153,6 +199,29 @@ export interface PaperwrightApi {
   reportDirtyCount(count: number): Promise<void>;
   /** Forgets a file handle when its tab is closed. */
   closeFile(fileId: string): Promise<void>;
+  /** The saved preferences (always complete and valid). */
+  getPreferences(): Promise<Preferences>;
+  /** Changes some preferences; returns all of them as stored. Invalid values are replaced by the previous ones. */
+  setPreferences(patch: Partial<Preferences>): Promise<Preferences>;
+  listRecent(): Promise<RecentDocument[]>;
+  /** Opens a recent document again. A file that is gone is reported by name, with the reason. */
+  openRecent(id: string): Promise<PdfFileResult>;
+  /** Removes one recent document (or all, with no id) from the list. The files themselves are never touched. */
+  forgetRecent(id: string | null): Promise<void>;
+  /** Asks where a moved or renamed recent document is now, and opens it from there. */
+  locateRecent(id: string): Promise<PickedPdf>;
+  /** Tells the main process which documents are open, for restoring them at the next start. */
+  reportOpenDocuments(fileIds: string[]): Promise<void>;
+  /** Opens the documents that were open when Paperwright was last closed. */
+  restoreSession(): Promise<OpenPdfFilesResult>;
+  /** Stores the unsaved state of one document for recovery. Never overwrites the original. */
+  recoveryWrite(info: RecoveryWriteInfo, bytes: Uint8Array): Promise<void>;
+  /** Removes the recovery copy of one document (saved, closed, or its changes discarded). */
+  recoveryDiscard(key: string): Promise<void>;
+  recoveryList(): Promise<RecoverableDocument[]>;
+  recoveryOpen(id: string): Promise<RecoveredFile>;
+  /** Deletes recovery copies from earlier runs: one, or all with no id. */
+  recoveryForget(id: string | null): Promise<void>;
 }
 
 export function validateSaveArgs(args: readonly unknown[]): args is [string, Uint8Array] | [string, Uint8Array, SaveOptions] {
@@ -305,6 +374,63 @@ export function validateDirtyCountArgs(args: readonly unknown[]): args is [numbe
 
 export function validateFileIdArgs(args: readonly unknown[]): args is [string] {
   return args.length === 1 && typeof args[0] === 'string' && FILE_ID_PATTERN.test(args[0]);
+}
+
+const ID32 = /^[0-9a-f]{32}$/;
+
+export function validateIdArg(args: readonly unknown[]): args is [string] {
+  return args.length === 1 && typeof args[0] === 'string' && ID32.test(args[0]);
+}
+
+export function validateOptionalIdArg(args: readonly unknown[]): args is [string | null] {
+  return args.length === 1 && (args[0] === null || (typeof args[0] === 'string' && ID32.test(args[0])));
+}
+
+export function validatePreferencesPatchArgs(args: readonly unknown[]): args is [Record<string, unknown>] {
+  return args.length === 1 && typeof args[0] === 'object' && args[0] !== null && !Array.isArray(args[0]) && Object.keys(args[0]).length <= 32;
+}
+
+export function validateFileIdListArgs(args: readonly unknown[]): args is [string[]] {
+  return args.length === 1 && Array.isArray(args[0]) && args[0].length <= 50 && args[0].every((x) => typeof x === 'string' && FILE_ID_PATTERN.test(x));
+}
+
+export const MAX_RECOVERY_KEY = 64;
+
+export function validateRecoveryWriteArgs(args: readonly unknown[]): args is [RecoveryWriteInfo, Uint8Array] {
+  if (args.length !== 2 || !(args[1] instanceof Uint8Array) || args[1].length === 0 || args[1].length > MAX_PDF_BYTES) return false;
+  const i = args[0];
+  if (typeof i !== 'object' || i === null) return false;
+  const r = i as Record<string, unknown>;
+  return (
+    typeof r.key === 'string' && r.key.length > 0 && r.key.length <= MAX_RECOVERY_KEY && typeof r.fileId === 'string' && (r.fileId === '' || FILE_ID_PATTERN.test(r.fileId)) &&
+    typeof r.name === 'string' && r.name.length <= 300 && typeof r.revision === 'number' && Number.isFinite(r.revision) && Object.keys(r).length === 4
+  );
+}
+
+export function validateRecoveryKeyArgs(args: readonly unknown[]): args is [string] {
+  return args.length === 1 && typeof args[0] === 'string' && args[0].length > 0 && args[0].length <= MAX_RECOVERY_KEY;
+}
+
+export function isPreferences(value: unknown): value is Preferences {
+  return isRecord(value) && typeof value.theme === 'string' && typeof value.uiScale === 'number' && typeof value.accent === 'string' && typeof value.autosaveSeconds === 'number';
+}
+
+export function isRecentList(value: unknown): value is RecentDocument[] {
+  return Array.isArray(value) && value.every((e) => isRecord(e) && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.openedAt === 'number' && typeof e.exists === 'boolean');
+}
+
+export function isRecoverableList(value: unknown): value is RecoverableDocument[] {
+  return Array.isArray(value) && value.every((e) => isRecord(e) && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.savedAt === 'number' && typeof e.size === 'number' && typeof e.source === 'string');
+}
+
+export function isRecoveredFile(value: unknown): value is RecoveredFile {
+  if (!isRecord(value)) return false;
+  if (value.ok === true) return typeof value.fileId === 'string' && typeof value.name === 'string' && value.data instanceof Uint8Array && typeof value.source === 'string' && typeof value.saveAsOnly === 'boolean';
+  return value.ok === false && typeof value.message === 'string';
+}
+
+export function isPdfFileResult(value: unknown): value is PdfFileResult {
+  return isOpenPdfFilesResult({ canceled: false, files: [value] });
 }
 
 export function isSaveResult(value: unknown): value is SaveResult {

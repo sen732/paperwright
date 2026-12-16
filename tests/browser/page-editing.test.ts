@@ -339,12 +339,17 @@ describe('editing and saving through the interface', () => {
       await expectDirty(page, true);
       fs.rmSync(dir, { recursive: true, force: true }); // the folder disappears (drive removed, folder deleted...)
       await button(page, 'Save').click();
-      await page.locator('.pw-notice[role="alert"] pre').waitFor();
-      assert.match((await page.locator('.pw-notice[role="alert"] pre').textContent()) ?? '', /could not be saved|cannot write/i);
+      // The file is no longer where it was opened from: the reader is asked (Section 15), and nothing is created behind their back.
+      const gone = page.getByTestId('conflict-dialog');
+      await gone.waitFor();
+      assert.match((await gone.textContent()) ?? '', /moved, renamed or deleted/);
+      await gone.getByRole('button', { name: 'Cancel' }).click();
       await expectDirty(page, true);
       assert.equal(fs.existsSync(dir), false, 'nothing was recreated behind the user’s back');
+      // When the folder is back, Overwrite (the reader's explicit choice) creates the file again.
       fs.mkdirSync(dir);
       await button(page, 'Save').click();
+      await page.getByTestId('conflict-dialog').getByRole('button', { name: 'Overwrite' }).click();
       await expectDirty(page, false);
       await assertValidPdf(await onDisk(file), 2, 'saved after recovery');
     } finally {
@@ -396,7 +401,8 @@ describe('editing and saving through the interface', () => {
       await expectDirty(page, false);
       await assertValidPdf(await onDisk(file), 2, 'saved with backup');
       assert.deepEqual(await onDisk(path.join(path.dirname(file), 'backup.bak')), original, 'the backup holds the previous version');
-      assert.equal(await page.evaluate(() => window.localStorage.getItem('pw.keepBackup')), '1');
+      // The choice is stored by the main process (the real preferences store), not in the page.
+      assert.equal((await bridge.userData.preferences.get()).keepBackup, true);
     } finally {
       await app.close();
     }

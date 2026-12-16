@@ -99,10 +99,12 @@ export function BookmarksPanel(props: BookmarksPanelProps) {
       pending.current = select ?? null;
       setDraft(next);
       const ok = await props.onCommit(T.toInput(next));
-      if (!ok) {
-        pending.current = null;
-        setReloadTick((n) => n + 1);
-      }
+      if (!ok) pending.current = null;
+      // The outline shown above is a guess made before the edit ran. Whatever happened (applied, refused, or applied and
+      // already undone by a later click so the document key came back to a value this panel has already read), the screen
+      // is made to match the document itself: read it again from its current bytes. Waiting for a key change alone is not
+      // enough, because a rename that is applied and undone between two renders leaves the key unchanged.
+      setReloadTick((n) => n + 1);
     },
     [canEdit, props],
   );

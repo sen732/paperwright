@@ -8,6 +8,9 @@ import fs from 'node:fs';
 import type { Page } from 'playwright';
 import { DocumentRegistry } from '../../src/main/documents';
 import { createIpcHandlers } from '../../src/main/ipc-handlers';
+import { createUserData, type UserData } from '../../src/main/userdata/handlers';
+import os from 'node:os';
+import path from 'node:path';
 import { commitFile } from '../../src/main/save/file-committer';
 import { hostCommitDeps } from '../support/host-commit';
 import { PaperwrightError } from '../../src/shared/errors';
@@ -34,17 +37,22 @@ export interface Bridge {
   /** Last unsaved-document count reported to the main process. */
   dirty: number;
   registry: DocumentRegistry;
+  /** The app's own data (preferences, recent list, recovery copies): real stores in a folder that can outlive one window. */
+  userData: UserData;
+  userDataDir: string;
 }
 
 const trusted = { senderFrame: { url: APP_ENTRY_URL } };
 const toArray = (value: unknown): Uint8Array => Uint8Array.from(value as number[]);
 
-export async function openEditorApp(options: { deviceScaleFactor?: number } = {}): Promise<{ app: AppSession; page: Page; bridge: Bridge }> {
+export async function openEditorApp(options: { deviceScaleFactor?: number; userDataDir?: string; instance?: string; viewport?: { width: number; height: number }; startup?: boolean } = {}): Promise<{ app: AppSession; page: Page; bridge: Bridge }> {
   const app = await openApp(h, options);
   const { page } = app;
-  const bridge: Bridge = { nextOpen: [], nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry() };
+  const userDataDir = options.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pw-userdata-'));
+  const bridge: Bridge = { nextOpen: [], nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry(), userData: createUserData(userDataDir, options.instance), userDataDir };
   const handlers = createIpcHandlers({
     registry: bridge.registry,
+    userData: bridge.userData,
     platform: process.platform,
     commit: async (target, bytes, options) => {
       bridge.saves++;
@@ -82,9 +90,9 @@ export async function openEditorApp(options: { deviceScaleFactor?: number } = {}
     const real = args.map((a) => (Array.isArray(a) && a.every((x) => typeof x === 'number') && a.length > 4 ? toArray(a) : a));
     if (channel === IPC_CHANNELS.reportDirtyCount) bridge.dirty = args[0] as number;
     const out = await handler(trusted, ...(channel === IPC_CHANNELS.exportPdfParts ? [(args[0] as number[][]).map(toArray), args[1]] : channel === IPC_CHANNELS.exportFiles ? [(args[0] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) })), args[1]] : channel === IPC_CHANNELS.exportMoreFiles ? [args[0], (args[1] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) }))] : real));
-    return JSON.stringify(out, (_k, v) => (v instanceof Uint8Array ? { __u8: Array.from(v) } : v));
+    return JSON.stringify(out ?? null, (_k, v) => (v instanceof Uint8Array ? { __u8: Array.from(v) } : v));
   });
-  await page.evaluate(`(() => {
+  const shim = `(() => {
     const call = async (channel, args) => {
       const prepared = args.map((a) => (a instanceof Uint8Array ? Array.from(a) : Array.isArray(a) ? a.map((x) => (x instanceof Uint8Array ? Array.from(x) : x)) : a));
       const text = await window.__pwCall(channel, prepared);
@@ -111,8 +119,28 @@ export async function openEditorApp(options: { deviceScaleFactor?: number } = {}
       ocrCancel: (id) => call('paperwright:ocr-cancel', [id]),
       closeFile: (id) => call('paperwright:close-file', [id]),
       reportDirtyCount: (n) => call('paperwright:report-dirty-count', [n]),
+      getPreferences: () => call('paperwright:get-preferences', []),
+      setPreferences: (patch) => call('paperwright:set-preferences', [patch]),
+      listRecent: () => call('paperwright:list-recent', []),
+      openRecent: (id) => call('paperwright:open-recent', [id]),
+      forgetRecent: (id) => call('paperwright:forget-recent', [id]),
+      locateRecent: (id) => call('paperwright:locate-recent', [id]),
+      reportOpenDocuments: (ids) => call('paperwright:report-open-documents', [ids]),
+      restoreSession: () => call('paperwright:restore-session', []),
+      recoveryWrite: (info, bytes) => call('paperwright:recovery-write', [info, bytes]),
+      recoveryDiscard: (key) => call('paperwright:recovery-discard', [key]),
+      recoveryList: () => call('paperwright:recovery-list', []),
+      recoveryOpen: (id) => call('paperwright:recovery-open', [id]),
+      recoveryForget: (id) => call('paperwright:recovery-forget', [id]),
     };
-  })()`);
+  })()`;
+  await page.evaluate(shim);
+  if (options.startup) {
+    // The bridge exists before the page's own startup code runs (preferences, recovery, restored session).
+    await page.addInitScript(shim);
+    await page.reload();
+    await page.waitForSelector('.pw-app');
+  }
   return { app, page, bridge };
 }
 

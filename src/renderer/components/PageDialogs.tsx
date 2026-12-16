@@ -188,7 +188,7 @@ export function ConfirmCloseDialog(props: { name: string; onSave(): void; onDisc
 export function ConflictDialog(props: { name: string; onOverwrite(): void; onSaveAs(): void; onCancel(): void }) {
   return (
     <Dialog
-      title="File changed on disk"
+      title="File changed or moved"
       testId="conflict-dialog"
       onCancel={props.onCancel}
       actions={
@@ -199,7 +199,7 @@ export function ConflictDialog(props: { name: string; onOverwrite(): void; onSav
         </>
       }
     >
-      <p>“{props.name}” was changed by another program after you opened it. Overwriting replaces that newer version with yours. Save As keeps both.</p>
+      <p>“{props.name}” was changed, moved, renamed or deleted by another program after you opened it. Overwrite replaces the newer version with yours, or creates the file again at its old place if it is gone. Save As lets you keep both, or choose a new place.</p>
     </Dialog>
   );
 }
