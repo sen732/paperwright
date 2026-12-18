@@ -4,6 +4,7 @@
  * "no match": a scanned page without OCR cannot be searched and the result list says so.
  */
 
+import { factsVerdict, filtersActive, needsFacts, nameVerdict, parseFilterPages, type SearchFilters, type SourceFacts } from './filters';
 import { findMatches, snippet, type MatchOptions } from './text-match';
 
 export interface SearchSource {
@@ -16,6 +17,10 @@ export interface SearchSource {
   hideText?: boolean;
   /** Opens the document and returns its page count, for a source whose pages are not known beforehand. */
   prepare?(): Promise<number>;
+  /** The document's own information, for filters on what a document says about itself. Only asked for when such a filter is on. */
+  facts?(): Promise<SourceFacts>;
+  /** 1-based pages that carry at least one annotation of these kinds. Only asked for when that filter is on. */
+  annotationPages?(types: string[]): Promise<Set<number>>;
   /** Called once the document has been searched (to release what was opened for it). */
   close?(): Promise<void> | void;
 }
@@ -40,6 +45,8 @@ export interface DocumentResult {
   /** The search of this document stopped at the hit limit. */
   truncated: boolean;
   textHidden: boolean;
+  /** The document was left out because of the filters (and why). It was not searched, so it says nothing about matches. */
+  filteredOut?: string;
   /** The document could not be searched (and why). */
   error?: string;
   cancelled?: boolean;
@@ -54,6 +61,7 @@ export interface SearchRun {
 }
 
 export interface SearchParams extends MatchOptions {
+  filters?: SearchFilters;
   maxHitsPerDocument?: number;
   signal?: AbortSignal;
   onDocument?(result: DocumentResult, done: number, total: number): void;
@@ -68,8 +76,29 @@ export async function searchSources(sources: SearchSource[], query: string, para
   for (const [n, source] of sources.entries()) {
     const result: DocumentResult = { sourceId: source.id, name: source.name, pageCount: source.pageCount, pagesSearched: 0, pagesWithoutText: 0, hits: [], truncated: false, textHidden: source.hideText === true };
     try {
-      if (source.prepare) result.pageCount = await source.prepare();
-      for (let page = 1; page <= result.pageCount; page++) {
+      const filters = filtersActive(params.filters) ? params.filters : undefined;
+      const byName = nameVerdict(filters, source.name);
+      if (byName) result.filteredOut = byName;
+      if (!result.filteredOut) {
+        if (source.prepare) result.pageCount = await source.prepare();
+        if (needsFacts(filters)) {
+          if (!source.facts) result.filteredOut = 'its information cannot be read';
+          else result.filteredOut = factsVerdict(filters, await source.facts()) ?? undefined;
+        }
+      }
+      let pages: number[] | null = null;
+      if (!result.filteredOut && filters) {
+        if ((filters.pages ?? '').trim() !== '') pages = parseFilterPages(filters.pages!, result.pageCount);
+        if ((filters.annotationTypes?.length ?? 0) > 0) {
+          if (!source.annotationPages) result.filteredOut = 'its annotations cannot be read';
+          else {
+            const carrying = await source.annotationPages(filters.annotationTypes!);
+            pages = (pages ?? Array.from({ length: result.pageCount }, (_, i) => i + 1)).filter((p) => carrying.has(p));
+          }
+        }
+        if (!result.filteredOut && pages && pages.length === 0) result.filteredOut = (filters.annotationTypes?.length ?? 0) > 0 ? 'no page of it has those kinds of annotation in the chosen pages' : 'it has none of the chosen pages';
+      }
+      for (const page of result.filteredOut ? [] : (pages ?? Array.from({ length: result.pageCount }, (_, i) => i + 1))) {
         if (params.signal?.aborted) {
           cancelled = true;
           result.cancelled = true;

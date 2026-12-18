@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { regexProblem } from '../../engine/search/text-match';
 import type { DocumentResult, SearchRun, SearchSource } from '../../engine/search/multi-search';
+import { ANNOTATION_FILTER_TYPES, filterProblem, filtersActive, type AnnotationFilterType, type MetadataField, type SearchFilters } from '../../engine/search/filters';
 
 export interface SearchSourceSet {
   /** The open documents (searched as they are now, with unsaved edits) followed by the added files. */
@@ -14,6 +15,7 @@ export interface SearchRequest {
   matchCase: boolean;
   wholeWord: boolean;
   regex: boolean;
+  filters?: SearchFilters;
 }
 
 export interface SearchPanelProps {
@@ -40,6 +42,22 @@ export function SearchPanel(props: SearchPanelProps) {
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [regex, setRegex] = useState(false);
+  const [name, setName] = useState('');
+  const [pages, setPages] = useState('');
+  const [metaField, setMetaField] = useState<MetadataField>('any');
+  const [metaText, setMetaText] = useState('');
+  const [changedFrom, setChangedFrom] = useState('');
+  const [changedTo, setChangedTo] = useState('');
+  const [kinds, setKinds] = useState<AnnotationFilterType[]>([]);
+  const filters: SearchFilters = {
+    ...(name.trim() ? { name } : {}),
+    ...(pages.trim() ? { pages } : {}),
+    ...(metaText.trim() ? { metadata: { field: metaField, text: metaText } } : {}),
+    ...(changedFrom ? { modifiedFrom: changedFrom } : {}),
+    ...(changedTo ? { modifiedTo: changedTo } : {}),
+    ...(kinds.length > 0 ? { annotationTypes: kinds } : {}),
+  };
+  const filterError = filterProblem(filters);
   const regexError = regex && query.trim() !== '' ? regexProblem(query) : null;
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
@@ -49,8 +67,8 @@ export function SearchPanel(props: SearchPanelProps) {
   const abort = useRef<AbortController | null>(null);
 
   const start = async (): Promise<void> => {
-    if (busy || query.trim() === '' || regexError) return;
-    const request: SearchRequest = { query, matchCase, wholeWord, regex };
+    if (busy || query.trim() === '' || regexError || filterError) return;
+    const request: SearchRequest = { query, matchCase, wholeWord, regex, ...(filtersActive(filters) ? { filters } : {}) };
     const ac = new AbortController();
     abort.current = ac;
     setBusy(true);
@@ -95,13 +113,43 @@ export function SearchPanel(props: SearchPanelProps) {
           <input type="checkbox" data-testid="search-regex" checked={regex} onChange={(e) => setRegex(e.target.checked)} /> Regular expression
         </label>
         {regexError && <div role="alert" data-testid="search-regex-error" style={{ fontSize: 12 }}>{regexError}</div>}
+        <details data-testid="search-filters">
+          <summary>Filters{filtersActive(filters) ? ' (on)' : ''}</summary>
+          <div style={{ display: 'grid', gap: 4 }}>
+            <label>File name contains<input data-testid="filter-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
+            <label>Only pages<input data-testid="filter-pages" value={pages} placeholder="for example 1-3, 7, 10-" maxLength={100} onChange={(e) => setPages(e.target.value)} /></label>
+            <label>
+              Document information
+              <select data-testid="filter-meta-field" value={metaField} onChange={(e) => setMetaField(e.target.value as MetadataField)}>
+                <option value="any">Any (title, author, subject, keywords)</option>
+                <option value="title">Title</option>
+                <option value="author">Author</option>
+                <option value="subject">Subject</option>
+                <option value="keywords">Keywords</option>
+              </select>
+            </label>
+            <input data-testid="filter-meta-text" aria-label="Document information contains" value={metaText} maxLength={100} placeholder="contains…" onChange={(e) => setMetaText(e.target.value)} />
+            <label>Changed from<input type="date" data-testid="filter-from" value={changedFrom} onChange={(e) => setChangedFrom(e.target.value)} /></label>
+            <label>Changed to<input type="date" data-testid="filter-to" value={changedTo} onChange={(e) => setChangedTo(e.target.value)} /></label>
+            <fieldset>
+              <legend>Only pages with these annotations</legend>
+              {ANNOTATION_FILTER_TYPES.map((t) => (
+                <label key={t} style={{ display: 'inline-block', marginRight: 8 }}>
+                  <input type="checkbox" data-testid={`filter-annot-${t}`} checked={kinds.includes(t)} onChange={(e) => setKinds((cur) => (e.target.checked ? [...cur, t] : cur.filter((k) => k !== t)))} /> {t === 'Text' ? 'Note' : t === 'Widget' ? 'Form field' : t}
+                </label>
+              ))}
+            </fieldset>
+            <button type="button" data-testid="filter-clear" disabled={!filtersActive(filters)} onClick={() => { setName(''); setPages(''); setMetaText(''); setMetaField('any'); setChangedFrom(''); setChangedTo(''); setKinds([]); }}>Clear filters</button>
+          </div>
+        </details>
+        {filterError && <div role="alert" data-testid="filter-error" style={{ fontSize: 12 }}>{filterError}</div>}
         <div>
           {busy ? (
             <button type="button" data-testid="search-cancel" onClick={() => abort.current?.abort()}>
               Cancel
             </button>
           ) : (
-            <button type="submit" data-testid="search-run" disabled={query.trim() === '' || regexError !== null}>
+            <button type="submit" data-testid="search-run" disabled={query.trim() === '' || regexError !== null || filterError !== null}>
               Search
             </button>
           )}{' '}
@@ -136,7 +184,7 @@ export function SearchPanel(props: SearchPanelProps) {
       )}
       <div aria-live="polite" data-testid="search-status">
         {busy && `Searching ${progress}…`}
-        {!busy && run && `${total} match${total === 1 ? '' : 'es'} in ${run.result.documents.filter((d) => d.hits.length > 0).length} of ${run.result.documents.length} document${run.result.documents.length === 1 ? '' : 's'}${run.result.cancelled ? ' (cancelled)' : ''}`}
+        {!busy && run && `${total} match${total === 1 ? '' : 'es'} in ${run.result.documents.filter((d) => d.hits.length > 0).length} of ${run.result.documents.length} document${run.result.documents.length === 1 ? '' : 's'}${run.result.documents.some((d) => d.filteredOut) ? `, ${run.result.documents.filter((d) => d.filteredOut).length} left out by the filters` : ''}${run.result.cancelled ? ' (cancelled)' : ''}`}
       </div>
       {notes.map((n) => (
         <div key={n} role="status" data-testid="search-note" style={{ fontSize: 12 }}>
@@ -149,6 +197,7 @@ export function SearchPanel(props: SearchPanelProps) {
             <div className="pw-search-doc">
               {d.name} <span className="pw-search-note">— {d.hits.length}{d.truncated ? '+' : ''} match{d.hits.length === 1 ? '' : 'es'}</span>
             </div>
+            {d.filteredOut && <div className="pw-search-note" data-testid="search-doc-filtered">Left out by the filters: {d.filteredOut}.</div>}
             {d.error && <div className="pw-search-note" data-testid="search-doc-error">Not searched: {d.error}</div>}
             {d.cancelled && !d.error && <div className="pw-search-note">Not searched (cancelled)</div>}
             {d.pagesWithoutText > 0 && (

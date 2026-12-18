@@ -26,6 +26,7 @@ import { MeasurePanel, type MeasureConfig } from './MeasurePanel';
 import { MeasureLayer, type MeasureTool } from '../viewer/measure-layer';
 import { measurementsCsv, type MeasureKind } from '../../engine/edit';
 import { searchSources, type SearchSource } from '../../engine/search/multi-search';
+import type { SourceFacts } from '../../engine/search/filters';
 import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/search-highlight';
 import { isEncrypted } from '../../engine/security/document';
 import { denial, textCopyDenial } from '../../engine/security/permissions';
@@ -65,6 +66,21 @@ import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
 import { CustomStampDialog } from './CustomStampDialog';
 import { TabBar } from './TabBar';
 import { Toolbar } from './Toolbar';
+
+const factsOf = (info: { title: string | null; author: string | null; subject: string | null; keywords: string | null; creationDate: string | null; modificationDate: string | null }): SourceFacts => ({
+  title: info.title,
+  author: info.author,
+  subject: info.subject,
+  keywords: info.keywords,
+  creationDate: info.creationDate,
+  modificationDate: info.modificationDate,
+});
+
+async function annotationPagesOf(bytes: Uint8Array | null, types: string[]): Promise<Set<number>> {
+  if (!bytes) throw new Error('The annotations of this document are not available.');
+  const list = await defaultEditRunner().listAnnotations(bytes);
+  return new Set(list.filter((a) => types.includes(a.subtype)).map((a) => a.page + 1));
+}
 
 declare global {
   interface Window {
@@ -1322,6 +1338,8 @@ export function App() {
                 pageCount: d.session.numPages,
                 getPageText: (p: number) => d.session.getText(p),
                 hideText: textCopyDenial(d.access ?? null) !== null,
+                facts: async () => factsOf(await d.session.getInfo()),
+                annotationPages: (types: string[]) => annotationPagesOf(d.edit?.bytes ?? null, types),
               }));
               const engine = getBrowserPdfEngine();
               const files: SearchSource[] = searchFiles
@@ -1342,13 +1360,18 @@ export function App() {
                       session = await engine.open(f.data);
                       return session.numPages;
                     },
+                    facts: async () => {
+                      if (!session) throw new Error('not opened');
+                      return factsOf(await session.getInfo());
+                    },
+                    annotationPages: (types: string[]) => annotationPagesOf(f.data, types),
                     close: async () => {
                       await session?.destroy();
                       session = null;
                     },
                   } as SearchSource & { prepare(): Promise<number> };
                 });
-              return searchSources([...open, ...files], request.query, { matchCase: request.matchCase, wholeWord: request.wholeWord, regex: request.regex, signal, onDocument });
+              return searchSources([...open, ...files], request.query, { matchCase: request.matchCase, wholeWord: request.wholeWord, regex: request.regex, ...(request.filters ? { filters: request.filters } : {}), signal, onDocument });
             }}
             addFiles={async () => {
               const api = window.paperwright;
