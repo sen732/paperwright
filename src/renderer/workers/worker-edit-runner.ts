@@ -17,6 +17,7 @@ import { createInlineRunner, type EditRunner, type EditTask, type RunOptions } f
 import type { MergeInput, SplitPart } from '../../engine/edit/operations';
 import type { DocumentAnalysis } from '../../engine/edit/analyze';
 import type { BookmarkTree } from '../../engine/edit/bookmarks';
+import type { LinkInfo } from '../../engine/edit/links';
 import type { TextRunListing } from '../../engine/edit/text-edit';
 import type { ObjectListing } from '../../engine/edit/object-edit';
 import type { AnnotationInfo } from '../../engine/edit/annotations';
@@ -161,6 +162,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
   }
 
+  listLinks(bytes: Uint8Array, page: number, options: RunOptions = {}): Promise<LinkInfo[]> {
+    return this.submit({ type: 'link-list', bytes, page }, options) as Promise<LinkInfo[]>;
+  }
+
   readBookmarks(bytes: Uint8Array, options: RunOptions = {}): Promise<BookmarkTree> {
     return this.submit({ type: 'bookmarks', bytes }, options) as Promise<BookmarkTree>;
   }
@@ -241,6 +246,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.listAnnotations(task.bytes, options);
       case 'measurement-list':
         return inline.listMeasurements(task.bytes, options);
+      case 'link-list':
+        return inline.listLinks(task.bytes, task.page, options);
       case 'bookmarks':
         return inline.readBookmarks(task.bytes, options);
       case 'text-runs':

@@ -55,6 +55,7 @@ export interface PageToolbarProps {
   onMerge(): void;
   onSplit(): void;
   onCrop(): void;
+  onLinks(): void;
   onResize(): void;
   onHeaderFooter(): void;
   onPageNumbers(): void;
@@ -167,6 +168,9 @@ export function PageToolbar(p: PageToolbarProps) {
       <div className="pw-group" role="group" aria-label="Page setup">
         <button type="button" disabled={off} onClick={p.onCrop} title="Crop pages by margins (the content stays in the file)">
           Crop…
+        </button>
+        <button type="button" disabled={off} onClick={p.onLinks} title="Add, change or remove the web and page links on the current page">
+          Links…
         </button>
         <button type="button" disabled={off} onClick={p.onResize} title="Change the page size, scaling the content or not">
           Resize…

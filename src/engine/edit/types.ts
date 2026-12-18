@@ -47,6 +47,17 @@ export interface StampSpec {
   editable?: boolean;
 }
 
+/** One link on a page. `id` names a link that is already in the file; leave it out for a new one. */
+export interface LinkInput {
+  id?: string;
+  /** Where the link is, in the page's own coordinates. */
+  rect: { x0: number; y0: number; x1: number; y1: number };
+  /** What it opens. Leave it out on an existing link to keep what it already does. */
+  target?: { type: 'uri'; uri: string } | { type: 'page'; /** 0-based */ page: number };
+  /** Draw a thin border around the link. Leave it out on an existing link to keep what it has. */
+  border?: boolean;
+}
+
 /** One bookmark in an edited tree. `id` names a bookmark that is already in the file; leave it out for a new one. */
 export interface BookmarkInput {
   id?: string;
@@ -117,6 +128,8 @@ export type EditOperation =
   | { kind: 'crop'; pages: number[]; margins: CropMargins | null }
   /** Gives pages a new displayed size in points, either scaling the content to fit or leaving it as it is. */
   | { kind: 'bookmarks'; tree: BookmarkInput[] }
+  /** Replaces the web and page links of one page (0-based) with this list. Links that do something else are left alone. */
+  | { kind: 'links'; page: number; links: LinkInput[] }
   | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
   | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string; mergeAt?: number }
   /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text without changing the text. */

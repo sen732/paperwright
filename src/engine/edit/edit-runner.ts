@@ -7,6 +7,7 @@
 import { makeError } from '../../shared/errors';
 import { analyzeDocument, type DocumentAnalysis } from './analyze';
 import { readBookmarks, type BookmarkTree } from './bookmarks';
+import { readLinks, type LinkInfo } from './links';
 import { loadForEdit } from './analyze';
 import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
@@ -33,6 +34,7 @@ import type { EditOperation, EditOptions, EditProgress, EditResult } from './typ
 export type EditTask =
   | { type: 'analyze'; bytes: Uint8Array }
   | { type: 'bookmarks'; bytes: Uint8Array }
+  | { type: 'link-list'; bytes: Uint8Array; page: number }
   | { type: 'text-runs'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'object-list'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'annotation-list'; bytes: Uint8Array }
@@ -112,6 +114,8 @@ export interface EditRunner {
   countMarkMatches(bytes: Uint8Array, key: string, page: number, ids: string[], options?: RunOptions): Promise<MarkMatches>;
   /** The bookmark tree, for display and editing. */
   readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
+  /** The links on one page (0-based). */
+  listLinks(bytes: Uint8Array, page: number, options?: RunOptions): Promise<LinkInfo[]>;
   apply(bytes: Uint8Array, operation: EditOperation, options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
   merge(inputs: MergeInput[], options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
   split(bytes: Uint8Array, groups: number[][], options?: RunOptions & Pick<EditOptions, 'now'>): Promise<SplitPart[]>;
@@ -233,6 +237,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const doc = await cachedDoc(task.bytes, task.key);
       return countMarkMatches(doc, task.page, task.ids);
     }
+    case 'link-list': {
+      const loaded = await loadForEdit(task.bytes);
+      return readLinks(loaded.doc, task.page);
+    }
     case 'bookmarks': {
       const loaded = await loadForEdit(task.bytes);
       return readBookmarks(loaded.doc);
@@ -331,6 +339,10 @@ export function createInlineRunner(): EditRunner {
     listAnnotations: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'annotation-list', bytes })) as AnnotationInfo[];
+    },
+    listLinks: async (bytes, page, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'link-list', bytes, page })) as LinkInfo[];
     },
     readBookmarks: async (bytes, options) => {
       checkAborted(options?.signal);

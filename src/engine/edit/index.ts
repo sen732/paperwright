@@ -14,8 +14,9 @@ export {
 export { createInlineRunner, defaultEditRunner, setDefaultEditRunner, runEditTask, type EditRunner, type EditTask, type RunOptions } from './edit-runner';
 export { validateEditedDocument, type Expectation } from './validate';
 export { STANDARD_STAMPS } from './annotations';
-export type { AnnotationKind, AnnotationSpec, StampArt, BookmarkInput, CropMargins, StampAnchor, StampSpec, EditOperation, EditOptions, EditProgress, EditResult, EditWarning, PageSizeInput } from './types';
+export type { AnnotationKind, AnnotationSpec, StampArt, BookmarkInput, LinkInput, CropMargins, StampAnchor, StampSpec, EditOperation, EditOptions, EditProgress, EditResult, EditWarning, PageSizeInput } from './types';
 export { EditSession, invertTransition, type EditSessionOptions, type PageTransition, type SessionSnapshot } from './session';
+export { readLinks, normalizeUri, LINK_SCHEMES, type LinkInfo } from './links';
 export { readBookmarks, type BookmarkNode, type BookmarkTree } from './bookmarks';
 export { listPageText, type TextRunInfo, type TextRunListing, type TextLineInfo, type TextBlockInfo } from './text-edit';
 export { listAnnotations, type AnnotationInfo } from './annotations';

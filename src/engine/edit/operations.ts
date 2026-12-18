@@ -11,6 +11,7 @@ import { PaperwrightError, makeError } from '../../shared/errors';
 import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
 import { writeBookmarks } from './bookmarks';
+import { writeLinks } from './links';
 import { editLineText, editRunText } from './text-edit';
 import { editBlockText, formatBlockText } from './text-block';
 import { editObject } from './object-edit';
@@ -118,6 +119,8 @@ export function describeOperation(op: EditOperation): string {
       return op.margins === null ? `Remove the crop from ${plural(op.pages.length, 'page')}` : `Crop ${plural(op.pages.length, 'page')}`;
     case 'bookmarks':
       return 'Edit bookmarks';
+    case 'links':
+      return 'Edit links';
     case 'edit-text':
     case 'edit-line':
     case 'edit-block':
@@ -426,6 +429,10 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const outcome = replaceText(doc, before.map((b) => normalizeAngle(b?.rotation ?? 0)), { find: op.find, replace: op.replace, matchCase: op.matchCase, wholeWord: op.wholeWord }, selection);
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: outcome.pages, warnings };
+    }
+    case 'links': {
+      writeLinks(doc, op.page, op.links);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [op.page], warnings };
     }
     case 'bookmarks': {
       writeBookmarks(doc, op.tree);

@@ -43,6 +43,7 @@ import { ColourDialog } from './ColourDialog';
 import { TransparencyDialog } from './TransparencyDialog';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
+import { LinksDialog } from './LinksDialog';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { WatermarkPickLayer, type PickSelection } from '../viewer/watermark-pick-layer';
@@ -115,8 +116,9 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
+  const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = modal !== null;
   const [dragging, setDragging] = useState(false);
@@ -876,6 +878,20 @@ export function App() {
     const current = viewerState?.currentPage ?? 1;
     void controller.edit(activeId, op, (r) => (page ?? keepPosition(current))(r));
   };
+  useEffect(() => {
+    if (modal?.kind !== 'links' || !activeDoc) {
+      setLinksPageSize(null);
+      return;
+    }
+    let live = true;
+    void activeDoc.session.getPageGeometry((viewerState?.currentPage ?? 1) - 1).then(
+      (g) => live && setLinksPageSize({ width: g.size.width, height: g.size.height }),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [modal?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const afterLast = (pages: number[]): number => (pages.length > 0 ? Math.max(...pages) : pageCount); // 0-based insertion index = last selected page number (1-based)
   const doDelete = (): void => {
     const pages = targetPages();
@@ -1017,6 +1033,7 @@ export function App() {
         onMerge={() => setModal({ kind: 'merge' })}
         onSplit={() => setModal({ kind: 'split' })}
         onCrop={() => setModal({ kind: 'crop' })}
+        onLinks={() => setModal({ kind: 'links' })}
         onResize={() => setModal({ kind: 'resize' })}
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
@@ -1470,6 +1487,22 @@ export function App() {
           onConfirm={(pages, margins) => {
             setModal(null);
             runEdit({ kind: 'crop', pages, margins });
+          }}
+        />
+      )}
+      {modal?.kind === 'links' && activeId && activeDoc && (
+        <LinksDialog
+          getBytes={() => activeDoc.edit?.bytes ?? null}
+          page={viewerState?.currentPage ?? 1}
+          pageCount={pageCount}
+          pageSize={linksPageSize}
+          editable={editable}
+          readOnlyReason={readOnlyReason}
+          onGoTo={(page) => view?.viewer.goToPage(page)}
+          onCancel={() => setModal(null)}
+          onConfirm={(page, links) => {
+            setModal(null);
+            runEdit({ kind: 'links', page, links });
           }}
         />
       )}
