@@ -8,6 +8,7 @@ import { makeError } from '../../shared/errors';
 import { analyzeDocument, type DocumentAnalysis } from './analyze';
 import { readBookmarks, type BookmarkTree } from './bookmarks';
 import { readLinks, type LinkInfo } from './links';
+import { readPageLabelRanges } from './page-labels';
 import { loadForEdit } from './analyze';
 import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
@@ -28,13 +29,14 @@ import { countMarkMatches, listPageMarks, type MarkListing, type MarkMatches } f
 import { findTextBoxes } from './text-find';
 import { flattenJobs, inspectTransparency, type FlattenJob, type TransparencyReport } from './transparency';
 import { applyOperation, mergeDocuments, splitDocument, type MergeInput, type SplitPart } from './operations';
-import type { EditOperation, EditOptions, EditProgress, EditResult } from './types';
+import type { PageLabelRange, EditOperation, EditOptions, EditProgress, EditResult } from './types';
 
 /** A job the engine can run. Everything in it can be copied between threads (structured clone). */
 export type EditTask =
   | { type: 'analyze'; bytes: Uint8Array }
   | { type: 'bookmarks'; bytes: Uint8Array }
   | { type: 'link-list'; bytes: Uint8Array; page: number }
+  | { type: 'page-label-list'; bytes: Uint8Array }
   | { type: 'text-runs'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'object-list'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'annotation-list'; bytes: Uint8Array }
@@ -116,6 +118,8 @@ export interface EditRunner {
   readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
   /** The links on one page (0-based). */
   listLinks(bytes: Uint8Array, page: number, options?: RunOptions): Promise<LinkInfo[]>;
+  /** The page label ranges the file defines (empty when it has none). */
+  listPageLabels(bytes: Uint8Array, options?: RunOptions): Promise<PageLabelRange[]>;
   apply(bytes: Uint8Array, operation: EditOperation, options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
   merge(inputs: MergeInput[], options?: RunOptions & Pick<EditOptions, 'now'>): Promise<EditResult>;
   split(bytes: Uint8Array, groups: number[][], options?: RunOptions & Pick<EditOptions, 'now'>): Promise<SplitPart[]>;
@@ -237,6 +241,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const doc = await cachedDoc(task.bytes, task.key);
       return countMarkMatches(doc, task.page, task.ids);
     }
+    case 'page-label-list': {
+      const loaded = await loadForEdit(task.bytes);
+      return readPageLabelRanges(loaded.doc);
+    }
     case 'link-list': {
       const loaded = await loadForEdit(task.bytes);
       return readLinks(loaded.doc, task.page);
@@ -339,6 +347,10 @@ export function createInlineRunner(): EditRunner {
     listAnnotations: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'annotation-list', bytes })) as AnnotationInfo[];
+    },
+    listPageLabels: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'page-label-list', bytes })) as PageLabelRange[];
     },
     listLinks: async (bytes, page, options) => {
       checkAborted(options?.signal);

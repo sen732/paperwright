@@ -44,6 +44,7 @@ import { TransparencyDialog } from './TransparencyDialog';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { LinksDialog } from './LinksDialog';
+import { PageLabelsDialog } from './PageLabelsDialog';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { WatermarkPickLayer, type PickSelection } from '../viewer/watermark-pick-layer';
@@ -116,7 +117,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
@@ -1034,6 +1035,7 @@ export function App() {
         onSplit={() => setModal({ kind: 'split' })}
         onCrop={() => setModal({ kind: 'crop' })}
         onLinks={() => setModal({ kind: 'links' })}
+        onPageLabels={() => setModal({ kind: 'page-labels' })}
         onResize={() => setModal({ kind: 'resize' })}
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
@@ -1487,6 +1489,20 @@ export function App() {
           onConfirm={(pages, margins) => {
             setModal(null);
             runEdit({ kind: 'crop', pages, margins });
+          }}
+        />
+      )}
+      {modal?.kind === 'page-labels' && activeId && activeDoc && (
+        <PageLabelsDialog
+          getBytes={() => activeDoc.edit?.bytes ?? null}
+          pageCount={pageCount}
+          currentPage={viewerState?.currentPage ?? 1}
+          editable={editable}
+          readOnlyReason={readOnlyReason}
+          onCancel={() => setModal(null)}
+          onConfirm={(ranges) => {
+            setModal(null);
+            runEdit({ kind: 'page-labels', ranges });
           }}
         />
       )}

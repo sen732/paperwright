@@ -47,6 +47,16 @@ export interface StampSpec {
   editable?: boolean;
 }
 
+/** One range of page labels: from page `from` (0-based) until the next range. */
+export interface PageLabelRange {
+  from: number;
+  /** D decimal, R / r roman, A / a letters, null for a label made of the prefix alone. */
+  style: 'D' | 'R' | 'r' | 'A' | 'a' | null;
+  prefix: string;
+  /** The number the first page of the range shows (1 or more). */
+  start: number;
+}
+
 /** One link on a page. `id` names a link that is already in the file; leave it out for a new one. */
 export interface LinkInput {
   id?: string;
@@ -129,6 +139,8 @@ export type EditOperation =
   /** Gives pages a new displayed size in points, either scaling the content to fit or leaving it as it is. */
   | { kind: 'bookmarks'; tree: BookmarkInput[] }
   /** Replaces the web and page links of one page (0-based) with this list. Links that do something else are left alone. */
+  /** Replaces all page labels. An empty list removes them. */
+  | { kind: 'page-labels'; ranges: PageLabelRange[] }
   | { kind: 'links'; page: number; links: LinkInput[] }
   | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
   | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string; mergeAt?: number }

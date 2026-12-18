@@ -18,6 +18,7 @@ import type { MergeInput, SplitPart } from '../../engine/edit/operations';
 import type { DocumentAnalysis } from '../../engine/edit/analyze';
 import type { BookmarkTree } from '../../engine/edit/bookmarks';
 import type { LinkInfo } from '../../engine/edit/links';
+import type { PageLabelRange } from '../../engine/edit/types';
 import type { TextRunListing } from '../../engine/edit/text-edit';
 import type { ObjectListing } from '../../engine/edit/object-edit';
 import type { AnnotationInfo } from '../../engine/edit/annotations';
@@ -162,6 +163,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
   }
 
+  listPageLabels(bytes: Uint8Array, options: RunOptions = {}): Promise<PageLabelRange[]> {
+    return this.submit({ type: 'page-label-list', bytes }, options) as Promise<PageLabelRange[]>;
+  }
+
   listLinks(bytes: Uint8Array, page: number, options: RunOptions = {}): Promise<LinkInfo[]> {
     return this.submit({ type: 'link-list', bytes, page }, options) as Promise<LinkInfo[]>;
   }
@@ -246,6 +251,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.listAnnotations(task.bytes, options);
       case 'measurement-list':
         return inline.listMeasurements(task.bytes, options);
+      case 'page-label-list':
+        return inline.listPageLabels(task.bytes, options);
       case 'link-list':
         return inline.listLinks(task.bytes, task.page, options);
       case 'bookmarks':

@@ -56,6 +56,7 @@ export interface PageToolbarProps {
   onSplit(): void;
   onCrop(): void;
   onLinks(): void;
+  onPageLabels(): void;
   onResize(): void;
   onHeaderFooter(): void;
   onPageNumbers(): void;
@@ -171,6 +172,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onLinks} title="Add, change or remove the web and page links on the current page">
           Links…
+        </button>
+        <button type="button" disabled={off} onClick={p.onPageLabels} title="Set the names readers show for pages, such as i, ii, iii or A-1">
+          Page labels…
         </button>
         <button type="button" disabled={off} onClick={p.onResize} title="Change the page size, scaling the content or not">
           Resize…
