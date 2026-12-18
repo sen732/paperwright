@@ -13,6 +13,7 @@ import { copyPagesInto } from './copy-pages';
 import { writeBookmarks } from './bookmarks';
 import { writeLinks } from './links';
 import { writePageLabelRanges } from './page-labels';
+import { addBackground, addImage } from './images';
 import { editLineText, editRunText } from './text-edit';
 import { editBlockText, formatBlockText } from './text-block';
 import { editObject } from './object-edit';
@@ -124,6 +125,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Edit links';
     case 'page-labels':
       return 'Edit page labels';
+    case 'add-image':
+      return 'Add picture';
+    case 'background':
+      return 'Set background';
     case 'edit-text':
     case 'edit-line':
     case 'edit-block':
@@ -432,6 +437,16 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const outcome = replaceText(doc, before.map((b) => normalizeAngle(b?.rotation ?? 0)), { find: op.find, replace: op.replace, matchCase: op.matchCase, wholeWord: op.wholeWord }, selection);
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: outcome.pages, warnings };
+    }
+    case 'add-image': {
+      if (!Number.isInteger(op.page) || op.page < 0 || op.page >= n) throw invalidSelection('that page does not exist');
+      await addImage(doc, op.page, op.spec);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [op.page], warnings };
+    }
+    case 'background': {
+      const selection = normalizeSelection(op.pages, n);
+      await addBackground(doc, selection, op.spec);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
     case 'page-labels': {
       writePageLabelRanges(doc, op.ranges);

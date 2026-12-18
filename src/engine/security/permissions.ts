@@ -26,6 +26,8 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   'insert-blank': { all: ['assemble'] },
   'insert-pages': { all: ['assemble'] },
   bookmarks: { any: ['assemble', 'modify'] },
+  'add-image': { any: ['modify'] },
+  background: { any: ['modify'] },
   'page-labels': { any: ['assemble', 'modify'] },
   links: { any: ['modify', 'annotate'] },
   extract: { all: ['copy', 'assemble'] },

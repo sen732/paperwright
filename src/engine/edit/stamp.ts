@@ -80,25 +80,25 @@ export function expandTokens(spec: StampSpec, index: number, total: number): str
 }
 
 /** A direct copy of a dictionary one level deep, so that adding to it cannot change pages that share the original. */
-function privateCopy(ctx: PDFContext, dict: PDFDict | undefined): PDFDict {
+export function privateCopy(ctx: PDFContext, dict: PDFDict | undefined): PDFDict {
   const copy = PDFDict.withContext(ctx);
   if (dict) for (const [k, v] of dict.entries()) copy.set(k, v);
   return copy;
 }
 
-function pageResources(ctx: PDFContext, page: PDFDict): PDFDict {
+export function pageResources(ctx: PDFContext, page: PDFDict): PDFDict {
   const resources = privateCopy(ctx, dictOf(ctx, page.get(N('Resources'))));
   page.set(N('Resources'), resources);
   return resources;
 }
 
-function subDict(ctx: PDFContext, resources: PDFDict, key: string): PDFDict {
+export function subDict(ctx: PDFContext, resources: PDFDict, key: string): PDFDict {
   const sub = privateCopy(ctx, dictOf(ctx, resources.get(N(key))));
   resources.set(N(key), sub);
   return sub;
 }
 
-function uniqueName(dict: PDFDict, prefix: string): PDFName {
+export function uniqueName(dict: PDFDict, prefix: string): PDFName {
   for (let i = 1; ; i++) {
     const name = N(`${prefix}${i}`);
     if (!dict.has(name)) return name;

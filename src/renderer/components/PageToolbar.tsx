@@ -56,6 +56,8 @@ export interface PageToolbarProps {
   onSplit(): void;
   onCrop(): void;
   onLinks(): void;
+  onAddPicture(): void;
+  onBackground(): void;
   onPageLabels(): void;
   onResize(): void;
   onHeaderFooter(): void;
@@ -175,6 +177,12 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onPageLabels} title="Set the names readers show for pages, such as i, ii, iii or A-1">
           Page labels…
+        </button>
+        <button type="button" disabled={off} onClick={p.onAddPicture} title="Put a PNG or JPEG picture on the current page">
+          Add picture…
+        </button>
+        <button type="button" disabled={off} onClick={p.onBackground} title="Give pages a colour or picture background">
+          Background…
         </button>
         <button type="button" disabled={off} onClick={p.onResize} title="Change the page size, scaling the content or not">
           Resize…

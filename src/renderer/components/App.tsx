@@ -44,6 +44,7 @@ import { TransparencyDialog } from './TransparencyDialog';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { LinksDialog } from './LinksDialog';
+import { AddPictureDialog, BackgroundDialog } from './ImageDialogs';
 import { PageLabelsDialog } from './PageLabelsDialog';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
@@ -117,7 +118,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
@@ -880,7 +881,7 @@ export function App() {
     void controller.edit(activeId, op, (r) => (page ?? keepPosition(current))(r));
   };
   useEffect(() => {
-    if (modal?.kind !== 'links' || !activeDoc) {
+    if ((modal?.kind !== 'links' && modal?.kind !== 'add-picture') || !activeDoc) {
       setLinksPageSize(null);
       return;
     }
@@ -1035,6 +1036,8 @@ export function App() {
         onSplit={() => setModal({ kind: 'split' })}
         onCrop={() => setModal({ kind: 'crop' })}
         onLinks={() => setModal({ kind: 'links' })}
+        onAddPicture={() => setModal({ kind: 'add-picture' })}
+        onBackground={() => setModal({ kind: 'background' })}
         onPageLabels={() => setModal({ kind: 'page-labels' })}
         onResize={() => setModal({ kind: 'resize' })}
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
@@ -1489,6 +1492,29 @@ export function App() {
           onConfirm={(pages, margins) => {
             setModal(null);
             runEdit({ kind: 'crop', pages, margins });
+          }}
+        />
+      )}
+      {modal?.kind === 'add-picture' && activeId && activeDoc && (
+        <AddPictureDialog
+          page={viewerState?.currentPage ?? 1}
+          pageSize={linksPageSize}
+          onCancel={() => setModal(null)}
+          onConfirm={(page, spec) => {
+            setModal(null);
+            runEdit({ kind: 'add-image', page, spec });
+          }}
+        />
+      )}
+      {modal?.kind === 'background' && activeId && activeDoc && (
+        <BackgroundDialog
+          pageCount={pageCount}
+          selected={targetPages().map((p) => p - 1)}
+          currentPage={viewerState?.currentPage ?? 1}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages, spec) => {
+            setModal(null);
+            runEdit({ kind: 'background', pages, spec });
           }}
         />
       )}

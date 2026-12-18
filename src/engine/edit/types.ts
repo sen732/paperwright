@@ -47,6 +47,36 @@ export interface StampSpec {
   editable?: boolean;
 }
 
+/** A picture file (PNG or JPEG). */
+export interface PictureInput {
+  format: 'png' | 'jpeg';
+  bytes: Uint8Array;
+}
+
+/** A picture to put on a page. Position and size are in points on the page as displayed, from its top-left corner. */
+export interface AddImageSpec {
+  image: PictureInput;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Clockwise degrees as displayed, around the centre of the picture. Default 0. */
+  rotation?: number;
+  /** Above 0 and up to 1. Default 1. */
+  opacity?: number;
+  /** Over the page's content (default) or under it. */
+  layer?: 'over' | 'under';
+}
+
+/** A background for pages: a flat colour, a picture, or a picture over a colour. It is drawn under the page's content. */
+export interface BackgroundSpec {
+  color?: { r: number; g: number; b: number };
+  image?: PictureInput;
+  /** cover: fills the page and crops the overflow; contain: shows the whole picture; stretch: distorts it to fit. Default cover. */
+  fit?: 'cover' | 'contain' | 'stretch';
+  opacity?: number;
+}
+
 /** One range of page labels: from page `from` (0-based) until the next range. */
 export interface PageLabelRange {
   from: number;
@@ -139,6 +169,10 @@ export type EditOperation =
   /** Gives pages a new displayed size in points, either scaling the content to fit or leaving it as it is. */
   | { kind: 'bookmarks'; tree: BookmarkInput[] }
   /** Replaces the web and page links of one page (0-based) with this list. Links that do something else are left alone. */
+  /** Puts a picture on a page. */
+  | { kind: 'add-image'; page: number; spec: AddImageSpec }
+  /** Gives pages a background drawn under their content. */
+  | { kind: 'background'; pages: number[]; spec: BackgroundSpec }
   /** Replaces all page labels. An empty list removes them. */
   | { kind: 'page-labels'; ranges: PageLabelRange[] }
   | { kind: 'links'; page: number; links: LinkInput[] }
