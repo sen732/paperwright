@@ -1896,6 +1896,11 @@ export function App() {
             if (!r.ok) return r.canceled ? [] : [r.message || 'The files could not be saved.'];
             return [`Saved ${r.names.length} file${r.names.length === 1 ? '' : 's'}.`, ...r.notes];
           }}
+          saved={prefs.workflows}
+          onChangeSaved={async (list) => {
+            await prefsClient.set({ workflows: list });
+            if (prefsClient.problem) throw new Error(prefsClient.problem);
+          }}
           onClose={() => setModal(null)}
         />
       )}

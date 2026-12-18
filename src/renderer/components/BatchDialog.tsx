@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { SIMPLE_WORKFLOWS, type BatchFile, type BatchProgress, type BatchResult, type BatesBatchParams, type BatesIndexRow, type SimpleWorkflow } from '../../engine/edit';
+import { MAX_SAVED_WORKFLOWS, type SavedWorkflow } from '../../shared/preferences';
 import { Dialog } from './Dialog';
 
 export type BatchChoice = { workflow: 'bates'; params: BatesBatchParams } | { workflow: SimpleWorkflow };
@@ -20,6 +21,9 @@ export function BatchDialog(props: {
   pick(): Promise<{ files: BatchFile[]; problems: string[] }>;
   run(files: BatchFile[], choice: BatchChoice, signal: AbortSignal, onProgress: (p: BatchProgress) => void): Promise<BatchRun>;
   save(items: Array<{ name: string; bytes: Uint8Array }>): Promise<string[]>;
+  /** Workflows saved by name, and the way to store a new list of them. */
+  saved: SavedWorkflow[];
+  onChangeSaved(list: SavedWorkflow[]): Promise<void>;
   onClose(): void;
 }) {
   const [files, setFiles] = useState<BatchFile[]>([]);
@@ -36,6 +40,8 @@ export function BatchDialog(props: {
   const [run, setRun] = useState<BatchRun | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const [workflowName, setWorkflowName] = useState('');
+  const [chosenSaved, setChosenSaved] = useState('');
 
   const num = (t: string): number | undefined => (t.trim() === '' ? undefined : Number(t));
   const batesError = (): string | null => {
@@ -105,6 +111,49 @@ export function BatchDialog(props: {
       setBusy(false);
       setProgress(null);
       abort.current = null;
+    }
+  };
+
+  const known = (id: string): boolean => id === 'bates' || id in SIMPLE_WORKFLOWS;
+  const snapshot = (name: string): SavedWorkflow => ({ name, workflow, prefix, suffix, digits, start, mode, from, to });
+  const saveCurrent = async (): Promise<void> => {
+    const name = workflowName.trim();
+    if (name === '' || problem !== null) return;
+    const others = props.saved.filter((w) => w.name.toLowerCase() !== name.toLowerCase());
+    if (others.length >= MAX_SAVED_WORKFLOWS) return setNotes([`At most ${MAX_SAVED_WORKFLOWS} workflows can be saved. Delete one first.`]);
+    try {
+      await props.onChangeSaved([...others, snapshot(name)]);
+      setChosenSaved(name);
+      setNotes([`Saved the workflow “${name}”.`]);
+    } catch (e) {
+      setNotes([e instanceof Error ? e.message : 'The workflow could not be saved.']);
+    }
+  };
+  const useSaved = (name: string): void => {
+    setChosenSaved(name);
+    const w = props.saved.find((s) => s.name === name);
+    if (!w) return;
+    if (!known(w.workflow)) return setNotes([`“${w.name}” uses a workflow this version of Paperwright does not have, so it cannot be run.`]);
+    setWorkflow(w.workflow as 'bates' | SimpleWorkflow);
+    setPrefix(w.prefix);
+    setSuffix(w.suffix);
+    setDigits(w.digits);
+    setStart(w.start);
+    setMode(w.mode);
+    setFrom(w.from);
+    setTo(w.to);
+    setWorkflowName(w.name);
+    setRun(null);
+    setNotes([]);
+  };
+  const deleteSaved = async (): Promise<void> => {
+    if (chosenSaved === '') return;
+    try {
+      await props.onChangeSaved(props.saved.filter((w) => w.name !== chosenSaved));
+      setNotes([`Deleted the workflow “${chosenSaved}”.`]);
+      setChosenSaved('');
+    } catch (e) {
+      setNotes([e instanceof Error ? e.message : 'The workflow could not be deleted.']);
     }
   };
 
@@ -213,6 +262,18 @@ export function BatchDialog(props: {
             </label>
           </fieldset>
         )}
+        <fieldset disabled={busy} data-testid="batch-saved" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <legend>Saved workflows</legend>
+          <select aria-label="Saved workflows" data-testid="batch-saved-list" value={chosenSaved} onChange={(e) => useSaved(e.target.value)}>
+            <option value="">{props.saved.length === 0 ? 'None saved yet' : 'Choose a saved workflow…'}</option>
+            {props.saved.map((w) => (
+              <option key={w.name} value={w.name}>{w.name}</option>
+            ))}
+          </select>
+          <button type="button" data-testid="batch-saved-delete" disabled={chosenSaved === ''} onClick={() => void deleteSaved()}>Delete</button>
+          <input aria-label="Name for this workflow" data-testid="batch-saved-name" value={workflowName} placeholder="Name" maxLength={60} onChange={(e) => setWorkflowName(e.target.value)} />
+          <button type="button" data-testid="batch-saved-save" disabled={workflowName.trim() === '' || problem !== null} onClick={() => void saveCurrent()}>Save current settings</button>
+        </fieldset>
         {problem && <div role="alert" data-testid="batch-problem">{problem}</div>}
         {progress && (
           <div data-testid="batch-progress" aria-live="polite">

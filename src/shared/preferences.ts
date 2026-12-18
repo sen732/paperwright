@@ -17,6 +17,22 @@ export const SCALE_MAX = 2;
 export const PANEL_MIN = 120;
 export const PANEL_MAX = 640;
 
+/** A batch workflow the reader saved under a name: which workflow, and the numbering form's values when it is Bates numbering. */
+export interface SavedWorkflow {
+  name: string;
+  /** `bates` or the id of a simple workflow. An id this version does not know is kept but cannot be run. */
+  workflow: string;
+  prefix: string;
+  suffix: string;
+  digits: string;
+  start: string;
+  mode: 'continuous' | 'restart';
+  from: string;
+  to: string;
+}
+
+export const MAX_SAVED_WORKFLOWS = 30;
+
 export interface Preferences {
   theme: ThemeChoice;
   /** Higher contrast colours and stronger outlines. `system` follows the operating system's setting. */
@@ -39,6 +55,8 @@ export interface Preferences {
   keepBackup: boolean;
   /** Name attached to comments. */
   author: string;
+  /** Batch workflows saved by name. */
+  workflows: SavedWorkflow[];
 }
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -53,12 +71,31 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   restoreSession: false,
   keepBackup: false,
   author: 'Reviewer',
+  workflows: [],
 };
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 function clamp(n: unknown, min: number, max: number, fallback: number): number {
   return typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+function sanitizeWorkflows(input: unknown, fallback: SavedWorkflow[]): SavedWorkflow[] {
+  if (!Array.isArray(input)) return fallback;
+  const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, '').slice(0, max) : '');
+  const out: SavedWorkflow[] = [];
+  const seen = new Set<string>();
+  for (const item of input) {
+    if (out.length >= MAX_SAVED_WORKFLOWS) break;
+    if (typeof item !== 'object' || item === null) continue;
+    const o = item as Record<string, unknown>;
+    const name = text(o.name, 60).trim();
+    const workflow = typeof o.workflow === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(o.workflow) ? o.workflow : '';
+    if (name === '' || workflow === '' || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push({ name, workflow, prefix: text(o.prefix, 40), suffix: text(o.suffix, 40), digits: text(o.digits, 3), start: text(o.start, 12), mode: o.mode === 'restart' ? 'restart' : 'continuous', from: text(o.from, 9), to: text(o.to, 9) });
+  }
+  return out;
 }
 
 /** Takes anything (a parsed file, a request from the window) and returns a complete, valid record. Unknown keys are dropped. */
@@ -79,6 +116,7 @@ export function sanitizePreferences(input: unknown, base: Readonly<Preferences> 
     restoreSession: bool(o.restoreSession, base.restoreSession),
     keepBackup: bool(o.keepBackup, base.keepBackup),
     author: author || base.author,
+    workflows: 'workflows' in o ? sanitizeWorkflows(o.workflows, base.workflows) : base.workflows,
   };
 }
 
