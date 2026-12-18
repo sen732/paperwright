@@ -203,7 +203,9 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, summary:
 
 
 /* --- page editing --- */
-.pw-pagebar { border-top: 1px solid var(--border); }
+.pw-pagebar { border-top: 1px solid var(--border); gap: 4px 10px; }
+.pw-pagebar .pw-group { gap: 3px; }
+.pw-pagebar button { padding: 4px 7px; }
 .pw-selection-label { color: var(--text-dim); min-width: 8em; }
 .pw-dirty { color: var(--warn); }
 .pw-readonly { background: var(--warn-bg); }

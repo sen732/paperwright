@@ -135,7 +135,7 @@ export function SearchPanel(props: SearchPanelProps) {
               <legend>Only pages with these annotations</legend>
               {ANNOTATION_FILTER_TYPES.map((t) => (
                 <label key={t} style={{ display: 'inline-block', marginRight: 8 }}>
-                  <input type="checkbox" data-testid={`filter-annot-${t}`} checked={kinds.includes(t)} onChange={(e) => setKinds((cur) => (e.target.checked ? [...cur, t] : cur.filter((k) => k !== t)))} /> {t === 'Text' ? 'Note' : t === 'Widget' ? 'Form field' : t}
+                  <input type="checkbox" aria-label={`Filter pages with ${t === 'Text' ? 'note' : t === 'Widget' ? 'form field' : t} annotations`} data-testid={`filter-annot-${t}`} checked={kinds.includes(t)} onChange={(e) => setKinds((cur) => (e.target.checked ? [...cur, t] : cur.filter((k) => k !== t)))} /> {t === 'Text' ? 'Note' : t === 'Widget' ? 'Form field' : t}
                 </label>
               ))}
             </fieldset>
