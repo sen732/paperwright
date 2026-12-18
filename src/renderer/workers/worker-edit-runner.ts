@@ -18,6 +18,7 @@ import type { MergeInput, SplitPart } from '../../engine/edit/operations';
 import type { DocumentAnalysis } from '../../engine/edit/analyze';
 import type { BookmarkTree } from '../../engine/edit/bookmarks';
 import type { LinkInfo } from '../../engine/edit/links';
+import type { PortfolioInfo } from '../../engine/edit/portfolio';
 import type { PageLabelRange } from '../../engine/edit/types';
 import type { TextRunListing } from '../../engine/edit/text-edit';
 import type { ObjectListing } from '../../engine/edit/object-edit';
@@ -163,6 +164,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'annotation-list', bytes }, options) as Promise<AnnotationInfo[]>;
   }
 
+  readPortfolio(bytes: Uint8Array, options: RunOptions = {}): Promise<PortfolioInfo> {
+    return this.submit({ type: 'portfolio', bytes }, options) as Promise<PortfolioInfo>;
+  }
+
   listPageLabels(bytes: Uint8Array, options: RunOptions = {}): Promise<PageLabelRange[]> {
     return this.submit({ type: 'page-label-list', bytes }, options) as Promise<PageLabelRange[]>;
   }
@@ -251,6 +256,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.listAnnotations(task.bytes, options);
       case 'measurement-list':
         return inline.listMeasurements(task.bytes, options);
+      case 'portfolio':
+        return inline.readPortfolio(task.bytes, options);
       case 'page-label-list':
         return inline.listPageLabels(task.bytes, options);
       case 'link-list':

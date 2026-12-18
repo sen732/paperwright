@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AttachmentInfo } from '../../engine/edit';
+import type { AttachmentInfo, PortfolioInfo } from '../../engine/edit';
 import { Dialog } from './Dialog';
 
 const size = (n: number | null): string => (n === null ? '—' : n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -16,12 +16,15 @@ function shownDate(pdfDate: string | null): string {
  */
 export function AttachmentsDialog(props: {
   list(): Promise<AttachmentInfo[]>;
+  /** Reads how the file presents itself as a portfolio, when it does. */
+  portfolio?(): Promise<PortfolioInfo>;
   add(): Promise<string[]>;
   extract(ids: string[]): Promise<string[]>;
   remove(ids: string[]): Promise<boolean>;
   onClose(): void;
 }) {
   const [items, setItems] = useState<AttachmentInfo[] | null>(null);
+  const [portfolio, setPortfolio] = useState<PortfolioInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState<string | null>(null);
@@ -33,8 +36,10 @@ export function AttachmentsDialog(props: {
     const mine = ++seq.current;
     try {
       const l = await props.list();
+      const p = props.portfolio ? await props.portfolio().catch(() => null) : null;
       if (mine !== seq.current) return;
       setItems(l);
+      setPortfolio(p?.isPortfolio ? p : null);
       setFailed(null);
       setPicked((p) => new Set([...p].filter((id) => l.some((a) => a.id === id))));
       setFocus((f) => (f && l.some((a) => a.id === f) ? f : null));
@@ -58,6 +63,7 @@ export function AttachmentsDialog(props: {
       await refresh();
     }
   };
+  const columns = (portfolio?.fields ?? []).filter((f) => f.visible && !['F', 'Desc', 'Size', 'CreationDate', 'ModDate', 'CompressedSize'].includes(f.key));
   const chosen = (items ?? []).filter((a) => picked.has(a.id));
   const detail = (items ?? []).find((a) => a.id === focus) ?? null;
   const toggle = (id: string): void =>
@@ -70,6 +76,12 @@ export function AttachmentsDialog(props: {
   return (
     <Dialog title="Attachments" testId="attachments-dialog" onCancel={props.onClose} actions={<button type="button" data-autofocus onClick={props.onClose}>Close</button>}>
       <div style={{ maxHeight: '70vh', overflow: 'auto', minWidth: '34em' }}>
+        {portfolio && (
+          <p data-testid="attachments-portfolio" role="note">
+            This PDF is a <strong>portfolio</strong>: its content is the files below{portfolio.view === 'tile' ? ' (a portfolio reader shows them as tiles)' : portfolio.view === 'hidden' ? ' (a portfolio reader hides the list)' : ''}.
+            {portfolio.initial ? ` A portfolio reader opens “${portfolio.initial}” first.` : ''} Paperwright lists the files with their columns and saves them; it does not create portfolios.
+          </p>
+        )}
         <p className="pw-hint">Files stored inside this PDF. Paperwright never opens or runs them; “Save…” writes the bytes to a place you choose.</p>
         {failed && <p data-testid="attachments-failed">{failed}</p>}
         {!items && !failed && <p className="pw-hint">Reading the attachments…</p>}
@@ -83,6 +95,9 @@ export function AttachmentsDialog(props: {
                 <th scope="col" style={{ textAlign: 'right' }}>Size</th>
                 <th scope="col" style={{ textAlign: 'left' }}>Where</th>
                 <th scope="col" style={{ textAlign: 'left' }}>Modified</th>
+                {columns.map((f) => (
+                  <th key={f.key} scope="col" style={{ textAlign: 'left' }} data-testid="portfolio-column">{f.name}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -99,6 +114,9 @@ export function AttachmentsDialog(props: {
                   <td style={{ textAlign: 'right' }}>{size(a.actualSize ?? a.declaredSize)}</td>
                   <td>{a.source === 'document' ? 'Document' : `Page ${a.page}`}</td>
                   <td>{shownDate(a.modified)}</td>
+                  {columns.map((f) => (
+                    <td key={f.key}>{portfolio?.values[a.id]?.[f.key] ?? ''}</td>
+                  ))}
                 </tr>
               ))}
             </tbody>
@@ -122,6 +140,11 @@ export function AttachmentsDialog(props: {
         )}
         <div style={{ display: 'flex', gap: '0.5em', marginTop: '0.8em', flexWrap: 'wrap' }}>
           <button type="button" disabled={busy} data-testid="attachments-add" onClick={() => void run(props.add)}>Add file…</button>
+          {items && items.length > 1 && (
+            <button type="button" disabled={busy} data-testid="attachments-select-all" onClick={() => setPicked(picked.size === items.length ? new Set() : new Set(items.map((a) => a.id)))}>
+              {picked.size === items.length ? 'Select none' : 'Select all'}
+            </button>
+          )}
           <button type="button" disabled={busy || chosen.length === 0} data-testid="attachments-save" onClick={() => void run(() => props.extract(chosen.map((a) => a.id)))}>
             Save{chosen.length > 1 ? ` ${chosen.length} files` : ''}…
           </button>

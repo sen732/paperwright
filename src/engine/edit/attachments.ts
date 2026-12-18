@@ -164,6 +164,11 @@ function describe(doc: PDFDocument, e: Entry, index: number): AttachmentInfo {
   };
 }
 
+/** The file specification of every attachment, by the same id `listAttachments` gives it. */
+export function attachmentSpecs(doc: PDFDocument): Array<{ id: string; key: string; spec: PDFDict }> {
+  return entries(doc).map((e, i) => ({ id: idOf(e, i), key: e.key, spec: e.specDict }));
+}
+
 export function listAttachments(doc: PDFDocument): AttachmentInfo[] {
   return entries(doc).map((e, i) => describe(doc, e, i));
 }

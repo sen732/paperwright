@@ -2082,6 +2082,11 @@ export function App() {
             if (!bytes) throw new Error('The document is not ready.');
             return defaultEditRunner().listAttachments(bytes);
           }}
+          portfolio={async () => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            return defaultEditRunner().readPortfolio(bytes);
+          }}
           add={async () => {
             const api = window.paperwright;
             if (!api) throw new Error('Files can only be attached in the desktop app.');
