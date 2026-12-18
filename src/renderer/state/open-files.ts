@@ -3,7 +3,7 @@
  * documents, reporting per-file failures without aborting the rest.
  */
 
-import { EditSession } from '../../engine/edit';
+import { EditSession, defaultEditRunner } from '../../engine/edit';
 import type { PdfEngine } from '../../engine/pdf/engine';
 import { PaperwrightError, classifyPdfError, USER_MESSAGES } from '../../shared/errors';
 import { assertPdfBytes } from '../../shared/pdf-bytes';
@@ -70,6 +70,8 @@ export interface OpenFileInput {
   unsaved?: boolean;
   /** It may only be saved with Save As (its original is gone or was changed by something else). */
   saveAsOnly?: boolean;
+  /** The bytes are a repaired copy of a damaged file (set by the repair path itself, so a repair is tried only once). */
+  repaired?: boolean;
 }
 
 export interface OpenFailure {
@@ -80,6 +82,23 @@ export interface OpenFailure {
 export interface OpenFilesOutcome {
   opened: string[];
   failures: OpenFailure[];
+}
+
+/**
+ * A file that cannot be read as it is: rebuild it from the objects found in it and open the result as a repaired copy. The
+ * original file is never changed: the copy is unsaved from the start and can only be saved with Save As. Returns undefined when
+ * nothing can be repaired, so the caller reports the original problem.
+ */
+async function tryRepair(engine: PdfEngine, store: DocumentStore, file: OpenFileInput, extra: Parameters<typeof openFileBytes>[3]): Promise<OpenFailure | null | undefined> {
+  if (file.repaired) return undefined;
+  const salvaged = await defaultEditRunner().salvage(file.data).catch(() => null);
+  if (!salvaged) return undefined;
+  const failure = await openFileBytes(engine, store, { ...file, data: salvaged.bytes, unsaved: true, saveAsOnly: true, repaired: true }, extra);
+  if (failure) return undefined;
+  const r = salvaged.report;
+  const how = r.root === 'pages' ? 'The page tree was missing, so the pages were collected one by one; sizes or fonts that the old tree shared between pages may be missing.' : r.root === 'catalog' ? 'The document\'s table of contents was missing and was found by searching the file.' : 'The file\'s index was damaged and was rebuilt.';
+  store.setNotice(`${file.name} was damaged and could not be opened as it is. Paperwright rebuilt it: ${r.pages} page${r.pages === 1 ? '' : 's'} recovered, ${r.objects} objects${r.lost > 0 ? `, ${r.lost} damaged object${r.lost === 1 ? '' : 's'} could not be read` : ''}. ${how} The original file has not been changed; use Save As to keep the repaired copy.`);
+  return null;
 }
 
 export async function openFileBytes(
@@ -96,6 +115,10 @@ export async function openFileBytes(
       session = await engine.open(file.data);
     } catch (error) {
       const code = (error instanceof PaperwrightError ? error : classifyPdfError(error)).code;
+      if (code === 'invalid-pdf') {
+        const repaired = await tryRepair(engine, store, file, extra);
+        if (repaired !== undefined) return repaired;
+      }
       if ((code !== 'password-required' && code !== 'incorrect-password') || !askPassword) throw error;
       return await openProtected(engine, store, file);
     }
@@ -104,7 +127,14 @@ export async function openFileBytes(
       let edit: EditSession | null = null;
       try {
         edit = await EditSession.open(file.data, file.unsaved ? { startUnsaved: true } : {});
-      } catch {
+      } catch (error) {
+        if (error instanceof PaperwrightError && error.code === 'invalid-pdf') {
+          const repaired = await tryRepair(engine, store, file, extra);
+          if (repaired !== undefined) {
+            await session.destroy();
+            return repaired;
+          }
+        }
         edit = null; // viewing still works; editing is simply unavailable
       }
       const addedId = session.id;

@@ -10,6 +10,7 @@ import { readBookmarks, type BookmarkTree } from './bookmarks';
 import { readLinks, type LinkInfo } from './links';
 import { readPageLabelRanges } from './page-labels';
 import { readPortfolio, type PortfolioInfo } from './portfolio';
+import { salvageDocument, type Salvaged } from './salvage';
 import { loadForEdit } from './analyze';
 import { listPageText, type TextRunListing } from './text-edit';
 import { listPageObjects, type ObjectListing } from './object-edit';
@@ -39,6 +40,7 @@ export type EditTask =
   | { type: 'link-list'; bytes: Uint8Array; page: number }
   | { type: 'page-label-list'; bytes: Uint8Array }
   | { type: 'portfolio'; bytes: Uint8Array }
+  | { type: 'salvage'; bytes: Uint8Array }
   | { type: 'text-runs'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'object-list'; bytes: Uint8Array; pages: number[]; key: string }
   | { type: 'annotation-list'; bytes: Uint8Array }
@@ -120,6 +122,8 @@ export interface EditRunner {
   readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
   /** The links on one page (0-based). */
   listLinks(bytes: Uint8Array, page: number, options?: RunOptions): Promise<LinkInfo[]>;
+  /** Rebuilds a damaged file from the objects found in it; null when nothing usable can be recovered. The input is not changed. */
+  salvage(bytes: Uint8Array, options?: RunOptions): Promise<Salvaged | null>;
   /** Whether the file is a PDF portfolio, and how it presents its files. */
   readPortfolio(bytes: Uint8Array, options?: RunOptions): Promise<PortfolioInfo>;
   /** The page label ranges the file defines (empty when it has none). */
@@ -245,6 +249,8 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const doc = await cachedDoc(task.bytes, task.key);
       return countMarkMatches(doc, task.page, task.ids);
     }
+    case 'salvage':
+      return salvageDocument(task.bytes);
     case 'portfolio': {
       const loaded = await loadForEdit(task.bytes);
       return readPortfolio(loaded.doc);
@@ -355,6 +361,10 @@ export function createInlineRunner(): EditRunner {
     listAnnotations: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'annotation-list', bytes })) as AnnotationInfo[];
+    },
+    salvage: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'salvage', bytes })) as Salvaged | null;
     },
     readPortfolio: async (bytes, options) => {
       checkAborted(options?.signal);
