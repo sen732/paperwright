@@ -71,6 +71,71 @@ describe('format bar', () => {
     }
   });
 
+  it('the size box changes the whole paragraph and the typeface list changes its family; undo, redo and save agree', async () => {
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      const file = writeDoc('format-size.pdf', await buildPdf([{ content, fonts: [helvetica()] }]));
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await button(page, 'Edit text').click();
+      await box(page).waitFor();
+      await box(page).click();
+      await page.getByLabel('Edit text').waitFor();
+      // Moving to the size box does not end the edit.
+      const size = page.getByLabel('Font size');
+      assert.equal(await size.inputValue(), '12');
+      await size.fill('16');
+      await size.press('Enter');
+      await expectDirty(page, true);
+      await page.waitForFunction(() => document.querySelectorAll('.pw-edittext').length === 0);
+      await box(page).waitFor();
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const saved = await onDisk(file);
+      await assertValidPdf(saved, 1, 'resized');
+      const doc = await PDFDocument.load(saved);
+      const leaf = doc.getPages()[0]!.node;
+      const sizes = readPageText(doc.context, leaf, pageContentStreams(doc.context, leaf)).runs.filter((r) => r.text !== '').map((r) => r.fontSize);
+      assert.ok(sizes.length > 0 && sizes.every((v) => Math.abs(v - 16) < 1e-6), JSON.stringify(sizes));
+      assert.equal(listPageText(doc, 0, 0).blocks.length, 1);
+      assert.equal(listPageText(doc, 0, 0).blocks[0]!.text, TEXT);
+
+      await box(page).click();
+      await page.getByLabel('Edit text').waitFor();
+      assert.equal(await page.getByLabel('Font size').inputValue(), '16');
+      await page.getByLabel('Typeface').selectOption('times');
+      await page.waitForFunction(() => document.querySelectorAll('.pw-edittext').length === 0);
+      await button(page, 'Undo').click();
+      await button(page, 'Redo').click();
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      assert.ok((await runs(file)).every((r) => r.font === 'Times-Roman'), JSON.stringify(await runs(file)));
+      await assertValidPdf(await onDisk(file), 1, 'times');
+      // Line spacing and character spacing.
+      await box(page).click();
+      await page.getByLabel('Edit text').waitFor();
+      await page.getByLabel('Line spacing').selectOption('1.5');
+      await page.waitForFunction(() => document.querySelectorAll('.pw-edittext').length === 0);
+      await box(page).click();
+      await page.getByLabel('Edit text').waitFor();
+      await page.getByLabel('Character spacing').fill('0.5');
+      await page.getByLabel('Character spacing').press('Tab');
+      await page.waitForFunction(() => document.querySelectorAll('.pw-edittext').length === 0);
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const spaced = await PDFDocument.load(await onDisk(file));
+      const sleaf = spaced.getPages()[0]!.node;
+      const rows2 = readPageText(spaced.context, sleaf, pageContentStreams(spaced.context, sleaf)).runs.filter((r) => r.text.trim() !== '');
+      assert.ok(rows2.every((r) => Math.abs(r.spacing.tc - 0.5) < 1e-6));
+      const bases = [...new Set(rows2.map((r) => Math.round(r.matrix[5] * 10) / 10))].sort((x, y) => y - x);
+      assert.ok(bases.length >= 2 && Math.abs(bases[0]! - bases[1]! - 14.4 * (16 / 12) * 1.5) < 0.2, JSON.stringify(bases));
+      assert.equal(listPageText(spaced, 0, 0).blocks.length, 1);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('a typed change must be applied before formatting; nothing is changed meanwhile', async () => {
     const { app, page, bridge } = await openEditorApp();
     try {

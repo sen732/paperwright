@@ -265,6 +265,8 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, summary:
 .pw-formatbar { position: absolute; z-index: 6; display: flex; gap: 4px; align-items: center; padding: 3px 4px; background: #fff; border: 1px solid #c7cdd6; border-radius: 6px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); pointer-events: auto; }
 .pw-formatbar button { min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid #c7cdd6; border-radius: 4px; background: #f6f7f9; cursor: pointer; font: 600 13px system-ui, sans-serif; }
 .pw-formatbar button.pw-fmt-italic { font-style: italic; font-weight: 400; }
+.pw-formatbar .pw-fmt-size { width: 56px; height: 24px; border: 1px solid #c7cdd6; border-radius: 4px; font: 13px system-ui, sans-serif; }
+.pw-formatbar .pw-fmt-family { height: 26px; border: 1px solid #c7cdd6; border-radius: 4px; font: 13px system-ui, sans-serif; }
 .pw-formatbar button.pw-fmt-swatch { min-width: 20px; width: 20px; padding: 0; border-radius: 50%; }
 .pw-formatbar button:hover { border-color: #3b82f6; }
 

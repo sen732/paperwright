@@ -30,9 +30,12 @@ interface Style {
   size: number;
   /** The colour as the operator that sets it: "1 0 0 rg". */
   fill: string;
-  /** What a run in this style reads back as: the font object (or resource) and the colour. */
+  /** The colour as a run reads it back ("rg 1 0 0"). */
+  colour: string;
+  /** What a run in this style reads back as: the font object (or resource), the colour and the size. */
   key: string;
 }
+const styleKeyOf = (font: TextFont, resource: string, colour: string, size: number): string => `${font.ref ?? resource}|${colour}|${fmt(size)}`;
 interface Char {
   ch: string;
   style: number;
@@ -89,6 +92,14 @@ export interface FormatChange {
   color?: { r: number; g: number; b: number };
   bold?: boolean;
   italic?: boolean;
+  /** The size (the font size operand, in points) for the whole paragraph. Partial sizes would leave a paragraph that mixes sizes, which cannot be edited afterwards. */
+  size?: number;
+  /** Another typeface family: one of the three standard families (not embedded; the characters must exist in it). */
+  family?: 'helvetica' | 'times' | 'courier';
+  /** A multiple of the paragraph's present line spacing (0.5 to 4), for the whole paragraph. */
+  lineSpacing?: number;
+  /** The space added after every character (the text state's Tc), in points of text space (-5 to 50), for the whole paragraph. */
+  charSpacing?: number;
 }
 
 export interface MixedRequest {
@@ -153,6 +164,36 @@ function variantFont(doc: PDFDocument, leaf: PDFDict, base: TextFont, baseResour
   throw refuse(`the document has no ${bold ? 'bold ' : ''}${italic ? 'italic ' : ''}${bold || italic ? 'version' : 'regular version'} of the font “${base.baseFont}” to use (a font that is only partly included in the file cannot be styled)`);
 }
 
+/** One of the three standard families, in the weight and slant asked for: a font the page already has or the standard font added to the page. */
+function familyFont(doc: PDFDocument, leaf: PDFDict, family: 'helvetica' | 'times' | 'courier', bold: boolean, italic: boolean): { font: TextFont; resource: string } {
+  const ctx = doc.context;
+  const entry = STANDARD.find((e) => e.test.test(family));
+  if (!entry) throw refuse('that typeface is not available');
+  const baseName = entry.names[(bold ? 1 : 0) + (italic ? 2 : 0)] as string;
+  const resources = ctx.lookup(leaf.get(PDFName.of('Resources')));
+  if (!(resources instanceof PDFDict)) throw refuse('the page has no font resources to add the typeface to');
+  let fonts = ctx.lookup(resources.get(PDFName.of('Font')));
+  if (!(fonts instanceof PDFDict)) {
+    fonts = ctx.obj({});
+    resources.set(PDFName.of('Font'), fonts);
+  }
+  // A standard font of that name that the page already has (not an embedded one that merely has the name).
+  for (const [name, value] of (fonts as PDFDict).entries()) {
+    try {
+      const f = loadFont(ctx, value);
+      if (f.standardUnembedded && f.baseFont === baseName) return { font: f, resource: name.decodeText() };
+    } catch {
+      // not a usable font: ignore
+    }
+  }
+  const dict = ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: baseName, Encoding: 'WinAnsiEncoding' });
+  const ref: PDFRef = ctx.register(dict);
+  let n = 1;
+  while ((fonts as PDFDict).has(PDFName.of(`PWT${n}`))) n++;
+  (fonts as PDFDict).set(PDFName.of(`PWT${n}`), ref);
+  return { font: loadFont(ctx, ref), resource: `PWT${n}` };
+}
+
 export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRequest, session: TextEditSession, block: TextRun[][]): { warnings: EditWarning[] } {
   const ctx = doc.context;
   const page = session.page;
@@ -167,7 +208,8 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     const key = styleKey(r);
     if (idOf.has(key)) continue;
     idOf.set(key, styles.length);
-    styles.push({ id: styles.length, font: r.font, resource: r.fontResource, size: r.fontSize, fill: fillOperator(r), key: `${r.font.ref ?? r.fontResource}|${r.style.split('|')[2]}` });
+    const colour = r.style.split('|')[2] ?? '';
+    styles.push({ id: styles.length, font: r.font, resource: r.fontResource, size: r.fontSize, fill: fillOperator(r), colour, key: styleKeyOf(r.font, r.fontResource, colour, r.fontSize) });
   }
   const styleOf = (r: TextRun): number => idOf.get(styleKey(r)) as number;
   const mainKey = dominantKey(runs) as string;
@@ -175,6 +217,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   const scale = Math.abs(reference.matrix[0]);
   const unit = reference.fontSize * scale;
   const { tc, tw, tz } = reference.spacing;
+  const tcUsed = request.format?.charSpacing ?? tc;
 
   // The paragraph as styled characters, in the same form paragraphText gives the editor.
   const lineChars: Char[][] = block.map((line) => {
@@ -247,7 +290,13 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   const change = request.format;
   if (change) {
     if (!(change.from >= 0 && change.to > change.from && change.to <= newText.length)) throw refuse('nothing is selected to format');
-    if (change.color === undefined && change.bold === undefined && change.italic === undefined) throw refuse('no formatting was asked for');
+    if (change.color === undefined && change.bold === undefined && change.italic === undefined && change.size === undefined && change.family === undefined && change.lineSpacing === undefined && change.charSpacing === undefined) throw refuse('no formatting was asked for');
+    if (change.size !== undefined && (!Number.isFinite(change.size) || change.size < 1 || change.size > 400)) throw refuse('the size must be between 1 and 400 points');
+    if (change.lineSpacing !== undefined && !(Number.isFinite(change.lineSpacing) && change.lineSpacing >= 0.5 && change.lineSpacing <= 4)) throw refuse('the line spacing must be between 0.5 and 4 times the present spacing');
+    if (change.charSpacing !== undefined && !(Number.isFinite(change.charSpacing) && change.charSpacing >= -5 && change.charSpacing <= 50)) throw refuse('the character spacing must be between -5 and 50 points');
+    if (change.size !== undefined || change.lineSpacing !== undefined || change.charSpacing !== undefined) {
+      for (let j = 0; j < newText.length; j++) if (newText[j] !== ' ' && !(j >= change.from && j < change.to)) throw refuse('size, line spacing and character spacing apply to the whole paragraph (a paragraph that mixes them cannot be edited afterwards); select nothing to change all of it');
+    }
     const channel = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
     const derived = new Map<string, number>();
     const derive = (id: number): number => {
@@ -257,13 +306,15 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
       if (known !== undefined) return known;
       let font = base.font;
       let resource = base.resource;
-      if (change.bold !== undefined || change.italic !== undefined) {
-        ({ font, resource } = variantFont(doc, leaf, base.font, base.resource, change.bold ?? isBoldFont(base.font), change.italic ?? isItalicFont(base.font)));
-      }
+      const wantBold = change.bold ?? isBoldFont(base.font);
+      const wantItalic = change.italic ?? isItalicFont(base.font);
+      if (change.family !== undefined) ({ font, resource } = familyFont(doc, leaf, change.family, wantBold, wantItalic));
+      else if (change.bold !== undefined || change.italic !== undefined) ({ font, resource } = variantFont(doc, leaf, base.font, base.resource, wantBold, wantItalic));
       const fillWords = change.color ? ['rg', fmt(channel(change.color.r)), fmt(channel(change.color.g)), fmt(channel(change.color.b))] : null;
       const fill = fillWords ? `${fillWords.slice(1).join(' ')} rg` : base.fill;
-      const colourKey = fillWords ? fillWords.join(' ') : base.key.slice(base.key.indexOf('|') + 1);
-      const next: Style = { id: styles.length, font, resource, size: base.size, fill, key: `${font.ref ?? resource}|${colourKey}` };
+      const colour = fillWords ? fillWords.join(' ') : base.colour;
+      const size = change.size ?? base.size;
+      const next: Style = { id: styles.length, font, resource, size, fill, colour, key: styleKeyOf(font, resource, colour, size) };
       const same = styles.find((x) => x.key === next.key && x.resource === next.resource && x.fill === next.fill);
       if (same) {
         derived.set(cacheKey, same.id);
@@ -274,7 +325,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
       return next.id;
     };
     for (let j = change.from; j < change.to; j++) {
-      if (newText[j] === ' ') continue;
+      if (newText[j] === ' ' && change.size === undefined) continue;
       newStyle[j] = derive(newStyle[j] as number);
     }
   }
@@ -300,7 +351,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   const widthAt = (j: number): number => {
     const st = styles[newStyle[j] as number] as Style;
     const code = codeOf(newText[j] as string, st);
-    return (((st.font.width(code) / 1000) * st.size + tc + (st.font.bytesPerCode === 1 && code === 32 ? tw : 0)) * (tz / 100)) * scale;
+    return (((st.font.width(code) / 1000) * st.size + tcUsed + (st.font.bytesPerCode === 1 && code === 32 ? tw : 0)) * (tz / 100)) * scale;
   };
 
   // Geometry, as for an ordinary paragraph.
@@ -400,14 +451,18 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   };
 
   const extra = Math.max(0, newLines.length - block.length);
-  const grid = (i: number): number => (i < block.length ? ((block[i] as TextRun[])[0] as TextRun).matrix[5] : lastBaseline - (i - block.length + 1) * leading);
-  const clear = (k: number): boolean => {
-    const base = lastBaseline - k * leading;
-    const box = { x0: centred ? edge : bodyLeft, x1: right, y0: base + descent, y1: base + ascent };
+  // A new size scales the line spacing with it, from the first line down, so the lines keep their relation to each other (and the
+  // paragraph is still recognised as one). The first line stays where it is.
+  const sizeRatio = (change?.size !== undefined ? change.size / reference.fontSize : 1) * (change?.lineSpacing ?? 1);
+  const firstBaseline = ((block[0] as TextRun[])[0] as TextRun).matrix[5];
+  const grid = (i: number): number => (sizeRatio !== 1 ? firstBaseline - i * leading * sizeRatio : i < block.length ? ((block[i] as TextRun[])[0] as TextRun).matrix[5] : lastBaseline - (i - block.length + 1) * leading);
+  const clearLine = (i: number): boolean => {
+    const base = grid(i);
+    const box = { x0: centred ? edge : bodyLeft, x1: right, y0: base + descent * Math.max(1, sizeRatio), y1: base + ascent * Math.max(1, sizeRatio) };
     return !obstacles.some((o) => overlaps(o, box)) && box.y0 >= crop.y0;
   };
-  for (let k = 1; k <= extra; k++) {
-    if (!clear(k)) throw refuse(`the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved`);
+  for (let i = sizeRatio !== 1 ? 1 : block.length; i < newLines.length; i++) {
+    if (!clearLine(i)) throw refuse(sizeRatio !== 1 ? 'with the new size the lines would run into other content or off the page, and nothing else is moved' : `the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved`);
   }
   const lastRun = runs[runs.length - 1] as TextRun;
   const inverse = invert(lastRun.ctm);
@@ -421,7 +476,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     return out;
   });
   let firstChanged = 0;
-  while (firstChanged < block.length && firstChanged < newLines.length && oldStyled[firstChanged] === newStyled[firstChanged]) firstChanged++;
+  while (sizeRatio === 1 && tcUsed === tc && firstChanged < block.length && firstChanged < newLines.length && oldStyled[firstChanged] === newStyled[firstChanged]) firstChanged++;
 
   let operations = 0;
   const placed = (i: number): string => {
@@ -433,10 +488,10 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     // A justified line (every one but the last) is spread over the full width by widening its spaces.
     const spaces: number[] = [];
     for (let j = range[0]; j < range[1]; j++) if (newText[j] === ' ') spaces.push(j);
-    let adjust = 0;
+    let spread = 0;
     if (align === 'justify' && i < newLines.length - 1 && spaces.length > 0) {
       const more = right - (i === 0 ? firstLeft : bodyLeft) - w;
-      if (more > 0.01) adjust = -((more / spaces.length) / (scale * reference.fontSize * (tz / 100))) * 1000;
+      if (more > 0.01) spread = more / spaces.length;
     }
     const pieces: Array<{ style: number; from: number; to: number }> = [];
     for (let j = range[0]; j < range[1]; j++) {
@@ -452,6 +507,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
         head += ` ${st.fill}`;
         fill = st.fill;
       }
+      const adjust = spread > 0 ? -(spread / (scale * st.size * (tz / 100))) * 1000 : 0;
       const codes: number[] = [];
       const array: string[] = [];
       for (let j = p.from; j < p.to; j++) {
@@ -467,7 +523,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
       }
       return `${head} ${hexString(bytesOf(codes, st.font.bytesPerCode))} Tj`;
     });
-    return `\n${tm.map(fmt).join(' ')} Tm ${parts.join(' ')}`;
+    return `\n${tm.map(fmt).join(' ')} Tm${tcUsed !== tc ? ` ${fmt(tcUsed)} Tc` : ''} ${parts.join(' ')}`;
   };
 
   // Old lines from the first changed one are emptied; every line from there on is written again below the paragraph's last run.
@@ -488,7 +544,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     const op = session.ops(lastRun.streamIndex)[lastRun.opIndex];
     if (!op) throw refuse('the page changed while it was being edited');
     // The text state and the fill colour are put back as they were after the paragraph.
-    insert += `\n${lastRun.tlmAfter.map(fmt).join(' ')} Tm ${nameOf(lastRun.fontResource)} ${fmt(lastRun.fontSize)} Tf ${fillOperator(lastRun)}`;
+    insert += `\n${lastRun.tlmAfter.map(fmt).join(' ')} Tm ${nameOf(lastRun.fontResource)} ${fmt(lastRun.fontSize)} Tf ${fillOperator(lastRun)}${tcUsed !== tc ? ` ${fmt(tc)} Tc` : ''}`;
     edits.push({ streamIndex: lastRun.streamIndex, s: op.e, e: op.e, text: insert });
   }
 
@@ -505,7 +561,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   for (let j = 0; j < newText.length; j++) if (newText[j] !== ' ') wantedStyles.push(keyOfStyle(newStyle[j] as number));
   if (styledBack.length !== wantedStyles.length || styledBack.some((k, n) => k !== wantedStyles[n])) throw refuse('the result did not read back in the same fonts and colours, so it was not applied');
   function styleOfKey(r: TextRun): string {
-    return `${r.font.ref ?? r.fontResource}|${r.style.split('|')[2]}`;
+    return styleKeyOf(r.font, r.fontResource, r.style.split('|')[2] ?? '', r.fontSize);
   }
   function keyOfStyle(id: number): string {
     return (styles[id] as Style).key;

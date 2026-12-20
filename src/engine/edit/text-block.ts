@@ -42,6 +42,10 @@ export interface FormatRequest {
   color?: { r: number; g: number; b: number };
   bold?: boolean;
   italic?: boolean;
+  size?: number;
+  family?: 'helvetica' | 'times' | 'courier';
+  lineSpacing?: number;
+  charSpacing?: number;
 }
 
 /** Changes the colour, weight or slant of part of a paragraph, keeping its text and everything around it. */
@@ -65,8 +69,8 @@ export function formatBlockText(doc: PDFDocument, leaf: PDFDict, request: Format
   if (smallCapsOf(runs) !== null) throw refuse('small capitals cannot be restyled yet');
   if (!mixable(runs) && new Set(runs.map((r) => styleKey(r))).size > 1) throw refuse('the paragraph mixes sizes or colour kinds that cannot be restyled safely');
   if (!mixable(runs)) throw refuse('its text uses a font defined inside the page or a colour that is not a plain RGB, grey or CMYK colour, so it cannot be restyled safely');
-  const { from, to, color, bold, italic } = request;
-  return editMixedBlock(doc, leaf, { text: '', format: { from, to, ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}) } }, session, block);
+  const { from, to, color, bold, italic, size, family, lineSpacing, charSpacing } = request;
+  return editMixedBlock(doc, leaf, { text: '', format: { from, to, ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}), ...(size !== undefined ? { size } : {}), ...(family !== undefined ? { family } : {}), ...(lineSpacing !== undefined ? { lineSpacing } : {}), ...(charSpacing !== undefined ? { charSpacing } : {}) } }, session, block);
 }
 
 export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEditRequest): { warnings: EditWarning[] } {

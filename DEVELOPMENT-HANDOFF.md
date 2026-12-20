@@ -59,7 +59,7 @@ Limits worth knowing: viewer text selection/highlighting on unusual files, parag
 ## 7. Remaining MASTER-VISION work (priority order; exact list in the audit)
 
 1. Links from selected text or drawn on the page (named destinations are now editable).
-2. Text size/typeface/underline/spacing controls (crop/rotate of an existing picture is done, Linux-tested).
+2. Underline (size, standard-family typeface, line and character spacing of a whole paragraph are done, Linux-tested; crop/rotate of pictures too).
 3. Right contextual sidebar; shortcut map; screen-reader audit.
 4. Creating portfolios; batch queue; opt-in, deletable local search index.
 5. §9 formats: HTML/CSV/ODF, TIFF, legacy Office.
@@ -99,7 +99,7 @@ Status words: **Linux-tested** = the full suite and both typechecks passed on Li
 | `2f662ca` | Page labels under thumbnails | 1496/1496 | unverified |
 | `9b87042` | Merge of `dev/windows-acceptance` `f5be56d` (Windows fixes, Electron tests for attachments/batch/measurement) | 1498/1498 | the merged Windows tests are the Windows session's; not re-run here |
 | `6c136de` / `816cb74` | Named destinations; handoff | 1503/1503 | unverified |
-| `(picture crop/rotate commit)` | Existing-picture rotate and crop | 1522/1523 (`pdfa-ui` Undo-disabled race under load; passes alone 4/4) | unverified |
+| `276a60b` (docs `481188c`) | Existing-picture rotate and crop | 1522/1523 (`pdfa-ui` Undo-disabled race under load; passes alone 4/4) | unverified |
 
 **Branch heads when this was written:** `dev/phase2-editing-continuation` `816cb74`, `dev/windows-acceptance` `f5be56d` (fully merged into the feature branch), `main` `dea984f` (untouched).
 

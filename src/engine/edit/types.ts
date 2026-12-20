@@ -190,7 +190,7 @@ export type EditOperation =
   | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'rotate'; degrees: number } | { type: 'crop'; margins: { left: number; top: number; right: number; bottom: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
   | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string; mergeAt?: number }
   /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text without changing the text. */
-  | { kind: 'format-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; from: number; to: number; color?: { r: number; g: number; b: number }; bold?: boolean; italic?: boolean }
+  | { kind: 'format-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; from: number; to: number; color?: { r: number; g: number; b: number }; bold?: boolean; italic?: boolean; size?: number; family?: 'helvetica' | 'times' | 'courier'; lineSpacing?: number; charSpacing?: number }
   | { kind: 'edit-line'; page: number; runs: string[]; expected: string[]; text: string }
   | { kind: 'edit-text'; page: number; run: string; expected: string; text: string }
   /** Replaces every occurrence of `find` in the editable text of the pages (all pages when `pages` is left out). */

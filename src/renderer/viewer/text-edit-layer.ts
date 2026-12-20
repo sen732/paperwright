@@ -18,6 +18,13 @@ export interface TextFormat {
   color?: { r: number; g: number; b: number };
   bold?: boolean;
   italic?: boolean;
+  /** Size in points for the whole paragraph. */
+  size?: number;
+  family?: 'helvetica' | 'times' | 'courier';
+  /** A multiple of the present line spacing (the whole paragraph). */
+  lineSpacing?: number;
+  /** Space added after every character, points (the whole paragraph). */
+  charSpacing?: number;
 }
 
 /** The colours offered by the editor's format bar. */
@@ -374,7 +381,11 @@ export class TextEditLayer {
         }
       }
     });
-    area.addEventListener('blur', () => finish(true));
+    // Moving to the format bar (its size box or typeface list) does not end the edit.
+    area.addEventListener('blur', (event) => {
+      if (this.bar && event.relatedTarget instanceof Node && this.bar.contains(event.relatedTarget)) return;
+      finish(true);
+    });
     area.addEventListener('paste', (event) => {
       // A pasted line break would end the paragraph: keep the words, drop the breaks.
       const data = event.clipboardData?.getData('text/plain');
@@ -396,8 +407,9 @@ export class TextEditLayer {
           area.focus({ preventScroll: true });
           return;
         }
-        const from = area.selectionStart === area.selectionEnd ? 0 : area.selectionStart;
-        const to = area.selectionStart === area.selectionEnd ? text.length : area.selectionEnd;
+        const whole = area.selectionStart === area.selectionEnd || change.size !== undefined || change.lineSpacing !== undefined || change.charSpacing !== undefined;
+        const from = whole ? 0 : area.selectionStart;
+        const to = whole ? text.length : area.selectionEnd;
         done = true;
         this.closeEditor();
         this.options.format(page, block, from, to, change);
@@ -430,6 +442,77 @@ export class TextEditLayer {
         b.style.background = `rgb(${Math.round(c.value.r * 255)}, ${Math.round(c.value.g * 255)}, ${Math.round(c.value.b * 255)})`;
         bar.append(b);
       }
+      // Size (the whole paragraph) and typeface.
+      const size = doc.createElement('input');
+      size.type = 'number';
+      size.min = '1';
+      size.max = '400';
+      size.step = '0.5';
+      size.value = String(Math.round(block.fontSize * 10) / 10);
+      size.className = 'pw-fmt-size';
+      size.title = 'Font size in points (the whole paragraph)';
+      size.setAttribute('aria-label', 'Font size');
+      size.addEventListener('keydown', (event) => {
+        event.stopPropagation();
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          const v = Number(size.value);
+          if (Number.isFinite(v) && v >= 1 && v <= 400) apply({ size: v });
+        } else if (event.key === 'Escape') (event.preventDefault(), finish(false));
+      });
+      size.addEventListener('change', () => {
+        const v = Number(size.value);
+        if (Number.isFinite(v) && v >= 1 && v <= 400 && Math.abs(v - block.fontSize) > 1e-6) apply({ size: v });
+      });
+      const family = doc.createElement('select');
+      family.className = 'pw-fmt-family';
+      family.title = 'Typeface (Helvetica, Times or Courier)';
+      family.setAttribute('aria-label', 'Typeface');
+      for (const [value, label] of [['', 'Typeface'], ['helvetica', 'Helvetica'], ['times', 'Times'], ['courier', 'Courier']] as const) {
+        const o = doc.createElement('option');
+        o.value = value;
+        o.textContent = label;
+        family.append(o);
+      }
+      family.addEventListener('change', () => {
+        if (family.value) apply({ family: family.value as NonNullable<TextFormat['family']> });
+      });
+      const lines = doc.createElement('select');
+      lines.className = 'pw-fmt-lines';
+      lines.title = 'Line spacing: a multiple of the present spacing (the whole paragraph)';
+      lines.setAttribute('aria-label', 'Line spacing');
+      for (const [value, label] of [['', 'Line spacing'], ['0.8', '× 0.8'], ['1.15', '× 1.15'], ['1.5', '× 1.5'], ['2', '× 2']] as const) {
+        const o = doc.createElement('option');
+        o.value = value;
+        o.textContent = label;
+        lines.append(o);
+      }
+      lines.addEventListener('change', () => {
+        if (lines.value) apply({ lineSpacing: Number(lines.value) });
+      });
+      const track = doc.createElement('input');
+      track.type = 'number';
+      track.min = '-5';
+      track.max = '50';
+      track.step = '0.1';
+      track.placeholder = 'Tracking';
+      track.className = 'pw-fmt-size';
+      track.title = 'Space added after every character, in points (the whole paragraph; 0 removes it)';
+      track.setAttribute('aria-label', 'Character spacing');
+      track.addEventListener('keydown', (event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') (event.preventDefault(), finish(false));
+      });
+      track.addEventListener('change', () => {
+        const v = Number(track.value);
+        if (track.value !== '' && Number.isFinite(v) && v >= -5 && v <= 50) apply({ charSpacing: v });
+      });
+      bar.append(size, family, lines, track);
+      bar.addEventListener('focusout', (event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && (bar.contains(next) || next === area)) return;
+        finish(true);
+      });
       // The bar stays upright on the page as shown, above the editor (below it when there is no room).
       let shown = { left: parseFloat(s.left), top: parseFloat(s.top), bottom: parseFloat(s.top) + parseFloat(s.height || '0') };
       if (rotation !== 0) {
