@@ -92,7 +92,7 @@ Merged2.pdf paragraph editing; unusual text highlighting; **link, picture, page-
 1. ~~§15 foundations~~ (done, Linux-tested, 2026-12-15). Remaining §15: right contextual sidebar, shortcut map, screen-reader audit, Windows/Electron verification.
 2. ~~hyperlinks, custom page labels, page backgrounds~~ (done, Linux-tested, 2026-12-18). Named destinations done 2026-12-20 (`destinations.ts`, `DestinationsDialog.tsx`, Linux-tested). Remaining: links from selected text or drawn on the page; labels shown in the viewer.
 3. **§14 gaps:** a local index (opt-in, on disk, deletable), creating portfolios, a queue for Batch (filtered search, portfolio reading, repair on open and saved workflows are done).
-4. **§2 content:** crop/rotate an existing image, text size/typeface/underline/spacing controls (inserting images is done).
+4. **§2 content:** (crop/rotate of an existing picture done 2026-12-20: `object-edit.ts` actions `crop`/`rotate`, `CropPictureDialog.tsx`, bar buttons in Edit objects; the crop is a clip, the picture data stays — a destructive crop is not implemented), text size/typeface/underline/spacing controls (inserting images is done).
 5. **§9:** HTML/CSV/ODF export, TIFF import/export, legacy Office export via LibreOffice (optional).
 6. **§13:** independent validators (veraPDF, a PDF/UA checker) are required before any PDF/A, PDF/X or PDF/UA claim; none is installed.
 7. **Licensing:** the release audit stays open (`docs/LICENSE-INVENTORY.md`): `sharp` is now declared (test-only, never ships); Tesseract/LibreOffice distribution and a LICENSE file for Paperwright itself are undecided; Electron's own bundled licences must be collected when the installer is built.
