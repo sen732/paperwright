@@ -9,7 +9,7 @@ import { engineStatus } from '../../src/main/ocr/tesseract';
 
 export const LINES = ['Settlement agreement between Northwind and Wingtip', 'Payment is due on delivery of the goods.', 'Signed in Manila on 14 December 2026.', 'Reference number 48151623 applies to all parties.'];
 export const haveTesseract = (async () => (await engineStatus()).available)();
-export const have = (cmd: string): boolean => spawnSync('which', [cmd]).status === 0;
+export const have = (cmd: string): boolean => spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd]).status === 0;
 
 export const scratch = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pw-ocr-t-'));
 

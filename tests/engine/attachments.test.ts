@@ -61,7 +61,10 @@ pdf.save(sys.argv[2])
 }
 const detach = (bytes: Uint8Array): string[] => {
   const r = spawnSync('pdfdetach', ['-list', tmp(bytes)], { encoding: 'utf8' });
-  return r.stdout.split('\n').filter((l) => /^\d+:/.test(l)).map((l) => l.replace(/^\d+:\s*/, '').replace(/^'(.*)'$/, '$1')).filter((l) => !/^a file pinned to page/.test(l));
+  // Lists document-level attachments only. Older poppler shows a paper-clip note's file as "a file pinned to page N"; poppler 26
+  // (the Windows test build) lists it by its file name, so the fixture's note (note.txt) is left out here too; tests check it
+  // through pikepdf and listAttachments instead.
+  return r.stdout.split(/\r?\n/).filter((l) => /^\d+:/.test(l)).map((l) => l.replace(/^\d+:\s*/, '').replace(/^'(.*)'$/, '$1')).filter((l) => !/^a file pinned to page/.test(l) && l !== 'note.txt');
 };
 /** An independent extraction (pypdf; this image's pdfdetach only lists): the bytes of the attachment with this name. */
 const detachBytes = (bytes: Uint8Array, name: string): Buffer => {

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { buildPdf, helvetica } from '../support/text-edit-fixtures';
-import { button, capture, closeApp, findTool, launch, openFile, pageSel, qpdf, qpdfCheck, sha, suite, textOf, waitDirty, type Running } from './windows-support';
+import { button, capture, closeApp, edited, findTool, launch, openFile, pageSel, qpdf, qpdfCheck, sha, suite, textOf, waitDirty, type Running } from './windows-support';
 
 const python = findTool('python3') ?? findTool('python');
 const pdfinfo = findTool('pdfinfo');
@@ -115,14 +115,20 @@ describe('real Electron on Windows: editing features, saved and checked independ
       await name.waitFor();
       await name.press('Control+a');
       await r.window.keyboard.type('Second chapter Ñ');
-      await r.window.keyboard.press('Enter');
+      await edited(r.window, () => r.window.keyboard.press('Enter'));
       await waitDirty(r.window, true);
-      await r.window.getByTestId('bookmark-row').filter({ hasText: 'Second chapter Ñ' }).waitFor();
+      const rows = r.window.getByTestId('bookmark-row');
+      await rows.filter({ hasText: 'Second chapter Ñ' }).waitFor();
+      // each step is checked on its own: undo the name, then the bookmark; redo both
       await button(r.window, 'Undo').click();
+      await rows.filter({ hasText: 'New bookmark' }).waitFor();
       await button(r.window, 'Undo').click();
       await waitDirty(r.window, false);
+      assert.equal(await rows.count(), 0, 'both undone: no bookmark');
       await button(r.window, 'Redo').click();
+      await rows.filter({ hasText: 'New bookmark' }).waitFor();
       await button(r.window, 'Redo').click();
+      await rows.filter({ hasText: 'Second chapter Ñ' }).waitFor();
       await waitDirty(r.window, true);
       await save(r);
     });

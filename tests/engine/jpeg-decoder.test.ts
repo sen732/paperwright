@@ -16,7 +16,7 @@ w,h=77,53
 y,x=np.mgrid[0:h,0:w]
 a=np.stack([(x*3)%256,(y*5)%256,((x+y)*2)%256],-1).astype('uint8')
 n=np.clip(a.astype(int)+np.random.default_rng(1).integers(-25,25,a.shape),0,255).astype('uint8')
-d='${dir}'
+d=${JSON.stringify(dir)}
 for name,arr in [('smooth',a),('noisy',n)]:
   for prog in (False,True):
     for ss,t in [(0,'444'),(1,'422'),(2,'420')]:
@@ -35,7 +35,7 @@ describe('JPEG decoder', () => {
     it(`${name} matches libjpeg within a few levels`, () => {
       const d = decodeJpeg(new Uint8Array(fs.readFileSync(path.join(dir, `${name}.jpg`))));
       assert.ok(d, 'decoded');
-      const ref = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open('${path.join(dir, name)}.png').tobytes())`], { maxBuffer: 1e8 }).stdout;
+      const ref = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open(${JSON.stringify(path.join(dir, name) + '.png')}).tobytes())`], { maxBuffer: 1e8 }).stdout;
       assert.equal(d.width * d.height * d.components, ref.length);
       let sum = 0;
       let max = 0;

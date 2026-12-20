@@ -9,6 +9,7 @@ import { commitFile } from '../../src/main/save/file-committer';
 import { APP_ENTRY_URL } from '../../src/main/security';
 import { IPC_CHANNELS, type PdfFileResult } from '../../src/shared/ipc';
 import { makeTextPdf } from '../support/fixtures';
+import { hostCommitDeps } from '../support/host-commit';
 
 const trusted = { senderFrame: { url: APP_ENTRY_URL } };
 const evil = { senderFrame: { url: 'https://example.com/' } };
@@ -20,7 +21,7 @@ async function setup(picks: string[] = []) {
   const queue = [...picks];
   const handlers = createIpcHandlers({
     userData,
-    commit: (target, bytes, options) => commitFile(target, bytes, { platform: process.platform }, options),
+    commit: (target, bytes, options) => commitFile(target, bytes, hostCommitDeps(), options),
     dialog: {
       showSaveDialog: async () => ({ canceled: true }),
       showOpenDialog: async () => {
@@ -114,7 +115,7 @@ describe('recent documents, session and recovery through the IPC handlers', () =
     // "Next run", same folder.
     const next = createIpcHandlers({
       userData: createUserData(run1.ud, 'run-b'),
-      commit: (target, bytes, options) => commitFile(target, bytes, { platform: process.platform }, options),
+      commit: (target, bytes, options) => commitFile(target, bytes, hostCommitDeps(), options),
       dialog: { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
     }) as Record<string, (e: unknown, ...a: unknown[]) => Promise<unknown>>;
     const nextCall = (c: string, ...a: unknown[]) => next[c]!(trusted, ...a);
@@ -128,7 +129,7 @@ describe('recent documents, session and recovery through the IPC handlers', () =
     assert.deepEqual(Buffer.from(rec.data), Buffer.from(edited));
     // Plain save is allowed and is the reader's explicit act.
     const saved = (await nextCall(IPC_CHANNELS.saveFile, rec.fileId, rec.data)) as { ok: boolean };
-    assert.equal(saved.ok, true);
+    assert.equal(saved.ok, true, JSON.stringify(saved));
     assert.deepEqual(fs.readFileSync(orig), Buffer.from(edited));
 
     // Original changed by someone else between the crash and recovery: Save is refused, Save As only.
@@ -136,7 +137,7 @@ describe('recent documents, session and recovery through the IPC handlers', () =
     fs.writeFileSync(orig, await makeTextPdf(['somebody else, longer text so the size differs for sure']));
     const next2 = createIpcHandlers({
       userData: createUserData(run1.ud, 'run-c'),
-      commit: (target, bytes, options) => commitFile(target, bytes, { platform: process.platform }, options),
+      commit: (target, bytes, options) => commitFile(target, bytes, hostCommitDeps(), options),
       dialog: { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
     }) as Record<string, (e: unknown, ...a: unknown[]) => Promise<unknown>>;
     const list2 = (await next2[IPC_CHANNELS.recoveryList]!(trusted)) as Array<{ id: string; source: string }>;

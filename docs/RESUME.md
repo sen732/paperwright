@@ -310,3 +310,53 @@ Audit gaps from `docs/MASTER-VISION-AUDIT.md` closed on Linux (each has an engin
 - **Saved batch workflows**: stored in the preferences (`Preferences.workflows`, sanitised, max 30), kept across restarts. Only existing workflows; no queue.
 - Fixed while here: two page-editing tests and one compare-ui test (see commit db28150).
 Open: named destinations, links from selected text, local index (opt-in), creating portfolios, batch queue, crop/rotate an existing image, text typeface/size/underline/spacing, right contextual sidebar, shortcut map, §9 remaining formats. Licensing audit stays open.
+## Checkpoint: Windows acceptance of the new features at a44560e (Windows, assistant, 2026-12-14/15)
+Branch `dev/windows-acceptance` (fast-forwarded to `dev/phase2-editing-continuation` a44560e). Windows 10 19045, Node 26.13.1,
+Electron 45.5.0. Test tools added with the owner's approval: Tesseract 5.4.0 (UB-Mannheim, eng + osd only) and LibreOffice 26.8.3
+(winget); python-docx, openpyxl, python-pptx and numpy in the test venv.
+- a6484a9: `sharp` declared; tests that called `which`, printed CRLF from Python or put Windows paths in Python literals now run on Windows.
+- fb86a01: **defect** Bates index CSV named the planned file, not the file really saved after a name collision (fixed with a one-use
+  folder token, `exportMoreFiles`). New real-Electron tests with native Windows dialogs: attachments (hostile names, exact bytes,
+  undo/redo, save/reopen) and Bates batch (non-ASCII prefix, damaged file isolated, originals unchanged).
+- This checkpoint:
+  - **Defect (viewer)**: every edit snapped the view to the top of its page, and an edit made just before going to another page put
+    the reader back (measuring on page 1, then clicking page 2: page 2 ignored the clicks). Edits on the page being read no longer pass
+    a page captured when the edit started; the viewer keeps the reader's live place (`document-viewer.ts`, `App.tsx`,
+    `document-controller.ts`); the measure layer re-syncs with its latest parameters (`measure-layer.ts`). Regression:
+    `tests/electron/measure-windows.electron.ts` (real mouse, device scale 1 maximized and 1.5 in 1100x800; distance, zoom, area,
+    /Rotate 90 page, CSV through the real Save dialog, points checked with pikepdf, reopen) fails without the fix, passes with it.
+  - **Defect (Windows only)**: an installed LibreOffice was reported as "could not be started": `soffice.exe --version` opens a console
+    that waits for Enter. The version is now asked of `soffice.com` (`versionProgram`, test in `convert-import.test.ts`).
+  - **Defect (privacy, seen on Windows)**: converting an HTML file made LibreOffice fetch its linked style sheet from any host
+    (loopback and this PC's LAN address both seen). The proxy dead end was written to `Office.Common/Internet`, which LibreOffice
+    does not read; it is now also in `org.openoffice.Inet/Settings` with no exempt hosts. Verified: no request for loopback, localhost
+    or the LAN address; `convert-import` network test passes on Windows (failed before).
+  - Test fixes (test bugs, not product): bookmark Electron test clicked Undo while the rename was still being applied (Undo is off
+    while busy, the click was dropped); it now waits for the edit (`edited()` in `windows-support.ts`) and checks each undo/redo step
+    (8/8 runs). `convert-export` built a `file://C:\...` profile URL (LibreOffice hung); `convert-import` used `pgrep` (Windows: CIM query).
+- Windows results: Electron suite 47/48 before the bookmark test fix (the 48th fixed above, 8/8 since); conversion engine/browser
+  15/16 + 7/7; typechecks clean; viewer/bookmark/measure browser tests 45/45.
+- **Open on Windows (not fixed):**
+  - The toolbar wraps to 8 rows at 1280x800 (about 310 px; worse at 150% in small windows), so the page starts below the fold.
+    `annotations` (3), `batch-ui` (Cancel race) and `compare-ui` (scroll sync) browser tests fail the same with and without these
+    changes; the annotations failure is the toolbar pushing the drag target out of the viewport. Needs a UI decision (dev session).
+  - `convert-import` docx case: LibreOffice with the real Cambria font places "ü" with a kerning jump, poppler reads "Zü rich"; the page
+    renders correctly. Third-party output difference, test left strict.
+  - `ocr-ui` expects at least two installed Tesseract languages; this PC has eng only (downloading more tessdata needs approval).
+  - Still tool gaps: pdfsig (signature-ui), DejaVu at Linux paths (redact-font-ui), TeX FOGRA39L/pdflatex (colour, preflight).
+- Not yet done on Windows: real-Electron OCR, conversion, multi-PDF search and comparison flows; accessibility/PDF/A/preflight/CMYK;
+  recheck of the 12 earlier Windows defects at 100%/150% on this commit.
+
+## Checkpoint: Section 15 merged into the Windows branch (Windows, assistant, 2026-12-16)
+Merged `dev/phase2-editing-continuation` db28150 (preferences, themes, recent documents, session restore, autosave and crash
+recovery) into `dev/windows-acceptance`. Conflicts: `ipc-handlers.ts` (kept `writeInto`/`exportMoreFiles` and the user-data
+handlers), `editor-app.ts` bridge (both export channels and `out ?? null`), `package-lock.json` (dev side, sharp with win32 binary;
+`npm ci` and `require('sharp')` checked on Windows), this file (both sides).
+- Windows results on the merge: typechecks clean; unit 259 (one POSIX-only skip) after a test fix; real-Electron suite 47/48 before
+  the API-list fix, `app.electron.ts` 13/13 after it.
+- Test fixes (not product defects): `userdata-ipc.test.ts` saved through `{ platform }` only, so on Windows the save had no native
+  replace helper and was refused; it now uses `hostCommitDeps()` like the other save tests. `app.electron.ts` exposed-API list now
+  includes the Section 15 functions.
+- Section 15 itself is **not yet verified on Windows in the real app** (preferences/recent paths under %APPDATA%, autosave and
+  recovery after a real kill, themes and interface scale at 150%). Next, then: OCR, conversion, search and comparison Electron
+  tests (see the previous Windows checkpoint for open items).

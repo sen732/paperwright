@@ -75,6 +75,11 @@ const api: PaperwrightApi = {
     if (!isExportPartsResult(result)) throw new Error('The main process returned an invalid response.');
     return result;
   },
+  async exportMoreFiles(folderToken, items) {
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.exportMoreFiles, folderToken, items);
+    if (!isExportPartsResult(result)) throw new Error('The main process returned an invalid response.');
+    return result;
+  },
   async saveFile(fileId, bytes, options) {
     const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.saveFile, fileId, bytes, ...(options ? [options] : []));
     if (!isSaveResult(result)) throw new Error('The main process returned an invalid response.');

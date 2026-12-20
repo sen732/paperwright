@@ -11,7 +11,7 @@ const cache = new Map<string, Uint8Array | null>();
 /** A PDF/A-labelled file written by pdfTeX's pdfx package; null when pdflatex or its profiles are missing. */
 export function pdfaLatex(kind: 'a-1b' | 'a-2b' | 'a-2u' | 'a-3b'): Uint8Array | null {
   if (cache.has(kind)) return cache.get(kind) ?? null;
-  if (spawnSync('which', ['pdflatex'], { encoding: 'utf8' }).status !== 0) return null;
+  if (spawnSync(process.platform === 'win32' ? 'where' : 'which', ['pdflatex'], { encoding: 'utf8' }).status !== 0) return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-pdfa-'));
   fs.writeFileSync(path.join(dir, 't.xmpdata'), '\\Title{PDFA test}\n\\Author{Test Author}\n\\Subject{Subject line}\n\\Keywords{one\\sep two}\n');
   fs.writeFileSync(path.join(dir, 't.tex'), `\\documentclass{article}\n\\usepackage[${kind}]{pdfx}\n\\begin{document}\nHello PDF/A.\n\\end{document}\n`);

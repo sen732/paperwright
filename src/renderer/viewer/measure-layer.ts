@@ -23,6 +23,14 @@ export interface MeasureLayerOptions {
   note(message: string): void;
 }
 
+interface SyncParams {
+  tool: MeasureTool | null;
+  key: string;
+  pages: number[];
+  rotated: boolean;
+  busy: boolean;
+}
+
 interface PageLayer {
   element: HTMLElement;
   svg: SVGSVGElement;
@@ -38,12 +46,15 @@ export class MeasureLayer {
   private lastKey = '';
   private busy = false;
   private generation = 0;
+  /** The newest state the application asked for: a page size that arrives later is applied to it, never to an older one. */
+  private latest: SyncParams | null = null;
   private drawing: { page: number; points: Pt[]; cursor: Pt | null; layer: PageLayer } | null = null;
   private readonly onKey = (event: KeyboardEvent): void => this.key(event);
 
   constructor(private readonly options: MeasureLayerOptions) {}
 
-  sync(params: { tool: MeasureTool | null; key: string; pages: number[]; rotated: boolean; busy: boolean }): void {
+  sync(params: SyncParams): void {
+    this.latest = params;
     this.busy = params.busy;
     if (params.tool === null || params.rotated) {
       this.clear();
@@ -73,7 +84,10 @@ export class MeasureLayer {
         void this.options.pageSize(page).then((s) => {
           if (!s || generation !== this.generation) return;
           this.sizes.set(`${params.key}#${page}`, s);
-          this.sync(params);
+          // Not `params`: by now the reader may have scrolled to other pages or an edit may have finished. Re-applying the old
+          // page list removed the layer of a page shown since (Windows acceptance: measuring on page 1, then going straight to
+          // page 2, left page 2 with no layer, so clicks there did nothing until something else changed).
+          if (this.latest) this.sync(this.latest);
         });
         continue;
       }
@@ -111,6 +125,7 @@ export class MeasureLayer {
     this.drawing = null;
     this.tool = null;
     this.lastKey = '';
+    this.latest = null;
     this.generation++;
   }
 

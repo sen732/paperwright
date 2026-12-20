@@ -162,7 +162,7 @@ export class DocumentController {
   }
 
   /** Applies an edit and refreshes the viewer. On any failure the document is left exactly as it was. */
-  edit(id: string, operation: EditOperation, currentPage: (result: EditResult) => number): Promise<boolean> {
+  edit(id: string, operation: EditOperation, currentPage: (result: EditResult) => number | undefined): Promise<boolean> {
     return this.enqueue(id, async () => {
       const doc = this.editable(id);
       if (!doc?.edit) return false;
@@ -205,7 +205,7 @@ export class DocumentController {
     });
   }
 
-  private async runRedactKeepingFonts(id: string, operation: Extract<EditOperation, { kind: 'redact' }>, currentPage: (result: EditResult) => number): Promise<boolean> {
+  private async runRedactKeepingFonts(id: string, operation: Extract<EditOperation, { kind: 'redact' }>, currentPage: (result: EditResult) => number | undefined): Promise<boolean> {
     const doc = this.editable(id);
     if (!doc?.edit) return false;
     let result: EditResult;

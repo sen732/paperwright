@@ -180,7 +180,8 @@ describe('real Electron: startup and security', suite, () => {
       hasElectron: typeof (window as unknown as { electron?: unknown }).electron,
     }));
     assert.deepEqual(surface, {
-      keys: ['closeFile', 'exportPdf', 'exportPdfParts', 'openPdfFiles', 'pickPdfFile', 'reportDirtyCount', 'saveFile', 'saveFileAs'],
+      // one function per IPC channel (tests/unit/main-security.test.ts lists the channels)
+      keys: ['closeFile', 'convertCancel', 'convertOffice', 'convertStatus', 'exportFile', 'exportFiles', 'exportMoreFiles', 'exportPdf', 'exportPdfParts', 'forgetRecent', 'getPreferences', 'listRecent', 'locateRecent', 'ocrCancel', 'ocrRecognize', 'ocrStatus', 'openPdfFiles', 'openRecent', 'pickConvertFiles', 'pickDataFile', 'pickPdfFile', 'pickPdfFiles', 'recoveryDiscard', 'recoveryForget', 'recoveryList', 'recoveryOpen', 'recoveryWrite', 'reportDirtyCount', 'reportOpenDocuments', 'restoreSession', 'saveFile', 'saveFileAs', 'setPreferences'],
       type: 'function',
       hasRequire: 'undefined',
       hasProcess: 'undefined',

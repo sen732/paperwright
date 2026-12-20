@@ -4,6 +4,7 @@
  * sending frame and validates its arguments before doing any work.
  */
 
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { validateBytesForSave } from '../engine/edit/validate';
@@ -13,6 +14,7 @@ import {
   validateExportArgs,
   validateExportFileArgs,
   validateExportFilesArgs,
+  validateExportMoreFilesArgs,
   MAX_DATA_FILE_BYTES,
   MAX_FILES_PER_PICK,
   type PickedDataFile,
@@ -30,6 +32,7 @@ import {
   type OcrResponse,
   type OcrStatus,
   validateSaveArgs,
+  type ExportItem,
   type ExportPartsResult,
   type ExportResult,
   type IpcChannel,
@@ -143,6 +146,9 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
   const ocrRuns = new Map<string, Set<AbortController>>();
   const office: OfficePort = deps.office ?? defaultOfficePort();
   const convertRuns = new Map<string, Set<AbortController>>();
+  /** Folders exportFiles just wrote to, by one-use token (see exportMoreFiles). The renderer never sees the path. */
+  const folderTokens = new Map<string, { folder: string; expires: number }>();
+  const FOLDER_TOKEN_MS = 120_000;
   /** The same file? Windows paths differ in case and slash style without being different files. */
   const samePath = (a: string, b: string): boolean =>
     platform === 'win32' ? path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase() : a === b;
@@ -178,6 +184,29 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
   async function checkedBytes(bytes: Uint8Array): Promise<void> {
     if (bytes.length > MAX_PDF_BYTES) throw makeError('file-too-large');
     await validateBytesForSave(bytes);
+  }
+
+  /** Writes each item into `folder` under a safe name, never over an existing file or an open document: "name (2).ext" instead. */
+  async function writeInto(folder: string, items: ExportItem[]): Promise<ExportPartsResult> {
+    const names: string[] = [];
+    const notes: string[] = [];
+    try {
+      for (const it of items) {
+        const base = safeFileName(it.name);
+        const ext = path.extname(base);
+        const stem = ext ? base.slice(0, -ext.length) : base;
+        let name = base;
+        for (let n = 2; (await exists(path.join(folder, name))) || (registry.idOfPath(path.join(folder, name), platform === 'win32') !== undefined); n++) name = `${stem} (${n})${ext}`;
+        const result = await deps.commit(path.join(folder, name), it.bytes, { anyExtension: true });
+        names.push(name);
+        notes.push(...result.notes);
+      }
+      return { ok: true, names, notes };
+    } catch (error) {
+      const f = saveFailure(error);
+      const done = names.length > 0 ? ` ${names.length} of ${items.length} files were already written.` : '';
+      return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : { ...f, message: f.message + done };
+    }
   }
 
   const userDataHandlers = createUserDataHandlers({
@@ -409,26 +438,31 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       const choice = await deps.dialog.showOpenDialog({ title: title || 'Choose a folder', properties: ['openDirectory', 'createDirectory'], filters: [] });
       const folder = choice.filePaths[0];
       if (choice.canceled || folder === undefined) return { ok: false, canceled: true, code: 'cancelled', message: USER_MESSAGES.cancelled };
-      const names: string[] = [];
-      const notes: string[] = [];
+      const r = await writeInto(folder, items);
+      if (!r.ok) return r;
+      const now = Date.now();
+      for (const [k, v] of folderTokens) if (v.expires <= now) folderTokens.delete(k);
+      const folderToken = randomBytes(16).toString('hex');
+      folderTokens.set(folderToken, { folder, expires: now + FOLDER_TOKEN_MS });
+      return { ...r, folderToken };
+    },
+
+    [IPC_CHANNELS.exportMoreFiles]: async (event, ...args): Promise<ExportPartsResult> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateExportMoreFilesArgs(args)) throw makeError('invalid-request');
+      const [token, items] = args;
+      const entry = folderTokens.get(token);
+      folderTokens.delete(token);
+      if (!entry || entry.expires <= Date.now()) return { ok: false, canceled: false, code: 'save-refused', message: 'The folder is no longer known. Save the files again.' };
       try {
-        for (const it of items) {
-          const base = safeFileName(it.name);
-          const ext = path.extname(base);
-          const stem = ext ? base.slice(0, -ext.length) : base;
-          let name = base;
-          for (let n = 2; (await exists(path.join(folder, name))) || (registry.idOfPath(path.join(folder, name), platform === 'win32') !== undefined); n++) name = `${stem} (${n})${ext}`;
-          const result = await deps.commit(path.join(folder, name), it.bytes, { anyExtension: true });
-          names.push(name);
-          notes.push(...result.notes);
-        }
-        return { ok: true, names, notes };
+        for (const it of items) if (/\.pdf$/i.test(it.name)) await checkedBytes(it.bytes);
       } catch (error) {
         const f = saveFailure(error);
-        const done = names.length > 0 ? ` ${names.length} of ${items.length} files were already written.` : '';
-        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : { ...f, message: f.message + done };
+        return f.ok ? { ok: false, canceled: false, code: 'save-failed', message: '' } : f;
       }
+      return writeInto(entry.folder, items);
     },
+
 
     [IPC_CHANNELS.saveFile]: async (event, ...args): Promise<SaveResult> => {
       if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');

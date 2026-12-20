@@ -20,7 +20,8 @@ const size = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${
 export function BatchDialog(props: {
   pick(): Promise<{ files: BatchFile[]; problems: string[] }>;
   run(files: BatchFile[], choice: BatchChoice, signal: AbortSignal, onProgress: (p: BatchProgress) => void): Promise<BatchRun>;
-  save(items: Array<{ name: string; bytes: Uint8Array }>): Promise<string[]>;
+  /** Saves the results; `index` (Bates) is written next to them naming each result as it was really saved. */
+  save(items: Array<{ name: string; bytes: Uint8Array }>, index: BatesIndexRow[] | null): Promise<string[]>;
   /** Workflows saved by name, and the way to store a new list of them. */
   saved: SavedWorkflow[];
   onChangeSaved(list: SavedWorkflow[]): Promise<void>;
@@ -163,8 +164,7 @@ export function BatchDialog(props: {
     setBusy(true);
     try {
       const items = done.map((r) => ({ name: r.outputName, bytes: r.bytes as Uint8Array }));
-      if (run.csv) items.push({ name: 'bates-index.csv', bytes: new TextEncoder().encode(run.csv) });
-      setNotes(await props.save(items));
+      setNotes(await props.save(items, run.csv ? run.index : null));
     } catch (e) {
       setNotes([e instanceof Error ? e.message : 'The files could not be saved.']);
     } finally {

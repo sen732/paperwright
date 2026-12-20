@@ -272,7 +272,7 @@ describe('OCR: the text layer itself', () => {
     const f = file(out);
     const got = text(f);
     for (const x of ['日本語', 'Привет', '😀x', 'naïve']) assert.ok(got.includes(x), `${x} in ${got}`);
-    const py = spawnSync('python3', ['-I', '-c', 'import pypdf,sys\nprint(pypdf.PdfReader(sys.argv[1]).pages[0].extract_text())', f], { encoding: 'utf8' });
+    const py = spawnSync('python3', ['-I', '-X', 'utf8', '-c', 'import pypdf,sys\nprint(pypdf.PdfReader(sys.argv[1]).pages[0].extract_text())', f], { encoding: 'utf8' });
     assert.ok(py.stdout.includes('日本語') && py.stdout.includes('😀'), py.stdout);
     assert.equal(spawnSync('qpdf', ['--check', f]).status, 0);
   });
