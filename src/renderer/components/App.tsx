@@ -47,6 +47,7 @@ import { BookmarksPanel } from './BookmarksPanel';
 import { LinksDialog } from './LinksDialog';
 import { AddPictureDialog, BackgroundDialog } from './ImageDialogs';
 import { PageLabelsDialog } from './PageLabelsDialog';
+import { DestinationsDialog } from './DestinationsDialog';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { WatermarkPickLayer, type PickSelection } from '../viewer/watermark-pick-layer';
@@ -134,7 +135,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
   const [modal, setModal] = useState<Modal>(null);
   const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
@@ -1077,6 +1078,7 @@ export function App() {
         onAddPicture={() => setModal({ kind: 'add-picture' })}
         onBackground={() => setModal({ kind: 'background' })}
         onPageLabels={() => setModal({ kind: 'page-labels' })}
+        onDestinations={() => setModal({ kind: 'destinations' })}
         onResize={() => setModal({ kind: 'resize' })}
         onHeaderFooter={() => setModal({ kind: 'header-footer' })}
         onPageNumbers={() => setModal({ kind: 'page-numbers' })}
@@ -1560,6 +1562,20 @@ export function App() {
           onConfirm={(pages, spec) => {
             setModal(null);
             runEdit({ kind: 'background', pages, spec });
+          }}
+        />
+      )}
+      {modal?.kind === 'destinations' && activeId && activeDoc && (
+        <DestinationsDialog
+          getBytes={() => activeDoc.edit?.bytes ?? null}
+          pageCount={pageCount}
+          currentPage={viewerState?.currentPage ?? 1}
+          editable={editable}
+          readOnlyReason={readOnlyReason}
+          onCancel={() => setModal(null)}
+          onConfirm={(destinations) => {
+            setModal(null);
+            runEdit({ kind: 'destinations', destinations });
           }}
         />
       )}

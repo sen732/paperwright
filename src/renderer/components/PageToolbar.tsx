@@ -59,6 +59,7 @@ export interface PageToolbarProps {
   onAddPicture(): void;
   onBackground(): void;
   onPageLabels(): void;
+  onDestinations(): void;
   onResize(): void;
   onHeaderFooter(): void;
   onPageNumbers(): void;
@@ -174,6 +175,9 @@ export function PageToolbar(p: PageToolbarProps) {
         </button>
         <button type="button" disabled={off} onClick={p.onLinks} title="Add, change or remove the web and page links on the current page">
           Links…
+        </button>
+        <button type="button" disabled={off} onClick={p.onDestinations} title="Add, change or remove the named places in this document that links and bookmarks can open">
+          Destinations…
         </button>
         <button type="button" disabled={off} onClick={p.onPageLabels} title="Set the names readers show for pages, such as i, ii, iii or A-1">
           Page labels…

@@ -88,6 +88,15 @@ export interface PageLabelRange {
 }
 
 /** One link on a page. `id` names a link that is already in the file; leave it out for a new one. */
+/** One named destination. `left`/`top` are page units from the left / bottom edge as stored; both absent = whole page (Fit). */
+export interface DestinationInput {
+  name: string;
+  /** 0-based page. */
+  page: number;
+  left?: number;
+  top?: number;
+}
+
 export interface LinkInput {
   id?: string;
   /** Where the link is, in the page's own coordinates. */
@@ -176,6 +185,8 @@ export type EditOperation =
   /** Replaces all page labels. An empty list removes them. */
   | { kind: 'page-labels'; ranges: PageLabelRange[] }
   | { kind: 'links'; page: number; links: LinkInput[] }
+  /** Replaces all named destinations with this list. An empty list removes them. */
+  | { kind: 'destinations'; destinations: DestinationInput[] }
   | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
   | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string; mergeAt?: number }
   /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text without changing the text. */

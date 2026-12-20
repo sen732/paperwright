@@ -30,6 +30,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   background: { any: ['modify'] },
   'page-labels': { any: ['assemble', 'modify'] },
   links: { any: ['modify', 'annotate'] },
+  destinations: { any: ['modify'] },
   extract: { all: ['copy', 'assemble'] },
   crop: { all: ['modify'] },
   resize: { all: ['modify'] },

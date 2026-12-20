@@ -18,6 +18,7 @@ import type { MergeInput, SplitPart } from '../../engine/edit/operations';
 import type { DocumentAnalysis } from '../../engine/edit/analyze';
 import type { BookmarkTree } from '../../engine/edit/bookmarks';
 import type { LinkInfo } from '../../engine/edit/links';
+import type { DestinationInfo } from '../../engine/edit/destinations';
 import type { PortfolioInfo } from '../../engine/edit/portfolio';
 import type { Salvaged } from '../../engine/edit/salvage';
 import type { PageLabelRange } from '../../engine/edit/types';
@@ -177,6 +178,10 @@ export class WorkerEditRunner implements EditRunner {
     return this.submit({ type: 'page-label-list', bytes }, options) as Promise<PageLabelRange[]>;
   }
 
+  listDestinations(bytes: Uint8Array, options: RunOptions = {}): Promise<DestinationInfo[]> {
+    return this.submit({ type: 'destination-list', bytes }, options) as Promise<DestinationInfo[]>;
+  }
+
   listLinks(bytes: Uint8Array, page: number, options: RunOptions = {}): Promise<LinkInfo[]> {
     return this.submit({ type: 'link-list', bytes, page }, options) as Promise<LinkInfo[]>;
   }
@@ -267,6 +272,8 @@ export class WorkerEditRunner implements EditRunner {
         return inline.readPortfolio(task.bytes, options);
       case 'page-label-list':
         return inline.listPageLabels(task.bytes, options);
+      case 'destination-list':
+        return inline.listDestinations(task.bytes, options);
       case 'link-list':
         return inline.listLinks(task.bytes, task.page, options);
       case 'bookmarks':

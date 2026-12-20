@@ -8,6 +8,7 @@ import { makeError } from '../../shared/errors';
 import { analyzeDocument, type DocumentAnalysis } from './analyze';
 import { readBookmarks, type BookmarkTree } from './bookmarks';
 import { readLinks, type LinkInfo } from './links';
+import { readDestinations, type DestinationInfo } from './destinations';
 import { readPageLabelRanges } from './page-labels';
 import { readPortfolio, type PortfolioInfo } from './portfolio';
 import { salvageDocument, type Salvaged } from './salvage';
@@ -38,6 +39,7 @@ export type EditTask =
   | { type: 'analyze'; bytes: Uint8Array }
   | { type: 'bookmarks'; bytes: Uint8Array }
   | { type: 'link-list'; bytes: Uint8Array; page: number }
+  | { type: 'destination-list'; bytes: Uint8Array }
   | { type: 'page-label-list'; bytes: Uint8Array }
   | { type: 'portfolio'; bytes: Uint8Array }
   | { type: 'salvage'; bytes: Uint8Array }
@@ -122,6 +124,8 @@ export interface EditRunner {
   readBookmarks(bytes: Uint8Array, options?: RunOptions): Promise<BookmarkTree>;
   /** The links on one page (0-based). */
   listLinks(bytes: Uint8Array, page: number, options?: RunOptions): Promise<LinkInfo[]>;
+  /** The named destinations of the document. */
+  listDestinations(bytes: Uint8Array, options?: RunOptions): Promise<DestinationInfo[]>;
   /** Rebuilds a damaged file from the objects found in it; null when nothing usable can be recovered. The input is not changed. */
   salvage(bytes: Uint8Array, options?: RunOptions): Promise<Salvaged | null>;
   /** Whether the file is a PDF portfolio, and how it presents its files. */
@@ -259,6 +263,10 @@ export async function runEditTask(task: EditTask, onProgress?: (p: EditProgress)
       const loaded = await loadForEdit(task.bytes);
       return readPageLabelRanges(loaded.doc);
     }
+    case 'destination-list': {
+      const loaded = await loadForEdit(task.bytes);
+      return readDestinations(loaded.doc);
+    }
     case 'link-list': {
       const loaded = await loadForEdit(task.bytes);
       return readLinks(loaded.doc, task.page);
@@ -373,6 +381,10 @@ export function createInlineRunner(): EditRunner {
     listPageLabels: async (bytes, options) => {
       checkAborted(options?.signal);
       return (await runEditTask({ type: 'page-label-list', bytes })) as PageLabelRange[];
+    },
+    listDestinations: async (bytes, options) => {
+      checkAborted(options?.signal);
+      return (await runEditTask({ type: 'destination-list', bytes })) as DestinationInfo[];
     },
     listLinks: async (bytes, page, options) => {
       checkAborted(options?.signal);

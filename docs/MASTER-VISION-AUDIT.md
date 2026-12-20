@@ -90,7 +90,7 @@ Merged2.pdf paragraph editing; unusual text highlighting; **link, picture, page-
 
 ## Priorities (essential first; no duplication of existing features)
 1. ~~§15 foundations~~ (done, Linux-tested, 2026-12-15). Remaining §15: right contextual sidebar, shortcut map, screen-reader audit, Windows/Electron verification.
-2. ~~hyperlinks, custom page labels, page backgrounds~~ (done, Linux-tested, 2026-12-18). Remaining: named destinations; links from selected text or drawn on the page; labels shown in the viewer.
+2. ~~hyperlinks, custom page labels, page backgrounds~~ (done, Linux-tested, 2026-12-18). Named destinations done 2026-12-20 (`destinations.ts`, `DestinationsDialog.tsx`, Linux-tested). Remaining: links from selected text or drawn on the page; labels shown in the viewer.
 3. **§14 gaps:** a local index (opt-in, on disk, deletable), creating portfolios, a queue for Batch (filtered search, portfolio reading, repair on open and saved workflows are done).
 4. **§2 content:** crop/rotate an existing image, text size/typeface/underline/spacing controls (inserting images is done).
 5. **§9:** HTML/CSV/ODF export, TIFF import/export, legacy Office export via LibreOffice (optional).

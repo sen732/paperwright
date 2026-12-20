@@ -360,3 +360,8 @@ handlers), `editor-app.ts` bridge (both export channels and `out ?? null`), `pac
 - Section 15 itself is **not yet verified on Windows in the real app** (preferences/recent paths under %APPDATA%, autosave and
   recovery after a real kill, themes and interface scale at 150%). Next, then: OCR, conversion, search and comparison Electron
   tests (see the previous Windows checkpoint for open items).
+
+## Checkpoint: named destinations, Windows branch merged, handoff (Linux only, 2026-12-20)
+- `dev/windows-acceptance` (`f5be56d`) merged into the feature branch; conflicts only in `BatchDialog.tsx` (Bates index save + saved workflows both kept) and this file. Suite 1498/1498 after the merge.
+- **Named destinations** (`src/engine/edit/destinations.ts`, op `destinations`, task `destination-list`, permission `modify`, `DestinationsDialog.tsx`, toolbar `Destinations…`): reads the old /Dests dictionary and the name tree; writes one sorted name tree and drops the dictionary; unchanged entries keep their stored value. Independent checks: pdf.js `getDestination`, pikepdf `NameTree`, qpdf `--check`; pdf.js `getDestinations()` lists only the old dictionary, so the test looks names up one by one. Tests: `edit-destinations.test.ts` (4), `destinations-ui.test.ts` (1).
+- `DEVELOPMENT-HANDOFF.md` added at the repository root.

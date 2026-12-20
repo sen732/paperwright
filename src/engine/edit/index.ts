@@ -14,12 +14,13 @@ export {
 export { createInlineRunner, defaultEditRunner, setDefaultEditRunner, runEditTask, type EditRunner, type EditTask, type RunOptions } from './edit-runner';
 export { validateEditedDocument, type Expectation } from './validate';
 export { STANDARD_STAMPS } from './annotations';
-export type { AnnotationKind, AnnotationSpec, StampArt, BookmarkInput, LinkInput, AddImageSpec, BackgroundSpec, PictureInput, PageLabelRange, CropMargins, StampAnchor, StampSpec, EditOperation, EditOptions, EditProgress, EditResult, EditWarning, PageSizeInput } from './types';
+export type { AnnotationKind, AnnotationSpec, StampArt, BookmarkInput, LinkInput, DestinationInput, AddImageSpec, BackgroundSpec, PictureInput, PageLabelRange, CropMargins, StampAnchor, StampSpec, EditOperation, EditOptions, EditProgress, EditResult, EditWarning, PageSizeInput } from './types';
 export { EditSession, invertTransition, type EditSessionOptions, type PageTransition, type SessionSnapshot } from './session';
 export { readPortfolio, type PortfolioInfo, type PortfolioField } from './portfolio';
 export { salvageDocument, type Salvaged, type SalvageReport } from './salvage';
 export { pictureSize } from './images';
 export { readPageLabelRanges, formatPageLabel, LABEL_STYLES } from './page-labels';
+export { readDestinations, MAX_DESTINATIONS, type DestinationInfo } from './destinations';
 export { readLinks, normalizeUri, LINK_SCHEMES, type LinkInfo } from './links';
 export { readBookmarks, type BookmarkNode, type BookmarkTree } from './bookmarks';
 export { listPageText, type TextRunInfo, type TextRunListing, type TextLineInfo, type TextBlockInfo } from './text-edit';

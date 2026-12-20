@@ -12,6 +12,7 @@ import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
 import { writeBookmarks } from './bookmarks';
 import { writeLinks } from './links';
+import { writeDestinations } from './destinations';
 import { writePageLabelRanges } from './page-labels';
 import { addBackground, addImage } from './images';
 import { editLineText, editRunText } from './text-edit';
@@ -123,6 +124,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Edit bookmarks';
     case 'links':
       return 'Edit links';
+    case 'destinations':
+      return 'Edit named destinations';
     case 'page-labels':
       return 'Edit page labels';
     case 'add-image':
@@ -455,6 +458,10 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
     case 'links': {
       writeLinks(doc, op.page, op.links);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [op.page], warnings };
+    }
+    case 'destinations': {
+      writeDestinations(doc, op.destinations);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
     case 'bookmarks': {
       writeBookmarks(doc, op.tree);
