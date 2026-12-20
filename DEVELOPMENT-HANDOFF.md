@@ -89,12 +89,17 @@ Section 7 items 1–4, each: engine module + runner task + permission entry + di
 
 ## 12. Verified commit hashes
 
-See the table appended by the final commit of the latest session (below).
+Status words: **Linux-tested** = the full suite and both typechecks passed on Linux at that commit; **Windows-tested** = run by the separate Windows session in real Electron (only what `docs/WINDOWS-VERIFICATION.md` and the `dev/windows-acceptance` log say); **unverified** = nothing run. Nothing built after Phase 1 by the Linux session is Windows-tested unless the Windows branch's own tests cover it (`tests/electron/*-windows.electron.ts`, owner-run).
 
-| Commit | Meaning | Suite |
-| --- | --- | --- |
-| `db28150` | Section 15 checkpoint | 1439/1439 |
-| `ea5f5a1` | Links, labels, pictures, backgrounds, portfolios, repair, filters, workflows | 1496/1496 |
-| `28e341c` | Page label in toolbar | 1495/1496 (known bookmarks flake; passes alone) |
-| `2f662ca` | Thumbnail labels | 1496/1496 |
-| `(merge)` | Merged `dev/windows-acceptance` `f5be56d` into the feature branch (conflicts only in `BatchDialog.tsx`, `RESUME.md`; Bates index + saved workflows both kept) | 1498/1498 |
+| Commit | Meaning | Suite (Linux) | Windows |
+| --- | --- | --- | --- |
+| `db28150` | Section 15 checkpoint (settings, recents, autosave/recovery, UI foundations) | 1439/1439 | unverified (the Windows branch merged it as `f5be56d` and ran its own tests, results with that session) |
+| `ea5f5a1` | Links, page labels, pictures, backgrounds, portfolios (read), repair on open, filtered search, saved workflows | 1496/1496 | unverified |
+| `28e341c` | Page label in the toolbar | 1495/1496 (known bookmarks flake, passes alone) | unverified |
+| `2f662ca` | Page labels under thumbnails | 1496/1496 | unverified |
+| `9b87042` | Merge of `dev/windows-acceptance` `f5be56d` (Windows fixes, Electron tests for attachments/batch/measurement) | 1498/1498 | the merged Windows tests are the Windows session's; not re-run here |
+| `6c136de` / `816cb74` | Named destinations; handoff | 1503/1503 | unverified |
+
+**Branch heads when this was written:** `dev/phase2-editing-continuation` `816cb74`, `dev/windows-acceptance` `f5be56d` (fully merged into the feature branch), `main` `dea984f` (untouched).
+
+**Next unfinished operation (update at every checkpoint):** see section 10 and the last checkpoint in `docs/RESUME.md`.
