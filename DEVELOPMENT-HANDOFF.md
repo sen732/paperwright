@@ -1,0 +1,100 @@
+# Paperwright — Development Handoff
+
+Written 2026-12-20 for the next developer or AI coding assistant. Read this first, then `docs/MASTER-VISION.md` (authoritative, never reduce it), `docs/MASTER-VISION-AUDIT.md` (gap checklist), `docs/FEATURE-MATRIX.md`, `docs/RESUME.md` (dated checkpoints, newest at the end).
+
+**Product:** free, fully offline, AI-free, independently branded desktop PDF editor aiming at Acrobat-Pro-class function. Electron + React + TypeScript, Windows first. No release date exists and none may be invented; do not publish a release or merge to `main` without the owner's explicit approval.
+
+## 1. Repository and branches
+
+Repo `github.com/sen732/paperwright`.
+
+| Branch | Role | Rule |
+| --- | --- | --- |
+| `main` | Protected, last owner-accepted state | Never touch without explicit approval |
+| `dev/phase2-editing-continuation` | All feature work (this session's line) | Push verified work only; never force-push |
+| `dev/windows-acceptance` | Owned by the separate Windows Claude Code session (real Electron/Windows tests) | Do not modify; merge it *into* the feature branch (non-destructive) |
+
+Verified commits are listed in section 12 (kept current by the last commit of each session).
+
+## 2. Architecture
+
+- `src/engine/` — pure TypeScript, no DOM: `pdf` (open/analyze), `edit` (operation engine, one module per feature), `render`, `content` (content-stream reading), `search`, `compare`, `convert`, `ocr`, `colour`, `signature`, `security` (permissions table, encryption), `node` (Node-only helpers).
+- `src/main/` — Electron main process: IPC handlers (every channel validates sender and arguments), file service, atomic save pipeline, `userdata/` (preferences, recents, session, recovery stores), conversion/OCR process wrappers. `src/preload/` exposes the minimal bridge.
+- `src/renderer/` — React UI (`components/`), viewer (`viewer/`, pdf.js rendering, thumbnails, text layers), `state/` (document registry, open-files, appearance, autosave), `workers/` (edit runner in a worker).
+- `src/shared/` — types shared by both sides (IPC contract, preferences, units).
+- Edit model: `EditOperation` union (`src/engine/edit/types.ts`) → `applyOperation` (`operations.ts`) → new bytes; undo/redo keeps byte snapshots. Every new operation kind needs: a type, an `operations.ts` case, a **permissions entry** (`src/engine/security/permissions.ts`), a runner task if it reads, a dialog, a test. Saves never write over a file in place without the commit pipeline (temp file → verify → atomic replace; Windows uses the native helper `native/pw-replace`).
+- Key invariants: redaction never claims secure when residual data could remain; no PDF/A, PDF/X or PDF/UA conformance claims without independent validation (none available); repaired/recovered documents open as Save-As-only; encrypted documents are never copied to the recovery store.
+
+## 3. Setup, build, run
+
+```
+node -v            # >= 22.13
+npm ci
+npm run typecheck  # node + web configs (tests are typechecked by the node config; TSX components only by tsconfig.react.json / the browser tests)
+npm run typecheck:electron && npm run typecheck:react
+npm run build
+npm start          # needs the electron package (not installed in the Linux sandbox used so far)
+```
+Windows build/packaging: `docs/WINDOWS-BUILD.md` (needs PowerShell + a C toolchain for `native/pw-replace`; `npm run build:helper`, `npm run package:win`). Packaging is untested for anything added after Phase 1.
+
+## 4. Tests
+
+- `npm test` = tool check + `scripts/run-tests.ts` (one file at a time, per-file time bound). About 20 minutes on 2 cores; run in the background and poll the log. Single file: `node --import tsx scripts/run-tests.ts tests/<dir>/<name>.test.ts`.
+- Required external tools: `qpdf`, `pdfinfo`/poppler (`pdftoppm`, `pdftotext`). Used when present (tests skip otherwise): Tesseract, LibreOffice (`soffice`), Python with pikepdf/pypdf/reportlab/PIL/python-docx/openpyxl/python-pptx, pdftk. Not available so far: Ghostscript, mutool, veraPDF. `npm run check:test-tools` reports all of it. `sharp` is a declared devDependency (test only).
+- Browser tests (`tests/browser`) drive the real UI with Playwright Chromium against a bridge that stands in for Electron; they are the only coverage of TSX. Electron/Windows tests: `tests/electron/*.electron.ts` (`npm run test:electron`, Windows only, owner/Windows session).
+- Never weaken a test to pass; investigate. Known intermittent: `tests/browser/bookmarks-ui.test.ts` (passes on rerun; hypothesis in the audit). Last Linux result: 1496/1496 at the commits in section 12.
+
+## 5. Implemented features (status words: Linux-tested = automated tests on Linux with independent tools; nothing below is Windows-verified unless `WINDOWS-VERIFICATION.md` says so)
+
+Full table: `docs/FEATURE-MATRIX.md`. Summary: viewer, thumbnails, page editing (rotate, delete, duplicate, move, crop, resize, extract, split, merge), text editing and replace, objects, annotations and stamps, forms (fill, create, data), bookmarks, links, page labels, pictures, backgrounds, headers/footers, Bates, watermark, hidden data and redaction tools, optimize, accessibility checks, preflight, colour convert, security/encryption, signatures, attachments, portfolios (read), OCR, conversion (Office/image export and import), comparison, measurement, multi-PDF and filtered search, batch with saved workflows, repair on open, recents, preferences, autosave and crash recovery, appearance settings.
+
+Limits worth knowing: viewer text selection/highlighting on unusual files, paragraph editing on `Merged2.pdf`, certificate-encryption interop, and every feature added after Phase 1 are unverified on Windows. Conversion outputs are approximations (see FEATURE-MATRIX §9/14 limits). Portfolios are read-only. Batch has no queue/scheduling.
+
+## 6. Unresolved defects and open verification (reproduce from the docs named)
+
+- Windows (owner/Windows session): `Merged2.pdf` paragraph editing; unusual text highlighting; certificate-encryption interoperability; 6 Windows browser-test nonpasses and 85 tool-blocked engine tests (see `WINDOWS-VERIFICATION.md`, `RESUME.md`); `pw-replace.exe` never compiled on Windows by the Linux session; Electron wiring in `src/main/main.ts` for userdata/close prompt never run.
+- `bookmarks-ui` intermittent timeout (Linux).
+- Thumbnail labels can lag after edits that change page count.
+
+## 7. Remaining MASTER-VISION work (priority order; exact list in the audit)
+
+1. Named destinations (kept, not editable); links from selected text or drawn on the page.
+2. Crop/rotate an existing image; text size/typeface/underline/spacing controls.
+3. Right contextual sidebar; shortcut map; screen-reader audit.
+4. Creating portfolios; batch queue; opt-in, deletable local search index.
+5. §9 formats: HTML/CSV/ODF, TIFF, legacy Office.
+6. Independent validators (veraPDF, PDF/UA checker) before any conformance claim.
+7. Windows verification of everything above.
+
+## 8. Security and licensing blockers
+
+- Licence for Paperwright itself undecided (no LICENSE file). Tesseract and LibreOffice are invoked as external programs; whether and how to bundle them is undecided and needs redistribution review. Electron's bundled licences, pdf.js (Apache-2.0), pdf-lib (MIT), React must ship with notices; see `docs/LICENSE-INVENTORY.md` and `docs/THIRD-PARTY.md` (`scripts/license-inventory.ts` regenerates the inventory). `sharp`/libvips (LGPL) is test-only and must never ship.
+- No security claim for redaction/encryption beyond what tests prove; no PDF/A/X/UA conformance claim.
+
+## 9. Windows packaging requirements
+
+Electron 45.x, `native/pw-replace` helper compiled on Windows and placed under `dist\native`, code signing not set up, installer not built, auto-update intentionally absent (offline). See `docs/WINDOWS-BUILD.md`.
+
+## 10. Next tasks (in order)
+
+Section 7 items 1–4, each: engine module + runner task + permission entry + dialog + engine test (independent tool) + browser test + docs row; then full suite + both typechecks; commit; `git fetch`, merge upstream normally; push; verify with `git ls-remote`.
+
+## 11. How to resume safely in a fresh AI session
+
+1. `git clone` the repo, `git checkout dev/phase2-editing-continuation`, `git log -5`, read this file, `docs/RESUME.md` (last checkpoint), the audit.
+2. `npm ci`, both typechecks, `npm run check:test-tools`, then run the full suite in the background before changing anything to learn the baseline.
+3. `git fetch origin`; if `dev/windows-acceptance` is ahead, merge it into the feature branch (keep both sides of `docs/RESUME.md` conflicts); never rewrite or push to that branch.
+4. Work in small verified steps; commit trailers used so far: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` and a `Claude-Session:` URL.
+5. Never claim Windows verification from Linux runs. Never remove or shrink `docs/MASTER-VISION.md`. Never force-push, merge to `main`, or publish.
+
+## 12. Verified commit hashes
+
+See the table appended by the final commit of the latest session (below).
+
+| Commit | Meaning | Suite |
+| --- | --- | --- |
+| `db28150` | Section 15 checkpoint | 1439/1439 |
+| `ea5f5a1` | Links, labels, pictures, backgrounds, portfolios, repair, filters, workflows | 1496/1496 |
+| `28e341c` | Page label in toolbar | 1495/1496 (known bookmarks flake; passes alone) |
+| `2f662ca` | Thumbnail labels | 1496/1496 |
+| `(merge)` | Merged `dev/windows-acceptance` `f5be56d` into the feature branch (conflicts only in `BatchDialog.tsx`, `RESUME.md`; Bates index + saved workflows both kept) | 1498/1498 |
