@@ -57,7 +57,7 @@ Rewritten 2026-12-15 from the code and the tests (not from memory of what was pl
 | 14 | Advanced | Bookmarks, Bates, stamps, attachments, measurement, sanitize, hidden-content inspection, batch, multi-PDF and regex search, comparison, **filtered search, PDF portfolios (read), repair of damaged files on open, saved batch workflows** | Yes | Not Windows-tested | **Local index; creating portfolios; queues and scheduling; user-built workflows** |
 | 15 | Desktop experience | **See the next table** | Yes (Linux, headless Chromium + real Node stores + real process kill) | **—, main-process wiring never compiled or run in Electron** | Right contextual sidebar; shortcut map; screen-reader audit |
 | 16 | Architecture | Process separation, validated IPC, CSP and navigation lockdown, workers, cancellation, tool process-tree kill | Yes | Electron security config reported earlier | No memory-leak tests; comparison runs on the renderer thread (yields between pages) |
-| 17 | Testing | About 1,523 automated tests | — | Windows harness exists (`tests/electron`), owner-run | Memory-leak tests, large-file performance budget, third-party real-world corpus, screen-reader testing |
+| 17 | Testing | About 1,533 automated tests | — | Windows harness exists (`tests/electron`), owner-run | Memory-leak tests, large-file performance budget, third-party real-world corpus, screen-reader testing |
 
 ## §15 Desktop experience in detail (checkpoint 2026-12-15)
 

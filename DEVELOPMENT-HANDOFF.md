@@ -42,7 +42,7 @@ Windows build/packaging: `docs/WINDOWS-BUILD.md` (needs PowerShell + a C toolcha
 - `npm test` = tool check + `scripts/run-tests.ts` (one file at a time, per-file time bound). About 20 minutes on 2 cores; run in the background and poll the log. Single file: `node --import tsx scripts/run-tests.ts tests/<dir>/<name>.test.ts`.
 - Required external tools: `qpdf`, `pdfinfo`/poppler (`pdftoppm`, `pdftotext`). Used when present (tests skip otherwise): Tesseract, LibreOffice (`soffice`), Python with pikepdf/pypdf/reportlab/PIL/python-docx/openpyxl/python-pptx, pdftk. Not available so far: Ghostscript, mutool, veraPDF. `npm run check:test-tools` reports all of it. `sharp` is a declared devDependency (test only).
 - Browser tests (`tests/browser`) drive the real UI with Playwright Chromium against a bridge that stands in for Electron; they are the only coverage of TSX. Electron/Windows tests: `tests/electron/*.electron.ts` (`npm run test:electron`, Windows only, owner/Windows session).
-- Never weaken a test to pass; investigate. Known intermittent: `tests/browser/bookmarks-ui.test.ts` (passes on rerun; hypothesis in the audit). Last Linux result: 1522/1523 at the commits in section 12.
+- Never weaken a test to pass; investigate. Known intermittent: `tests/browser/bookmarks-ui.test.ts` (passes on rerun; hypothesis in the audit). Last Linux result: 1533/1533 at the commits in section 12.
 
 ## 5. Implemented features (status words: Linux-tested = automated tests on Linux with independent tools; nothing below is Windows-verified unless `WINDOWS-VERIFICATION.md` says so)
 
@@ -100,7 +100,8 @@ Status words: **Linux-tested** = the full suite and both typechecks passed on Li
 | `9b87042` | Merge of `dev/windows-acceptance` `f5be56d` (Windows fixes, Electron tests for attachments/batch/measurement) | 1498/1498 | the merged Windows tests are the Windows session's; not re-run here |
 | `6c136de` / `816cb74` | Named destinations; handoff | 1503/1503 | unverified |
 | `276a60b` (docs `481188c`) | Existing-picture rotate and crop | 1522/1523 (`pdfa-ui` Undo-disabled race under load; passes alone 4/4) | unverified |
+| `1e1877d` | Paragraph size, standard-family typeface, line and character spacing | 1533/1533 | unverified |
 
-**Branch heads when this was written:** `dev/phase2-editing-continuation` `816cb74`, `dev/windows-acceptance` `f5be56d` (fully merged into the feature branch), `main` `dea984f` (untouched).
+**Branch heads when this was written:** `dev/phase2-editing-continuation` `1e1877d` (plus any later docs-only commit), `dev/windows-acceptance` `f5be56d` (fully merged into the feature branch), `main` `dea984f` (untouched).
 
 **Next unfinished operation (update at every checkpoint):** see section 10 and the last checkpoint in `docs/RESUME.md`.
