@@ -199,7 +199,7 @@ export function describeOperation(op: EditOperation): string {
     case 'format-block':
       return 'Format text';
     case 'object':
-      return op.action.type === 'delete' ? 'Delete object' : op.action.type === 'replace-image' ? 'Replace image' : 'Move or resize object';
+      return op.action.type === 'delete' ? 'Delete object' : op.action.type === 'replace-image' ? 'Replace image' : op.action.type === 'rotate' ? 'Rotate object' : op.action.type === 'crop' ? 'Crop picture' : 'Move or resize object';
     case 'stamp':
       return `Add text to ${plural(op.pages.length, 'page')}`;
     case 'resize':

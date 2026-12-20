@@ -31,6 +31,10 @@ export interface PageObject {
   pixels: { width: number; height: number } | null;
   editable: boolean;
   reason: string | null;
+  /** For a picture shown through a crop (`q x y w h re W n /Im Do Q` in the picture's own unit square): the margins left out, as fractions of the full picture. `box` is then the visible part only. */
+  crop?: { left: number; bottom: number; right: number; top: number };
+  /** Bounding box of the full (uncropped) picture in the page's own coordinates. */
+  fullBox?: { x0: number; y0: number; x1: number; y1: number };
 }
 
 const MAX_OBJECTS = 4000;
@@ -55,6 +59,18 @@ export interface PageObjects {
   objects: PageObject[];
   /** True when the page has more objects than are listed. */
   truncated: boolean;
+}
+
+/** The crop around the picture drawn by `ops[i]`: exactly `q x y w h re W n /Name Do Q` with the rectangle inside the picture's unit square. */
+function cropAround(ops: Op[], i: number): { rect: { x: number; y: number; w: number; h: number } } | null {
+  if (i < 4) return null;
+  const [q, re, w, n, , close] = [ops[i - 4], ops[i - 3], ops[i - 2], ops[i - 1], ops[i], ops[i + 1]];
+  if (!q || !re || !w || !n || !close) return null;
+  if (q.op !== 'q' || q.args.length !== 0 || re.op !== 're' || re.args.length !== 4 || w.op !== 'W' || n.op !== 'n' || close.op !== 'Q') return null;
+  const [x, y, rw, rh] = re.args.map(num) as [number, number, number, number];
+  const eps = 1e-6;
+  if (!(rw > 0 && rh > 0) || x < -eps || y < -eps || x + rw > 1 + eps || y + rh > 1 + eps) return null;
+  return { rect: { x: Math.max(0, x), y: Math.max(0, y), w: rw, h: rh } };
 }
 
 export function readPageObjects(ctx: PDFContext, page: PDFDict, streams: ContentStream[]): PageObjects {
@@ -136,7 +152,16 @@ export function readPageObjects(ctx: PDFContext, page: PDFDict, streams: Content
           if (subtype === 'Image') {
             const width = numberOf(ctx, dict?.get(N('Width'))) ?? 0;
             const height = numberOf(ctx, dict?.get(N('Height'))) ?? 0;
-            push({ kind: 'image', streamIndex, firstOp: opIndex, lastOp: opIndex, s: op.s, e: op.e, resource: name, ctm, box: boxOf([apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 1, 1), apply(ctm, 0, 1)]), pixels: { width, height }, editable: true, reason: null });
+            const full = boxOf([apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 1, 1), apply(ctm, 0, 1)]);
+            const crop = cropAround(ops, opIndex);
+            if (crop) {
+              const { x, y, w, h } = crop.rect;
+              push({
+                kind: 'image', streamIndex, firstOp: opIndex - 4, lastOp: opIndex + 1, s: (ops[opIndex - 4] as Op).s, e: (ops[opIndex + 1] as Op).e, resource: name, ctm,
+                box: boxOf([apply(ctm, x, y), apply(ctm, x + w, y), apply(ctm, x + w, y + h), apply(ctm, x, y + h)]), fullBox: full,
+                crop: { left: x, bottom: y, right: 1 - (x + w), top: 1 - (y + h) }, pixels: { width, height }, editable: true, reason: null,
+              });
+            } else push({ kind: 'image', streamIndex, firstOp: opIndex, lastOp: opIndex, s: op.s, e: op.e, resource: name, ctm, box: full, fullBox: full, pixels: { width, height }, editable: true, reason: null });
           } else if (subtype === 'Form') {
             const bbox = arrayOf(ctx, dict?.get(N('BBox')));
             const b = bbox ? items(bbox).map((x) => numberOf(ctx, x) ?? 0) : [0, 0, 1, 1];

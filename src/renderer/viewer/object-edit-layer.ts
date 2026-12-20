@@ -8,6 +8,7 @@ import type { ObjectInfo, ObjectListing } from '../../engine/edit';
 
 export type ObjectCommand =
   | { type: 'place'; rect: { x: number; y: number; width: number; height: number } }
+  | { type: 'rotate'; degrees: number }
   | { type: 'delete' }
   | { type: 'replace-image'; bytes: Uint8Array };
 
@@ -16,6 +17,8 @@ export interface ObjectEditLayerOptions {
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: ObjectListing }>>;
   commit(page: number, object: ObjectInfo, command: ObjectCommand): void;
   note(message: string): void;
+  /** Asks for the crop of a picture (opens a dialog). */
+  cropPicture?(page: number, object: ObjectInfo): void;
 }
 
 interface PageLayer {
@@ -193,6 +196,19 @@ export class ObjectEditLayer {
       return b;
     };
     mk('Delete', () => this.options.commit(page, object, { type: 'delete' }));
+    const turn = (degrees: number): void => {
+      const r = object.rect;
+      const swap = Math.abs(degrees) === 90;
+      const cx = r.x + r.width / 2;
+      const cy = r.y + r.height / 2;
+      const w = swap ? r.height : r.width;
+      const h = swap ? r.width : r.height;
+      this.reselect = { page, rect: { x: cx - w / 2, y: cy - h / 2, width: w, height: h } };
+      this.options.commit(page, object, { type: 'rotate', degrees });
+    };
+    mk('Rotate ⟲', () => turn(-90)).setAttribute('data-action', 'rotate-left');
+    mk('Rotate ⟳', () => turn(90)).setAttribute('data-action', 'rotate-right');
+    if (object.kind === 'image' && this.options.cropPicture) mk('Crop…', () => this.options.cropPicture?.(page, object)).setAttribute('data-action', 'crop');
     if (object.kind === 'image') {
       mk('Replace image…', () => {
         const input = doc.createElement('input');

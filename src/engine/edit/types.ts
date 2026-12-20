@@ -187,7 +187,7 @@ export type EditOperation =
   | { kind: 'links'; page: number; links: LinkInput[] }
   /** Replaces all named destinations with this list. An empty list removes them. */
   | { kind: 'destinations'; destinations: DestinationInput[] }
-  | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
+  | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'rotate'; degrees: number } | { type: 'crop'; margins: { left: number; top: number; right: number; bottom: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
   | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string; mergeAt?: number }
   /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text without changing the text. */
   | { kind: 'format-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; from: number; to: number; color?: { r: number; g: number; b: number }; bold?: boolean; italic?: boolean }

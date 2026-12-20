@@ -48,6 +48,8 @@ import { LinksDialog } from './LinksDialog';
 import { AddPictureDialog, BackgroundDialog } from './ImageDialogs';
 import { PageLabelsDialog } from './PageLabelsDialog';
 import { DestinationsDialog } from './DestinationsDialog';
+import { CropPictureDialog } from './CropPictureDialog';
+import type { ObjectInfo } from '../../engine/edit';
 import { TextEditLayer } from '../viewer/text-edit-layer';
 import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { WatermarkPickLayer, type PickSelection } from '../viewer/watermark-pick-layer';
@@ -135,7 +137,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | null;
+  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | { kind: 'crop-picture'; page: number; object: ObjectInfo } | null;
   const [modal, setModal] = useState<Modal>(null);
   const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
@@ -703,6 +705,7 @@ export function App() {
         if (id) void controller.edit(id, { kind: 'object', page: page - 1, object: object.id, objectKind: object.kind, action: command }, () => undefined);
       },
       note: (message) => store.setNotice(message),
+      cropPicture: (page, object) => setModal({ kind: 'crop-picture', page, object }),
     });
     objectLayerRef.current = layer;
     return () => {
@@ -1562,6 +1565,17 @@ export function App() {
           onConfirm={(pages, spec) => {
             setModal(null);
             runEdit({ kind: 'background', pages, spec });
+          }}
+        />
+      )}
+      {modal?.kind === 'crop-picture' && activeId && (
+        <CropPictureDialog
+          object={modal.object}
+          onCancel={() => setModal(null)}
+          onConfirm={(margins) => {
+            const { page, object } = modal;
+            setModal(null);
+            runEdit({ kind: 'object', page: page - 1, object: object.id, objectKind: object.kind, action: { type: 'crop', margins } });
           }}
         />
       )}
