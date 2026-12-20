@@ -50,6 +50,7 @@ export class ThumbnailStrip {
   private readonly scroller: HTMLDivElement;
   private readonly content: HTMLDivElement;
   private items: ThumbItem[] = [];
+  private pageLabels: Array<string | null> = [];
   private geometries: PageGeometry[] = [];
   private layout: PageLayout = { offsets: [], heights: [], widths: [], totalHeight: 0, maxWidth: 0 };
   private rotation: Rotation = 0;
@@ -192,7 +193,7 @@ export class ThumbnailStrip {
     canvas.height = 0;
     const label = doc.createElement('span');
     label.className = 'pw-thumb-label';
-    label.textContent = String(pageNumber);
+    label.textContent = this.pageLabels[pageNumber - 1] ?? String(pageNumber);
     button.append(canvas, label);
     // Handlers read the page number from the element: the same button is reused when pages move.
     const numberOf = (): number => Number(button.dataset.page);
@@ -210,7 +211,19 @@ export class ThumbnailStrip {
   private renumber(item: ThumbItem, pageNumber: number): void {
     item.button.dataset.page = String(pageNumber);
     item.button.setAttribute('aria-label', `Page ${pageNumber}`);
-    item.label.textContent = String(pageNumber);
+    this.paintLabel(item, pageNumber);
+  }
+
+  private paintLabel(item: ThumbItem, pageNumber: number): void {
+    const named = this.pageLabels[pageNumber - 1] ?? null;
+    item.label.textContent = named ?? String(pageNumber);
+    item.label.title = named ? `Page ${pageNumber}` : '';
+  }
+
+  /** Names the file gives its pages (index = page - 1; null = just the number). Shown under each thumbnail. */
+  setPageLabels(labels: ReadonlyArray<string | null>): void {
+    this.pageLabels = [...labels];
+    this.items.forEach((item, i) => this.paintLabel(item, i + 1));
   }
 
   private scaleOf(g: PageGeometry): number {

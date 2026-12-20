@@ -484,6 +484,13 @@ export function App() {
       live = false;
     };
   }, [labelBytes]);
+  const thumbLabels = useMemo(
+    () => Array.from({ length: viewerState?.numPages ?? 0 }, (_, i) => currentPageLabel(labelRanges, i + 1)),
+    [labelRanges, viewerState?.numPages],
+  );
+  useEffect(() => {
+    view?.thumbnails.setPageLabels(thumbLabels);
+  }, [view, thumbLabels]);
   const editState = activeDoc?.editState ?? null;
   // Go to the chosen match once its document is the active one and its view exists; keep it marked while pages are redrawn.
   useEffect(() => {

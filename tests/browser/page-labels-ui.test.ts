@@ -50,6 +50,8 @@ describe('page labels dialog', () => {
       await expectDirty(page, true);
       // The toolbar shows the label of the current page.
       await page.getByTestId('page-label').filter({ hasText: '(i)' }).waitFor();
+      assert.equal(await page.locator('.pw-thumb[data-page="2"] .pw-thumb-label').textContent(), 'ii');
+      assert.equal(await page.locator('.pw-thumb[data-page="4"] .pw-thumb-label').textContent(), 'A-11');
       await button(page, 'Save').click();
       await expectDirty(page, false);
       await assertValidPdf(await onDisk(file), 8, 'with labels');
