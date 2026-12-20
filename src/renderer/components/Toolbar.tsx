@@ -4,6 +4,8 @@ import type { ViewerState } from '../viewer/document-viewer';
 
 export interface ToolbarProps {
   hasDocument: boolean;
+  /** The page's label when the file names its pages (i, ii, A-1 …). */
+  pageLabel?: string | null;
   state: ViewerState | null;
   showThumbs: boolean;
   showInfo: boolean;
@@ -61,6 +63,11 @@ export function Toolbar(props: ToolbarProps) {
         <span className="pw-page-total" aria-label="Total pages">
           / {state?.numPages ?? 0}
         </span>
+        {props.pageLabel ? (
+          <span className="pw-page-label" data-testid="page-label" title="This page's label in the file">
+            ({props.pageLabel})
+          </span>
+        ) : null}
         <button type="button" disabled={disabled} onClick={props.onNext} title="Next page">
           ›
         </button>

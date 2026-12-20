@@ -48,6 +48,8 @@ describe('page labels dialog', () => {
       await dialog.getByRole('button', { name: 'Apply' }).click();
       await dialog.waitFor({ state: 'detached' });
       await expectDirty(page, true);
+      // The toolbar shows the label of the current page.
+      await page.getByTestId('page-label').filter({ hasText: '(i)' }).waitFor();
       await button(page, 'Save').click();
       await expectDirty(page, false);
       await assertValidPdf(await onDisk(file), 8, 'with labels');

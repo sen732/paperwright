@@ -54,7 +54,7 @@ import { WatermarkPickPanel } from './WatermarkPickPanel';
 import { FormLayer } from '../viewer/form-layer';
 import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
-import { defaultEditRunner, type FormFieldInfo, type FormReach, type HiddenItem, type MarkMatches, type MarkScope, type NewFieldType, type StampArt, type StampSpec, type WatermarkListing } from '../../engine/edit';
+import { defaultEditRunner, formatPageLabel, type PageLabelRange, type FormFieldInfo, type FormReach, type HiddenItem, type MarkMatches, type MarkScope, type NewFieldType, type StampArt, type StampSpec, type WatermarkListing } from '../../engine/edit';
 import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
@@ -469,6 +469,21 @@ export function App() {
   const view = registry?.viewFor(activeId) ?? null;
   const viewerState = registry?.stateFor(activeId) ?? null;
   const activeDoc = snapshot.documents.find((d) => d.id === activeId) ?? null;
+  const [labelRanges, setLabelRanges] = useState<PageLabelRange[]>([]);
+  const labelBytes = activeDoc?.edit?.bytes ?? null;
+  useEffect(() => {
+    if (!labelBytes) {
+      setLabelRanges([]);
+      return undefined;
+    }
+    let live = true;
+    defaultEditRunner()
+      .listPageLabels(labelBytes)
+      .then((found) => live && setLabelRanges(found), () => live && setLabelRanges([]));
+    return () => {
+      live = false;
+    };
+  }, [labelBytes]);
   const editState = activeDoc?.editState ?? null;
   // Go to the chosen match once its document is the active one and its view exists; keep it marked while pages are redrawn.
   useEffect(() => {
@@ -993,6 +1008,7 @@ export function App() {
     >
       <Toolbar
         hasDocument={view !== null}
+        pageLabel={currentPageLabel(labelRanges, viewerState?.currentPage ?? 1)}
         state={viewerState}
         showThumbs={showThumbs}
         showInfo={showInfo}
@@ -2347,4 +2363,14 @@ export function App() {
       />
     </div>
   );
+}
+
+/** The label a reader shows for a page (null when the file has no custom labels or the label equals the number). */
+function currentPageLabel(ranges: PageLabelRange[], page: number): string | null {
+  const sorted = [...ranges].sort((a, b) => a.from - b.from);
+  let found: PageLabelRange | null = null;
+  for (const r of sorted) if (r.from + 1 <= page) found = r;
+  if (!found) return null;
+  const label = formatPageLabel(found, page - 1 - found.from);
+  return label === String(page) || label === '' ? null : label;
 }
