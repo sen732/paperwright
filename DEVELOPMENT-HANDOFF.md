@@ -42,7 +42,7 @@ Windows build/packaging: `docs/WINDOWS-BUILD.md` (needs PowerShell + a C toolcha
 - `npm test` = tool check + `scripts/run-tests.ts` (one file at a time, per-file time bound). About 20 minutes on 2 cores; run in the background and poll the log. Single file: `node --import tsx scripts/run-tests.ts tests/<dir>/<name>.test.ts`.
 - Required external tools: `qpdf`, `pdfinfo`/poppler (`pdftoppm`, `pdftotext`). Used when present (tests skip otherwise): Tesseract, LibreOffice (`soffice`), Python with pikepdf/pypdf/reportlab/PIL/python-docx/openpyxl/python-pptx, pdftk. Not available so far: Ghostscript, mutool, veraPDF. `npm run check:test-tools` reports all of it. `sharp` is a declared devDependency (test only).
 - Browser tests (`tests/browser`) drive the real UI with Playwright Chromium against a bridge that stands in for Electron; they are the only coverage of TSX. Electron/Windows tests: `tests/electron/*.electron.ts` (`npm run test:electron`, Windows only, owner/Windows session).
-- Never weaken a test to pass; investigate. Known intermittent: `tests/browser/bookmarks-ui.test.ts` (passes on rerun; hypothesis in the audit). Last Linux result: 1496/1496 at the commits in section 12.
+- Never weaken a test to pass; investigate. Known intermittent: `tests/browser/bookmarks-ui.test.ts` (passes on rerun; hypothesis in the audit). Last Linux result: 1503/1503 at the commits in section 12.
 
 ## 5. Implemented features (status words: Linux-tested = automated tests on Linux with independent tools; nothing below is Windows-verified unless `WINDOWS-VERIFICATION.md` says so)
 
@@ -58,7 +58,7 @@ Limits worth knowing: viewer text selection/highlighting on unusual files, parag
 
 ## 7. Remaining MASTER-VISION work (priority order; exact list in the audit)
 
-1. Named destinations (kept, not editable); links from selected text or drawn on the page.
+1. Links from selected text or drawn on the page (named destinations are now editable).
 2. Crop/rotate an existing image; text size/typeface/underline/spacing controls.
 3. Right contextual sidebar; shortcut map; screen-reader audit.
 4. Creating portfolios; batch queue; opt-in, deletable local search index.
