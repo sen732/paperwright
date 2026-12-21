@@ -412,3 +412,14 @@ handlers), `editor-app.ts` bridge (both export channels and `out ?? null`), `pac
 Still open on Windows: toolbar wrapping (annotations browser test), Tesseract has English only (ocr-ui wants two languages),
 pdfsig/DejaVu/TeX tool gaps, Section 15 appearance (themes, interface scale at 150%), accessibility/PDF/A/preflight/CMYK in the real
 app, recheck of the 12 earlier Windows defects on this version.
+
+### Parked at the checkpoint (2026-12-21, sen asked to stop)
+- Next step: `tests/electron/print-colour-windows.electron.ts` is written but **not committed** (still on this PC as an untracked file).
+  It runs Colour to CMYK and the Preflight output intent with Windows' own CMYK profile
+  (`%SystemRoot%\System32\spool\drivers\color\RSWOP.icm`), chosen in the real Windows open dialog. The first run timed out in the test
+  itself: the profile `<input type=file>` is hidden, so the test must click the visible button that opens it, not the input. No
+  product defect is known from this run. Fix the click, run the test twice, then commit.
+- Browser `colour-ui`/`preflight-ui` fail on Windows only because they need the TeX Live FOGRA39L profile (`kpsewhich`). This is a
+  tool gap, not a product result.
+- After that: accessibility, PDF/A and preflight in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects;
+  toolbar wrapping (needs a UI decision). The question to sen about German and French Tesseract data is still open.
