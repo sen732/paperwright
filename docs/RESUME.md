@@ -379,3 +379,36 @@ handlers), `editor-app.ts` bridge (both export channels and `out ?? null`), `pac
 - Tests: `tests/engine/format-size-family.test.ts` (9; poppler word boxes and pdffonts), `tests/browser/text-format.test.ts` (+1 flow with undo/redo/save).
 - **Not done: underline** (needs drawn lines that follow later text edits; design idea: tagged marked content `/PWUnderline BMC … EMC` found and moved/removed with the paragraph), typefaces beyond the three standard families, per-word sizes.
 - **Next unfinished operation:** links from selected text / drawn on the page (reuse `links.ts` `writeLinks`; add a link-drawing mode to the page layer and a "Link…" button in the text format bar that uses the selection's rectangle), then the contextual sidebar.
+
+## Checkpoint: real-Electron Windows tests for Section 15, OCR, conversion, search and comparison (Windows, assistant, 2026-12-21)
+`dev/windows-acceptance` fast-forwarded to `dev/phase2-editing-continuation` 165c2f2 (which had merged the Windows fixes). On
+165c2f2: typechecks clean, unit 260/261 (one POSIX-only skip), real-Electron suite 48/48. New real-Electron tests on Windows:
+- `desktop-windows.electron.ts`: recovery copy kept every 5 s (set in Preferences), the app killed with `taskkill /F /T`, restarted on
+  the same profile, the copy offered and recovered as an unsaved edit, saved over the original (pypdf reads the rotation), no PDF
+  bytes left in the profile; recent documents after a restart; the file moved away is listed as not found and found again through
+  the REAL "Locate the PDF" dialog. Paths with spaces and non-ASCII letters. (`launch(scale, { profile })` keeps a profile.)
+- `ocr-windows.electron.ts`: Tesseract 5.4 found by the main process; Stop adds nothing; 2 scanned pages (one sideways) recognized;
+  undo/redo; Ctrl+F; saved file read by pdftotext/pypdf/qpdf; word box within 6 pt of the source text; page 1 draws pixel-identical;
+  a restarted app finds the words.
+- `convert-windows.electron.ts`: PDF→Word through the real "Save file" dialog (python-docx: paragraphs, table, picture, sections);
+  PDF→PNG through the folder dialog (an existing file is kept); a picture, a text file and a Word file chosen together in the real
+  open dialog (quoted names) → PDF (LibreOffice), saved through the folder dialog, checked by pdftotext/pdfinfo/qpdf, opened as tabs;
+  no converter process left.
+- `search-windows.electron.ts`: two tabs plus four files added through the real "Choose PDFs" dialog (OCR scan found, text-less scan
+  reported, encrypted file "Not searched … Open it"), Ctrl+F focus, case, regex refusal, going to a match in the other tab.
+  **Defect fixed (all platforms):** a match was marked by colouring the whole text-layer piece, so "Contoso" marked a 320 pt line.
+  `search-highlight.ts` now wraps only the matched characters; the Electron test compares the mark with poppler's word box, and
+  `search-ui` checks the mark holds exactly the word (both fail without the fix). `search-ui` now runs on Windows (pdf-lib scan
+  instead of ImageMagick; waits for focus after Ctrl+F).
+- `compare-windows.electron.ts` at device scale 1 and 1.5 (maximized): 7 differences, the changed word marked on both panes where
+  poppler has it, the panes scroll together with the real mouse wheel (so the browser `compare-ui` scroll failure on Windows is the
+  harness setting scrollTop, not the product), overlay, PDF/HTML/JSON reports through the real "Save file" dialog (qpdf, pdftotext,
+  Python HTML parser: no script, JSON total).
+- Full real-Electron suite on Windows after these changes: 54/54.
+- Windows dialog limit found by the tests: the file name box holds 260 characters, so several long paths are chosen by going to the
+  folder first and then typing the names.
+- Test-harness lessons: Electron pages have no default wait limit (a wrong expectation hung for 10 minutes; every wait now has one);
+  `openFile` returns when any page is drawn, so a second document must be waited for by its tab.
+Still open on Windows: toolbar wrapping (annotations browser test), Tesseract has English only (ocr-ui wants two languages),
+pdfsig/DejaVu/TeX tool gaps, Section 15 appearance (themes, interface scale at 150%), accessibility/PDF/A/preflight/CMYK in the real
+app, recheck of the 12 earlier Windows defects on this version.
