@@ -13,6 +13,7 @@ import { after, before, describe, it } from 'node:test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { button, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
 import { startHarness, waitForPageRendered, type Harness } from './harness';
+import { scanPdf } from '../support/ocr-fixtures';
 
 let harness: Harness;
 before(async () => {
@@ -42,7 +43,8 @@ describe('search across documents, in the application', () => {
     fs.writeFileSync(src, await textPdf([['Contoso settlement agreement signed']]));
     assert.equal(spawnSync('pdftoppm', ['-r', '200', '-png', '-singlefile', src, path.join(dir, 'w')]).status, 0);
     assert.equal(spawnSync('tesseract', [path.join(dir, 'w.png'), path.join(dir, 'ocr'), 'pdf']).status, 0);
-    assert.equal(spawnSync('convert', [path.join(dir, 'w.png'), path.join(dir, 'img.pdf')]).status, 0);
+    // a picture-only page (no text) made with pdf-lib, not ImageMagick, so the test also runs on Windows
+    fs.writeFileSync(path.join(dir, 'img.pdf'), await scanPdf(new Uint8Array(fs.readFileSync(path.join(dir, 'w.png'))), 612, 792));
     const ocr = writeDoc('search-ocr.pdf', new Uint8Array(fs.readFileSync(path.join(dir, 'ocr.pdf'))));
     const plain = writeDoc('search-scan.pdf', new Uint8Array(fs.readFileSync(path.join(dir, 'img.pdf'))));
 
@@ -54,7 +56,7 @@ describe('search across documents, in the application', () => {
       await page.keyboard.press('Control+f');
       const input = page.getByTestId('search-input');
       await input.waitFor();
-      assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'search-input', undefined, { timeout: 5000 });
 
       // add three files that are not open
       bridge.nextOpen = [c, ocr, plain];
@@ -91,7 +93,7 @@ describe('search across documents, in the application', () => {
       await page.waitForFunction(() => document.querySelectorAll('.pw-page[data-page="3"] .textLayer .pw-search-current').length > 0, undefined, { timeout: 15_000 });
       const marked = await page.evaluate(() => Array.from(document.querySelectorAll('.pw-search-hit')).map((e) => e.textContent));
       assert.ok(marked.some((t) => /CONTOSO/.test(t ?? '')));
-      assert.equal(await page.evaluate(() => document.querySelectorAll('.pw-search-current').length > 0 && (document.querySelector('.pw-search-current')?.textContent ?? '').includes('CONTOSO')), true, 'the third match is the current one');
+      assert.equal(await page.evaluate(() => document.querySelectorAll('.pw-search-current').length > 0 && document.querySelector('.pw-search-current')?.textContent === 'CONTOSO'), true, 'the third match is the current one, and only the matched word is marked');
 
       // a result of an added file opens it as a tab and marks the match
       await page.getByTestId('search-doc').nth(2).getByTestId('search-hit').first().click();
