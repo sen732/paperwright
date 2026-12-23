@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { defaultEditRunner, type AnnotationInfo } from '../../engine/edit';
+import { fileButton } from './file-button';
 
 const LABEL: Record<string, string> = {
   Highlight: 'Highlight',
@@ -149,7 +150,7 @@ export function CommentsPanel(props: CommentsPanelProps) {
         >
           Export comments…
         </button>
-        <label className="pw-file-button" title="Add the comments of an XFDF file">
+        <label className="pw-file-button" title="Add the comments of an XFDF file" {...fileButton(!props.editable || props.busy)}>
           <span>Import comments…</span>
           <input
             type="file"

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ColourAction, ColourConvertReport } from '../../engine/edit';
 import { Dialog } from './Dialog';
+import { fileButton } from './file-button';
 
 type Options = Omit<ColourAction, 'type' | 'identifier'>;
 
@@ -55,7 +56,7 @@ export function ColourDialog(props: {
     >
       <div style={{ maxHeight: '68vh', overflow: 'auto' }}>
         <p className="pw-hint">Converts the colours of the whole document through an ICC profile you choose (for example the profile of your printer or press). Text, shapes, positions and structure are not changed. Everything that cannot be converted is listed and stays as it is.</p>
-        <label className="pw-file-button">
+        <label className="pw-file-button" {...fileButton()}>
           <span>{profile ? `Profile: ${profile.name}` : 'Choose a CMYK ICC profile…'}</span>
           <input
             type="file"

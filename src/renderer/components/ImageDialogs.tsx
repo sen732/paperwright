@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { parsePageRanges, pictureSize, type AddImageSpec, type BackgroundSpec, type PictureInput } from '../../engine/edit';
 import { Dialog } from './Dialog';
+import { fileButton } from './file-button';
 
 interface Chosen {
   name: string;
@@ -26,7 +27,7 @@ async function readPicture(file: File): Promise<Chosen | string> {
 
 function PictureButton(props: { label: string; chosen: Chosen | null; onChosen(c: Chosen): void; onProblem(text: string): void }) {
   return (
-    <label className="pw-file-button">
+    <label className="pw-file-button" {...fileButton()}>
       <span>{props.chosen ? `Picture: ${props.chosen.name} (${props.chosen.width} × ${props.chosen.height})` : 'Choose a PNG or JPEG picture…'}</span>
       <input
         type="file"

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PreflightFinding, PreflightProfile, PreflightReport } from '../../engine/edit';
 import type { PrintAction } from '../../engine/edit/print';
 import { Dialog } from './Dialog';
+import { fileButton } from './file-button';
 
 const PT = 72 / 25.4;
 const mm = (pt: number): string => String(Math.round((pt / PT) * 100) / 100);
@@ -211,7 +212,7 @@ export function PreflightDialog(props: {
             </details>
             <details data-testid="pf-intent">
               <summary>Output intent (printing condition)</summary>
-              <label className="pw-file-button">
+              <label className="pw-file-button" {...fileButton()}>
                 <span>{intent ? `Profile: ${intent.name}` : 'Choose an ICC profile…'}</span>
                 <input
                   type="file"

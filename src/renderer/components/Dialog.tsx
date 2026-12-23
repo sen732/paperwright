@@ -35,7 +35,11 @@ export function Dialog({ title, children, actions, onCancel, testId, wide }: Dia
             event.stopPropagation();
             onCancel();
           } else if (event.key === 'Tab') {
-            const focusable = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? []);
+            // everything Tab can reach that is shown: hidden inputs (file choosers) and controls in closed sections are left out,
+            // so wrapping around never lands on an element that cannot take focus (Windows acceptance: focus stuck on Close)
+            const focusable = Array.from(
+              ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])') ?? [],
+            ).filter((el) => el.getClientRects().length > 0);
             const first = focusable[0];
             const last = focusable[focusable.length - 1];
             if (event.shiftKey && document.activeElement === first) {
