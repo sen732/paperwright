@@ -474,3 +474,6 @@ app, recheck of the 12 earlier Windows defects on this version.
 - Browser tests touching dialogs: results are the same with and without the fix. batch-ui (the Cancel race) and compare-ui (scroll
   sync) fail on Windows both ways; the real-app comparison test shows scrolling works with the real mouse wheel.
 - Next: PDF/A in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects.
+- `tests/electron/pdfa-windows.electron.ts` (2026-12-24): PDF/A preparation in undoable steps; Ctrl+Z/Ctrl+Y; Save As through the REAL
+  Windows "Save PDF as" dialog into a non-ASCII folder; the original is byte-identical; qpdf, pikepdf, pdfinfo and pdftoppm check the copy
+  (file ID, sRGB output intent, no Launch/JavaScript, no PDF/A identification, same text and pixels). It passed 2 of 2; no defect found.
