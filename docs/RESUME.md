@@ -491,3 +491,9 @@ app, recheck of the 12 earlier Windows defects on this version.
   `tests/browser/sidebar-tabs.test.ts` (headless, fails without the fix) and the Electron test above (failed without the fix with
   Comments and Search reported).
 - Full real-Electron suite on Windows after these fixes (2026-12-24): 60/60.
+- Full headless suite on Windows at 6f07729 (2026-12-24): 1395 pass, 71 fail, 51 cancelled of 1522. Engine failures are the same files
+  and counts as the 2026-12-23 baseline without the colour fix (tool gaps: TeX FOGRA39L, pdfsig, DejaVu, redaction corpus;
+  convert-import 1 instead of 2). Browser failures are the known ones: colour-ui, preflight-ui (FOGRA), forms-logic-ui and
+  signature-ui (pdfsig), redact-font-ui (DejaVu), ocr-ui (one Tesseract language), batch-ui and compare-ui (flaky both ways
+  before these changes). No new failure; the earlier Windows fixes keep passing (their regressions are in this run and in
+  the 60/60 real-Electron run).
