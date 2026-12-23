@@ -60,7 +60,9 @@ describe('file choosers by keyboard', () => {
 
       await button(page, 'Add picture…').click();
       const picture = page.getByTestId('add-picture-dialog');
-      await tabTo(page, /Choose a PNG or JPEG picture/);
+      await picture.waitFor();
+      // its marked button is disabled until a picture is chosen: focus must still start inside the dialog, on the chooser
+      assert.match(await page.evaluate(() => (document.activeElement?.closest('[data-testid="add-picture-dialog"]') ? (document.activeElement as HTMLElement).innerText : 'outside: ' + document.activeElement?.tagName)), /Choose a PNG or JPEG picture/);
       const chosen = await chooserFrom(page, 'Enter');
       await chosen.setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(quarters(8)) });
       await picture.getByText(/Picture: p\.png/).waitFor();

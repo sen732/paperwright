@@ -11,13 +11,25 @@ export interface DialogProps {
   wide?: boolean;
 }
 
+/** Everything Tab can reach in `root` that is shown and enabled (hidden file inputs and controls in closed sections are left out). */
+function focusables(root: HTMLElement | null): HTMLElement[] {
+  return Array.from(
+    root?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])') ?? [],
+  ).filter((el) => el.getClientRects().length > 0);
+}
+
 /** A modal dialog: Escape cancels, focus stays inside, and the page behind is inert. */
 export function Dialog({ title, children, actions, onCancel, testId, wide }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const el = ref.current;
-    const target = el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>('input, button, select');
+    // the marked control when it can take focus, else the first one that can, else the dialog itself: focus must start inside
+    // (Windows acceptance: Add picture's marked button is disabled until a picture is chosen, so focus stayed in the toolbar
+    // behind the dialog and Tab walked the page instead of the dialog)
+    const marked = el?.querySelector<HTMLElement>('[data-autofocus]');
+    const usable = focusables(el);
+    const target = marked && usable.includes(marked) ? marked : (usable[0] ?? el);
     target?.focus();
     return () => previous?.focus?.();
   }, []);
@@ -28,6 +40,7 @@ export function Dialog({ title, children, actions, onCancel, testId, wide }: Dia
         className={wide ? 'pw-modal pw-modal-wide' : 'pw-modal'}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-label={title}
         data-testid={testId}
         onKeyDown={(event) => {
@@ -35,14 +48,15 @@ export function Dialog({ title, children, actions, onCancel, testId, wide }: Dia
             event.stopPropagation();
             onCancel();
           } else if (event.key === 'Tab') {
-            // everything Tab can reach that is shown: hidden inputs (file choosers) and controls in closed sections are left out,
-            // so wrapping around never lands on an element that cannot take focus (Windows acceptance: focus stuck on Close)
-            const focusable = Array.from(
-              ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])') ?? [],
-            ).filter((el) => el.getClientRects().length > 0);
+            // wrapping only to controls that can take focus (Windows acceptance: it wrapped to a hidden file input and focus stuck
+            // on Close); from the dialog itself (nothing focused yet), Tab goes to the first control
+            const focusable = focusables(ref.current);
             const first = focusable[0];
             const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
+            if (!focusable.includes(document.activeElement as HTMLElement)) {
+              event.preventDefault();
+              (event.shiftKey ? last : first)?.focus();
+            } else if (event.shiftKey && document.activeElement === first) {
               event.preventDefault();
               last?.focus();
             } else if (!event.shiftKey && document.activeElement === last) {
