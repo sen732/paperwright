@@ -490,3 +490,4 @@ app, recheck of the 12 earlier Windows defects on this version.
   "Search" could not be seen or clicked. This happened at 100% too. `.pw-sidebar-tabs` now wraps. Regressions:
   `tests/browser/sidebar-tabs.test.ts` (headless, fails without the fix) and the Electron test above (failed without the fix with
   Comments and Search reported).
+- Full real-Electron suite on Windows after these fixes (2026-12-24): 60/60.
