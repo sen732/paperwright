@@ -193,6 +193,7 @@ function evalLut(l: Lut, input: number[]): number[] {
   const frac = pos.map((p, i) => p - (base[i] as number));
   const stride: number[] = [];
   for (let c = 0; c < l.inCh; c++) stride.push(g ** (l.inCh - 1 - c) * l.outCh);
+  if (l.inCh === 4) return fourInputs(l, base, frac, stride);
   const out = new Array<number>(l.outCh).fill(0);
   // Multilinear interpolation (what LittleCMS gives for these tables; tetrahedral differs by up to 20 ink levels in the steep dark region)
   const corners = 1 << l.inCh;
@@ -208,6 +209,38 @@ function evalLut(l: Lut, input: number[]): number[] {
     for (let k = 0; k < l.outCh; k++) out[k] = (out[k] as number) + w * (l.clut[off + k] as number);
   }
   return out.map((v, k) => lerpTable(l.output[k] as Float64Array, v));
+}
+
+/**
+ * A four-input table (CMYK → Lab, used to find the black point) evaluated as LittleCMS does (Eval4Inputs): linear between the two
+ * neighbouring planes of the first input, tetrahedral in the other three. Multilinear placed the round trip's shadows slightly
+ * differently, which moved the destination black point by about 0.2 L* (Windows acceptance, RSWOP.icm: 3 ink levels).
+ */
+function fourInputs(l: Lut, base: number[], frac: number[], stride: number[]): number[] {
+  const tetra = (off0: number): number[] => {
+    const [s1, s2, s3] = [stride[1] as number, stride[2] as number, stride[3] as number];
+    const [rx, ry, rz] = [frac[1] as number, frac[2] as number, frac[3] as number];
+    const o = off0 + (base[1] as number) * s1 + (base[2] as number) * s2 + (base[3] as number) * s3;
+    const P = (x: number, y: number, z: number, k: number): number => l.clut[o + x * s1 + y * s2 + z * s3 + k] as number;
+    const res: number[] = [];
+    for (let k = 0; k < l.outCh; k++) {
+      const c0 = P(0, 0, 0, k);
+      let c1: number, c2: number, c3: number;
+      if (rx >= ry && ry >= rz) { c1 = P(1, 0, 0, k) - c0; c2 = P(1, 1, 0, k) - P(1, 0, 0, k); c3 = P(1, 1, 1, k) - P(1, 1, 0, k); }
+      else if (rx >= rz && rz >= ry) { c1 = P(1, 0, 0, k) - c0; c2 = P(1, 1, 1, k) - P(1, 0, 1, k); c3 = P(1, 0, 1, k) - P(1, 0, 0, k); }
+      else if (rz >= rx && rx >= ry) { c1 = P(1, 0, 1, k) - P(0, 0, 1, k); c2 = P(1, 1, 1, k) - P(1, 0, 1, k); c3 = P(0, 0, 1, k) - c0; }
+      else if (ry >= rx && rx >= rz) { c1 = P(1, 1, 0, k) - P(0, 1, 0, k); c2 = P(0, 1, 0, k) - c0; c3 = P(1, 1, 1, k) - P(1, 1, 0, k); }
+      else if (ry >= rz && rz >= rx) { c1 = P(1, 1, 1, k) - P(0, 1, 1, k); c2 = P(0, 1, 0, k) - c0; c3 = P(0, 1, 1, k) - P(0, 1, 0, k); }
+      else { c1 = P(1, 1, 1, k) - P(0, 1, 1, k); c2 = P(0, 1, 1, k) - P(0, 0, 1, k); c3 = P(0, 0, 1, k) - c0; }
+      res.push(c0 + c1 * rx + c2 * ry + c3 * rz);
+    }
+    return res;
+  };
+  const k0 = (base[0] as number) * (stride[0] as number);
+  const lo = tetra(k0);
+  const f0 = frac[0] as number;
+  const mixed = f0 === 0 ? lo : tetra(k0 + (stride[0] as number)).map((v, i) => (lo[i] as number) + (v - (lo[i] as number)) * f0);
+  return mixed.map((v, k) => lerpTable(l.output[k] as Float64Array, v));
 }
 
 // ----- PCS helpers -----
@@ -247,6 +280,72 @@ export interface CmykDestination {
   description: string;
 }
 
+/**
+ * LittleCMS's destination black point (cmsDetectDestinationBlackPoint) for a LUT-based CMYK profile, given the first guess's L*
+ * (a* = b* = 0) and the profile's L* round trip in the intent. Returns XYZ (D50).
+ */
+export function destinationBlackPoint(initialL: number, intent: Intent, roundTrip: (L: number) => number): [number, number, number] {
+  const inRamp: number[] = [];
+  const outRamp: number[] = [];
+  for (let l = 0; l < 256; l++) {
+    inRamp.push((l * 100) / 255);
+    outRamp.push(roundTrip((l * 100) / 255));
+  }
+  for (let l = 254; l > 0; l--) outRamp[l] = Math.min(outRamp[l] as number, outRamp[l + 1] as number);
+  const minL = outRamp[0] as number;
+  const maxL = outRamp[255] as number;
+  if (!(minL < maxL)) return [0, 0, 0];
+  if (intent === 'relative') {
+    let straight = true;
+    for (let l = 0; l < 256; l++) {
+      const i = inRamp[l] as number;
+      if (!(i <= minL + 0.2 * (maxL - minL) || Math.abs(i - (outRamp[l] as number)) < 4)) straight = false;
+    }
+    if (straight) return labToXyz(initialL, 0, 0);
+  }
+  const [lo, hi] = intent === 'relative' ? [0.1, 0.5] : [0.03, 0.25];
+  const x: number[] = [];
+  const y: number[] = [];
+  for (let l = 0; l < 256; l++) {
+    const ff = ((outRamp[l] as number) - minL) / (maxL - minL);
+    if (ff >= lo && ff < hi) {
+      x.push(inRamp[l] as number);
+      y.push(ff);
+    }
+  }
+  if (x.length < 3) return [0, 0, 0];
+  return labToXyz(Math.max(0, quadraticRoot(x, y)), 0, 0);
+}
+
+/** The vertex LittleCMS takes from a least-squares quadratic through the shadow points (RootOfLeastSquaresFitQuadraticCurve). */
+function quadraticRoot(x: number[], y: number[]): number {
+  const n = x.length;
+  if (n < 4) return 0;
+  let sx = 0, sx2 = 0, sx3 = 0, sx4 = 0, sy = 0, syx = 0, syx2 = 0;
+  for (let i = 0; i < n; i++) {
+    const xn = x[i] as number;
+    const yn = y[i] as number;
+    sx += xn; sx2 += xn * xn; sx3 += xn ** 3; sx4 += xn ** 4;
+    sy += yn; syx += yn * xn; syx2 += yn * xn * xn;
+  }
+  const m = [[n, sx, sx2], [sx, sx2, sx3], [sx2, sx3, sx4]];
+  const v = [sy, syx, syx2];
+  const det = (q: number[][]): number => q[0]![0]! * (q[1]![1]! * q[2]![2]! - q[1]![2]! * q[2]![1]!) - q[0]![1]! * (q[1]![0]! * q[2]![2]! - q[1]![2]! * q[2]![0]!) + q[0]![2]! * (q[1]![0]! * q[2]![1]! - q[1]![1]! * q[2]![0]!);
+  const d = det(m);
+  if (Math.abs(d) < 1e-30) return 0;
+  const col = (k: number): number => det(m.map((row, r) => row.map((e, c) => (c === k ? (v[r] as number) : e)))) / d;
+  const c = col(0);
+  const b = col(1);
+  const a = col(2);
+  if (Math.abs(a) < 1e-10) {
+    if (Math.abs(b) < 1e-10) return 0;
+    return Math.min(0, Math.max(50, -c / b)); // as LittleCMS writes it (always 0 or less)
+  }
+  const disc = b * b - 4 * a * c;
+  if (disc <= 0) return 0;
+  return Math.max(0, Math.min(50, (-b + Math.sqrt(disc)) / (2 * a)));
+}
+
 export function cmykDestination(profile: Uint8Array, intent: Intent): CmykDestination {
   const tags = readTags(profile);
   if (tag4(profile, 16) !== 'CMYK') throw new ColourProfileError('The output profile is not a CMYK profile.');
@@ -255,16 +354,24 @@ export function cmykDestination(profile: Uint8Array, intent: Intent): CmykDestin
   if (!b2a) throw new ColourProfileError('The CMYK profile has no conversion table from colour to ink (B2A).');
   const lut = readLut(profile, b2a);
   if (lut.inCh !== 3 || lut.outCh !== 4) throw new ColourProfileError('The profile\'s conversion table does not go from three colour values to four inks.');
-  // black point: the profile's own darkest printable colour, found the way lcms does for CMYK relative colorimetric
+  // black point: where the profile's darkest printable colour is, found as LittleCMS finds a DESTINATION black point
+  // (cmsDetectDestinationBlackPoint, Adobe's black point compensation method):
+  //  1. a first guess: perceptual black through the profile and back (Lab 0,0,0 → B2A0 → A2B1), L* at most 50, a* = b* = 0;
+  //  2. a round trip in the chosen intent (B2A of the intent, back through A2B1) along the L* axis;
+  //  3. when that round trip is a nearly straight line above its darkest fifth (relative colorimetric), the guess is the black
+  //     point; otherwise the black point is the vertex of a quadratic fitted to the shadow part of the round trip.
+  // Windows acceptance: with Windows' own RSWOP.icm only the first guess was used, so blacks and shadows came out up to 12 ink
+  // levels away from LittleCMS (the FOGRA39L profile used on Linux has a straight round trip, where both agree).
   let blackPoint: [number, number, number] = [0, 0, 0];
-  const a2b = tags.A2B0 ?? tags.A2B1;
+  const a2b = tags.A2B1 ?? tags.A2B0;
   const perceptual = tags.B2A0 ? readLut(profile, tags.B2A0) : lut;
   if (a2b) {
     const fwd = readLut(profile, a2b);
     if (fwd.inCh === 4 && fwd.outCh === 3) {
-      const [c, m, y, k] = evalLut(perceptual, encodeLab(perceptual, 0, 0, 0)) as [number, number, number, number];
-      const lab = decodeLab(fwd, evalLut(fwd, [c, m, y, k]));
-      blackPoint = labToXyz(Math.min(Math.max(lab[0], 0), 50), 0, 0);
+      const roundTrip = (via: Lut, L: number, a: number, bb: number): number => decodeLab(fwd, evalLut(fwd, evalLut(via, encodeLab(via, L, a, bb))))[0];
+      let initial = 0;
+      if (intent === 'relative') initial = Math.min(Math.max(roundTrip(perceptual, 0, 0, 0), 0), 50);
+      blackPoint = destinationBlackPoint(initial, intent, (L) => roundTrip(lut, L, 0, 0));
     }
   }
   return {

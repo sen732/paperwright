@@ -423,3 +423,24 @@ app, recheck of the 12 earlier Windows defects on this version.
   tool gap, not a product result.
 - After that: accessibility, PDF/A and preflight in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects;
   toolbar wrapping (needs a UI decision). The question to sen about German and French Tesseract data is still open.
+
+## Checkpoint: CMYK black point matches LittleCMS with Windows' own profile (Windows, assistant, 2026-12-23)
+- The parked `tests/electron/print-colour-windows.electron.ts` now clicks the visible profile buttons and is committed. It chooses
+  `RSWOP.icm` (Windows colour store) in the REAL Windows open dialog for Colour to CMYK and for the Preflight output intent.
+- **Defect fixed (all platforms):** with relative colorimetric + black point compensation, the destination black point was only
+  LittleCMS's first guess. LittleCMS (cmsDetectDestinationBlackPoint) fits a curve to the shadows when the profile's L* round trip
+  is not straight. With RSWOP.icm the blue heading came out K 0.159 instead of 0.110, and the darkest colours were up to 12 ink levels
+  off. `src/engine/colour/icc.ts` now ports that method (`destinationBlackPoint`). The four-input A2B table is now read as LittleCMS
+  reads it (linear in the first ink, tetrahedral in the others), and the round trip uses A2B1 first. All samples are now within
+  1 level of LittleCMS (Pillow ImageCms) in all three intents.
+  Regression: `tests/engine/colour-black-point.test.ts` (fails without the fix; uses RSWOP.icm on Windows or
+  `PAPERWRIGHT_CMYK_PROFILE` elsewhere, and fails rather than skips without a profile). The Electron test checks the saved file's
+  CMYK against LittleCMS within 1.5/255.
+- **Linux verification needed:** the FOGRA39L comparisons (`colour-convert`, `colour-coverage`, `print-production`, `colour-ui`,
+  `preflight-ui`) cannot run on this PC (no TeX Live). They compare against LittleCMS, so a faithful port should still pass. Please
+  re-run them on Linux.
+- On Windows, the engine/unit failures are the same with and without the fix. They come from Linux-only tools: TeX, pdfsig,
+  DejaVu, ImageMagick and the redaction corpus. convert-import varies between 1 and 2 failures because of LibreOffice.
+- Note for the dev side: the profile pickers are hidden file inputs inside a `<label>`. Pointer users can choose a profile, but a
+  keyboard user cannot reach them with Tab. This is an accessibility gap, not fixed here.
+- Next: accessibility, PDF/A and preflight in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects.
