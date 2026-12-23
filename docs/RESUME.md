@@ -444,3 +444,20 @@ app, recheck of the 12 earlier Windows defects on this version.
 - Note for the dev side: the profile pickers are hidden file inputs inside a `<label>`. Pointer users can choose a profile, but a
   keyboard user cannot reach them with Tab. This is an accessibility gap, not fixed here.
 - Next: accessibility, PDF/A and preflight in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects.
+
+## Checkpoint: keyboard access to file choosers and dialog focus (Windows, assistant, 2026-12-23)
+- **Defect fixed (b5120aa):** the "Choose a file…" controls (CMYK profile, Preflight output intent profile, Add picture / Background
+  picture, Import comments) were hidden file inputs inside a plain label. A mouse could use them, but Tab skipped them, so a
+  keyboard user could not choose those files. The dialog Tab loop also wrapped onto the hidden input, so focus stuck on Close or
+  left the dialog. `file-button.ts` makes the label a focusable button (Enter/Space open the chooser); `Dialog.tsx` loops over shown
+  controls only.
+- **Defect fixed (843ee4f):** a dialog whose marked button starts disabled (Add picture) left focus on the toolbar behind the modal.
+  Focus now starts on the marked control if it can take focus, else the first control that can, else the dialog.
+- Tests: `tests/browser/keyboard-file-buttons.test.ts` (headless, fails without either fix) and
+  `tests/electron/keyboard-files-windows.electron.ts`. The Electron test runs keyboard only, and the REAL Windows open dialog chooses
+  RSWOP.icm and a picture; it passed 2 of 2 on Windows. Harness lesson: keep one `filechooser` listener for the whole browser test,
+  because Playwright turns interception on asynchronously and a press right after adding a listener can be missed.
+- Browser tests touching dialogs: results are the same with and without the fix. The remaining failures on this PC are tool gaps:
+  colour/preflight need FOGRA39L (TeX), signature-ui/forms-logic-ui need pdfsig, and ocr-ui needs a second Tesseract language.
+  watermark-pick-ui failed once under a 44-file run and passed alone and in a 5-file run; watch it.
+- Next: accessibility/PDF/A in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects.
