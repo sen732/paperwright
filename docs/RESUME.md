@@ -477,3 +477,16 @@ app, recheck of the 12 earlier Windows defects on this version.
 - `tests/electron/pdfa-windows.electron.ts` (2026-12-24): PDF/A preparation in undoable steps; Ctrl+Z/Ctrl+Y; Save As through the REAL
   Windows "Save PDF as" dialog into a non-ASCII folder; the original is byte-identical; qpdf, pikepdf, pdfinfo and pdftoppm check the copy
   (file ID, sRGB output intent, no Launch/JavaScript, no PDF/A identification, same text and pixels). It passed 2 of 2; no defect found.
+
+## Checkpoint: appearance at 150% display scale (Windows, assistant, 2026-12-24)
+- `tests/electron/appearance-windows.electron.ts`: runs at 150% display scale in a 1100x800 window. Three things are checked:
+  - "Same as the system" follows Electron's nativeTheme dark/light live. Playwright's default light emulation is switched off.
+  - Forced colours (an emulated Windows contrast theme; the user's real theme is not changed) turn on the high-contrast look.
+  - At interface size 150%: nothing is wider than the window; no button's label is cut off or drawn over; the page area is on
+    screen; Preferences fits the window; the size is kept after a restart.
+  The test also records the layout: the toolbars are 118 and 165 px tall, and the page area starts at y=330 of 748 (the toolbar
+  height is still an open UI question, so it is not asserted). It passed 2 of 2.
+- **Defect fixed:** the sidebar view tabs ran past the narrow Pages panel and under the page view. "Comments" was cut off and
+  "Search" could not be seen or clicked. This happened at 100% too. `.pw-sidebar-tabs` now wraps. Regressions:
+  `tests/browser/sidebar-tabs.test.ts` (headless, fails without the fix) and the Electron test above (failed without the fix with
+  Comments and Search reported).
