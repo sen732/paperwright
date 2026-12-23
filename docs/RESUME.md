@@ -461,3 +461,16 @@ app, recheck of the 12 earlier Windows defects on this version.
   colour/preflight need FOGRA39L (TeX), signature-ui/forms-logic-ui need pdfsig, and ocr-ui needs a second Tesseract language.
   watermark-pick-ui failed once under a 44-file run and passed alone and in a 5-file run; watch it.
 - Next: accessibility/PDF/A in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects.
+
+## Checkpoint: Accessibility dialog by keyboard (Windows, assistant, 2026-12-24)
+- **Defect fixed:** when the focused control went away (a fixed problem's row is removed, or a button is disabled while the edit
+  runs), focus fell to the page itself. Escape then no longer closed the dialog, and Tab walked the toolbar behind the modal.
+  `Dialog.tsx` now takes a key pressed with nothing focused back into the topmost dialog: Escape cancels, Tab goes to the
+  first/last control. Regression: `tests/browser/dialog-focus-recovery.test.ts` (fails without the fix).
+- `tests/electron/accessibility-windows.electron.ts`: runs at 150% scale in a 1100x800 window, keyboard only. Alternative text and a
+  field label typed in German and Japanese, the heading level, the language `de-DE`, Ctrl+S. pikepdf reads /Alt, /TU, /H2 and /Lang
+  back exactly; pdfinfo says Tagged; text and page 1 pixels are unchanged; a restarted app no longer reports the fixed problems.
+  It passed 2 of 2, together with the keyboard file-chooser test.
+- Browser tests touching dialogs: results are the same with and without the fix. batch-ui (the Cancel race) and compare-ui (scroll
+  sync) fail on Windows both ways; the real-app comparison test shows scrolling works with the real mouse wheel.
+- Next: PDF/A in the real app; Section 15 appearance at 150%; recheck the 12 earlier Windows defects.

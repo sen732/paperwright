@@ -33,6 +33,32 @@ export function Dialog({ title, children, actions, onCancel, testId, wide }: Dia
     target?.focus();
     return () => previous?.focus?.();
   }, []);
+  // When the focused control goes away (a fixed problem's row is removed, a button is disabled while an edit runs), the browser
+  // puts focus on the page itself, outside the dialog: Escape then did nothing and Tab walked the page behind (Windows
+  // acceptance, Accessibility dialog by keyboard). A key pressed with nothing focused is taken back into the topmost dialog.
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const el = ref.current;
+      const active = document.activeElement;
+      if (!el || (active && active !== document.body && active !== document.documentElement)) return;
+      const dialogs = document.querySelectorAll('[role="dialog"]');
+      if (dialogs[dialogs.length - 1] !== el) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelRef.current();
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        const focusable = focusables(el);
+        (event.shiftKey ? focusable[focusable.length - 1] : focusable[0])?.focus();
+      } else {
+        el.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, []);
   return (
     <div className="pw-modal-backdrop" role="presentation">
       <div
