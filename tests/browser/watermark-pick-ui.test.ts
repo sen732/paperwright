@@ -405,10 +405,11 @@ describe('Remove watermark by clicking it', () => {
       assert.ok(await button(page, 'Remove selected').isDisabled(), 'the scan cannot be removed');
 
       const [wx, wy] = onTurned(60, 80, 60, 12);
+      // each point is found just before its click: finding one can scroll the page, which moves a point found earlier
       const p1 = await at(page, 1, wx, wy, 90);
-      const p2 = await at(page, 1, 80, 338, 90);
       await page.mouse.click(p1.x, p1.y);
       await until(page, async () => (await selectedText(page)).includes(WM), 'the first mark');
+      const p2 = await at(page, 1, 80, 338, 90);
       await page.keyboard.down('Shift');
       await page.mouse.click(p2.x, p2.y);
       await page.keyboard.up('Shift');

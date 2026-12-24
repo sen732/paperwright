@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
+import { toolbarControl } from '../support/toolbar';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const mainEntry = path.join(root, 'dist', 'main', 'main.mjs');
@@ -151,7 +152,7 @@ export async function closeApp(run: Running | undefined, waitMs = 15_000): Promi
   return 'killed';
 }
 
-export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+export const button = (page: Page, name: string) => toolbarControl(page, page.getByRole('button', { name, exact: true }));
 export const pageSel = (n: number) => `.pw-page-host:not([hidden]) .pw-page[data-page="${n}"]`;
 export const editable = (n: number) => `${pageSel(n)} .pw-editbox:not(.is-locked)`;
 

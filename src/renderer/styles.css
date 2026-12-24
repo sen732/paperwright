@@ -214,6 +214,27 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, summary:
 .pw-pagebar .pw-group { gap: 3px; }
 .pw-pagebar button { padding: 4px 7px; }
 .pw-selection-label { color: var(--text-dim); min-width: 8em; }
+/* One-row toolbars (OverflowBar): what does not fit moves into the More… panel instead of wrapping onto more rows. */
+.pw-toolbar.pw-onerow { flex-wrap: nowrap; overflow: visible; max-height: none; position: relative; }
+.pw-onerow-items { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 10px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.pw-onerow .pw-group, .pw-bar-item { flex: 0 0 auto; }
+.pw-bar-item { display: inline-flex; align-items: center; }
+.pw-onerow .pw-selection-label { white-space: nowrap; }
+.pw-onerow button, .pw-onerow .pw-check { white-space: nowrap; }
+.pw-more { position: relative; flex: 0 0 auto; }
+.pw-more-panel {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; display: flex; flex-direction: column; gap: 4px;
+  min-width: 14em; max-width: min(36em, calc(100 * var(--vw) - 20px)); max-height: calc(70 * var(--vh)); overflow-y: auto;
+  padding: 8px; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.pw-more-panel[hidden] { display: none; }
+.pw-more-heading { color: var(--text-dim); font-size: 0.85em; margin-top: 4px; }
+.pw-more-panel .pw-more-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.pw-more-panel .pw-bar-item { min-width: 0; }
+.pw-more-panel .pw-bar-item > button, .pw-more-panel .pw-bar-item > select { width: 100%; }
+.pw-more-panel button { white-space: normal; text-align: left; }
+.pw-more-panel { min-width: 22em; }
 .pw-dirty { color: var(--warn); }
 .pw-readonly { background: var(--warn-bg); }
 .pw-thumb.is-picked { background: rgba(76, 141, 255, 0.22); border-color: var(--accent-dim); }

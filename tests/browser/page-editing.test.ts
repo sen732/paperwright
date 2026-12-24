@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { toolbarControl } from '../support/toolbar';
 import { startHarness, waitForTabCount, type Harness } from './harness';
 import {
   button, expectDirty, expectThumbCount, expect_dirty_reported, isDirty, onDisk, openEditorApp, openOnDisk, pickThumb,
@@ -393,7 +394,7 @@ describe('editing and saving through the interface', () => {
       const original = await makeFeatureDoc({ pages: 3 });
       const file = writeDoc('backup.pdf', original);
       await openOnDisk(page, bridge, [file], 1);
-      await page.getByLabel('Keep backup').check();
+      await toolbarControl(page, page.getByLabel('Keep backup')).check();
       await pickThumb(page, 2);
       await button(page, 'Delete').click();
       await expectDirty(page, true);

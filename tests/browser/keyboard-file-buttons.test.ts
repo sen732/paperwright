@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FileChooser, Page } from 'playwright';
+import { toolbarControl } from '../support/toolbar';
 import { startHarness, type Harness } from './harness';
 import { button, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
 import { makeFeatureDoc } from '../support/edit-fixtures';
@@ -97,7 +98,7 @@ describe('file choosers by keyboard', () => {
       await chooserFrom(page, 'Enter');
       await page.keyboard.press('Escape');
 
-      await page.locator('button[title="Show the list of comments"]').click();
+      await toolbarControl(page, page.locator('button[title="Show the list of comments"]')).click();
       await tabTo(page, /Import comments/);
       await chooserFrom(page, 'Enter');
       assert.equal(await page.getByRole('button', { name: /Import comments/ }).count(), 1, 'it is announced as a button');

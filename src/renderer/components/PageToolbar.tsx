@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { OverflowBar, type BarGroup, type BarItem } from './OverflowBar';
 import { STANDARD_STAMPS, type AnnotationKind, type NewFieldType } from '../../engine/edit';
 import { FIELD_TYPES } from './FormDialogs';
 import type { AnnotationTool } from '../viewer/annotation-layer';
@@ -128,252 +130,439 @@ export interface PageToolbarProps {
 export function PageToolbar(p: PageToolbarProps) {
   const off = !p.enabled || p.busy;
   const noPages = off || !p.hasSelection;
+  const it = (key: string, node: ReactNode): BarItem => ({ key, node });
+  // Most used first: whatever does not fit the window moves, from the end, into "More…".
+  const pageGroups: BarGroup[] = [
+    {
+      label: 'File',
+      items: [
+        it('save', (
+          <button type="button" disabled={!p.enabled || p.busy || !p.dirty} onClick={p.onSave} title="Save (Ctrl+S)">
+            Save
+          </button>
+        )),
+        it('save-as', (
+          <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSaveAs} title="Save As (Ctrl+Shift+S)">
+            Save As…
+          </button>
+        )),
+        it('undo', (
+          <button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo} title={p.undoLabel ? `Undo ${p.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}>
+            Undo
+          </button>
+        )),
+        it('redo', (
+          <button type="button" disabled={!p.canRedo || p.busy} onClick={p.onRedo} title={p.redoLabel ? `Redo ${p.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}>
+            Redo
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Edit content',
+      items: [
+        it('edit-text', (
+          <button type="button" disabled={off} aria-pressed={p.editingText} onClick={p.onToggleEditText} title="Click text on the page to change it">
+            Edit text
+          </button>
+        )),
+        it('add-text', (
+          <button type="button" disabled={off || !p.editingText} aria-pressed={p.addingText} onClick={p.onToggleAddText} title="Click an empty place on the page to type a new line of text there (Edit text must be on)">
+            Add text
+          </button>
+        )),
+        it('comment', (
+          <button type="button" disabled={!p.enabled} aria-pressed={p.commentBar} onClick={p.onToggleCommentBar} title="Show the comment and mark-up tools">
+            Comment
+          </button>
+        )),
+        it('edit-objects', (
+          <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
+            Edit objects
+          </button>
+        )),
+        it('replace-text', (
+          <button type="button" disabled={off} onClick={p.onReplaceText} title="Find text and replace it everywhere in the document">
+            Replace text…
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Pages',
+      items: [
+        it('selection', (
+          <span className="pw-selection-label" aria-live="polite" title={p.readOnlyReason ?? undefined}>
+            {p.selectionLabel}
+          </span>
+        )),
+        it('rotate-ccw', (
+          <button type="button" disabled={noPages} onClick={() => p.onRotate(-90)} title="Rotate selected pages counter-clockwise (saved in the file)">
+            Rotate ⟲
+          </button>
+        )),
+        it('rotate-cw', (
+          <button type="button" disabled={noPages} onClick={() => p.onRotate(90)} title="Rotate selected pages clockwise (saved in the file)">
+            Rotate ⟳
+          </button>
+        )),
+        it('delete', (
+          <button type="button" disabled={noPages} onClick={p.onDelete} title="Delete selected pages (Delete)">
+            Delete
+          </button>
+        )),
+        it('duplicate', (
+          <button type="button" disabled={noPages} onClick={p.onDuplicate} title="Duplicate selected pages">
+            Duplicate
+          </button>
+        )),
+        it('move-up', (
+          <button type="button" disabled={noPages} onClick={() => p.onMove('up')} title="Move selected pages up">
+            Move up
+          </button>
+        )),
+        it('move-down', (
+          <button type="button" disabled={noPages} onClick={() => p.onMove('down')} title="Move selected pages down">
+            Move down
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Insert and export',
+      items: [
+        it('insert-blank', (
+          <button type="button" disabled={off} onClick={p.onInsertBlank} title="Insert a blank page after the selection">
+            Insert blank
+          </button>
+        )),
+        it('insert-file', (
+          <button type="button" disabled={off} onClick={p.onInsertFromFile} title="Insert the pages of another PDF after the selection">
+            Insert from file…
+          </button>
+        )),
+        it('extract', (
+          <button type="button" disabled={noPages} onClick={p.onExtract} title="Save selected pages as a new PDF">
+            Extract…
+          </button>
+        )),
+        it('split', (
+          <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSplit} title="Split this PDF into several files">
+            Split…
+          </button>
+        )),
+        it('merge', (
+          <button type="button" disabled={p.busy} onClick={p.onMerge} title="Merge PDFs into one new file">
+            Merge…
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Add text to pages',
+      items: [
+        it('header-footer', (
+          <button type="button" disabled={off} onClick={p.onHeaderFooter} title="Add a header or footer, with page numbers, the date or Bates numbers">
+            Header &amp; footer…
+          </button>
+        )),
+        it('page-numbers', (
+          <button type="button" disabled={off} onClick={p.onPageNumbers} title="Number the pages">
+            Page numbers…
+          </button>
+        )),
+        it('watermark', (
+          <button type="button" disabled={off} onClick={p.onWatermark} title="Add a text watermark">
+            Watermark…
+          </button>
+        )),
+        it('remove-watermark', (
+          <button type="button" disabled={off} aria-pressed={p.removingWatermark} onClick={p.onRemoveWatermark} title="Click a watermark on the page to select it and remove it from the page content">
+            Remove watermark
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Page setup',
+      items: [
+        it('crop', (
+          <button type="button" disabled={off} onClick={p.onCrop} title="Crop pages by margins (the content stays in the file)">
+            Crop…
+          </button>
+        )),
+        it('links', (
+          <button type="button" disabled={off} onClick={p.onLinks} title="Add, change or remove the web and page links on the current page">
+            Links…
+          </button>
+        )),
+        it('destinations', (
+          <button type="button" disabled={off} onClick={p.onDestinations} title="Add, change or remove the named places in this document that links and bookmarks can open">
+            Destinations…
+          </button>
+        )),
+        it('page-labels', (
+          <button type="button" disabled={off} onClick={p.onPageLabels} title="Set the names readers show for pages, such as i, ii, iii or A-1">
+            Page labels…
+          </button>
+        )),
+        it('add-picture', (
+          <button type="button" disabled={off} onClick={p.onAddPicture} title="Put a PNG or JPEG picture on the current page">
+            Add picture…
+          </button>
+        )),
+        it('background', (
+          <button type="button" disabled={off} onClick={p.onBackground} title="Give pages a colour or picture background">
+            Background…
+          </button>
+        )),
+        it('resize', (
+          <button type="button" disabled={off} onClick={p.onResize} title="Change the page size, scaling the content or not">
+            Resize…
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Digital signatures',
+      items: [
+        it('sign', (
+          <button type="button" disabled={!p.enabled || p.busy || p.signLocked !== null} aria-pressed={p.annotTool === 'sign'} onClick={() => p.onAnnotTool(p.annotTool === 'sign' ? null : 'sign')} title={p.signLocked ?? 'Drag a box on the page where a digital signature goes, then sign with your certificate'}>
+            Sign…
+          </button>
+        )),
+        it('sign-invisible', (
+          <button type="button" disabled={!p.hasDocument || p.busy || p.signLocked !== null} onClick={p.onSignInvisible} title={p.signLocked ?? 'Sign the document with your certificate without a visible mark on the page'}>
+            Sign invisibly…
+          </button>
+        )),
+        it('signatures', (
+          <button type="button" disabled={!p.hasDocument} onClick={p.onSignatures} title="See the digital signatures of this document and whether they hold, and choose which certificates you trust">
+            Signatures{p.signatureCount > 0 ? ` (${p.signatureCount})` : ''}…
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Saving',
+      items: [
+        it('keep-backup', (
+          <label className="pw-check" title="When saving over an existing file, keep the previous version next to it as a .bak file">
+            <input type="checkbox" checked={p.keepBackup} onChange={(e) => p.onKeepBackup(e.target.checked)} /> Keep backup
+          </label>
+        )),
+      ],
+    },
+  ];
+
+  const commentGroups: BarGroup[] = [
+    {
+      label: 'Mark-up tools',
+      items: [
+        ...ANNOTATION_TOOLS.map((t) =>
+          it(`tool-${t.kind}`, (
+            <button type="button" disabled={off} aria-pressed={p.annotTool === t.kind} onClick={() => p.onAnnotTool(p.annotTool === t.kind ? null : t.kind)} title={t.hint}>
+              {t.label}
+            </button>
+          )),
+        ),
+        it('stamp', (
+          <select aria-label="Stamp" data-armed={p.stampArmed} value={p.stampChoice} onChange={(e) => p.onStampChoice(e.target.value)} disabled={off} title="Choose a stamp, then click or drag on the page where it goes">
+            <option value="">Stamp…</option>
+            {Object.entries(STANDARD_STAMPS).map(([name, wording]) => (
+              <option key={name} value={name}>
+                {wording}
+              </option>
+            ))}
+            <option value="custom">Custom text…</option>
+            <option value="picture">Picture…</option>
+          </select>
+        )),
+        it('colour', (
+          <select aria-label="Comment colour" value={p.annotColor} onChange={(e) => p.onAnnotColor(e.target.value)} disabled={off}>
+            {ANNOTATION_COLORS.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )),
+        it('opacity', (
+          <select aria-label="Comment opacity" value={String(p.annotOpacity)} onChange={(e) => p.onAnnotOpacity(Number(e.target.value))} disabled={off}>
+            {[1, 0.75, 0.5, 0.25].map((o) => (
+              <option key={o} value={String(o)}>
+                {Math.round(o * 100)}%
+              </option>
+            ))}
+          </select>
+        )),
+        it('comments', (
+          <button type="button" disabled={!p.enabled} onClick={p.onShowComments} title="Show the list of comments">
+            Comments
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Forms',
+      items: [
+        it('fill-form', (
+          <button type="button" disabled={off} aria-pressed={p.fillingForm} onClick={p.onToggleFillForm} title="Fill in the form fields of this document">
+            Fill form
+          </button>
+        )),
+        it('add-field', (
+          <select aria-label="Add field" value={p.fieldType ?? ''} disabled={off} onChange={(e) => p.onFieldType((e.target.value || null) as NewFieldType | null)} title="Choose a kind of field, then drag a box on the page where it goes">
+            <option value="">Add field…</option>
+            {FIELD_TYPES.map((f) => (
+              <option key={f.type} value={f.type}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        )),
+        it('fields', (
+          <button type="button" disabled={off} onClick={p.onFields} title="Change the properties of the fields, delete them or set the tab order">
+            Fields…
+          </button>
+        )),
+        it('form-data', (
+          <button type="button" disabled={!p.enabled} onClick={p.onFormData} title="Save the form's values to a file, or fill the form from a data file">
+            Form data…
+          </button>
+        )),
+        it('flatten-form', (
+          <button type="button" disabled={off} onClick={p.onFlattenForm} title="Draw the form fields into the pages and remove the form">
+            Flatten form
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Redaction',
+      items: [
+        it('redact', (
+          <button type="button" disabled={off} aria-pressed={p.annotTool === 'redact'} onClick={() => p.onAnnotTool(p.annotTool === 'redact' ? null : 'redact')} title={REDACT_TOOL.hint}>
+            {REDACT_TOOL.label}
+          </button>
+        )),
+        it('mark-text', (
+          <button type="button" disabled={off} onClick={p.onMarkSearch} title="Find text and mark every match for redaction">
+            Mark text…
+          </button>
+        )),
+        it('apply-redactions', (
+          <button type="button" disabled={off || p.redactionCount === 0} onClick={p.onApplyRedactions} title="Permanently remove everything under the marked areas. This cannot be undone after the document is saved.">
+            Apply redactions ({p.redactionCount})
+          </button>
+        )),
+        it('clear-marks', (
+          <button type="button" disabled={p.redactionCount === 0} onClick={p.onClearRedactions} title="Remove the marks without changing the document">
+            Clear marks
+          </button>
+        )),
+        it('hidden-data', (
+          <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
+            Hidden data…
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Document tools',
+      items: [
+        it('measure', (
+          <button type="button" disabled={off} aria-pressed={p.measuring} onClick={p.onMeasure} title="Measure distances, perimeters and areas on the page, calibrate the scale to a known length, and keep the measurements in the PDF as standard measurement annotations.">
+            Measure
+          </button>
+        )),
+        it('batch', (
+          <button type="button" onClick={p.onBatch} title="Apply one workflow (Bates numbering with continuous numbers across files, rotate, remove hidden data, flatten, reduce size) to many PDFs. Originals are never changed; results are saved as new files.">
+            Batch…
+          </button>
+        )),
+        it('attachments', (
+          <button type="button" disabled={off} onClick={p.onAttachments} title="See the files attached to this PDF, save them out, attach new files or remove them. Attachments are never opened or run.">
+            Attachments…
+          </button>
+        )),
+        it('compare', (
+          <button type="button" disabled={off} onClick={p.onCompare} title="Compare this document with another open document: changed words, typefaces, sizes, positions, pictures, shapes and pages, with the two pages side by side and a report you can save. Everything is compared on this computer.">
+            Compare…
+          </button>
+        )),
+        it('convert', (
+          <button type="button" onClick={p.onConvert} title="Convert this PDF to Word, Excel, PowerPoint, text or pictures, or make PDFs from pictures, text and office documents. Everything is converted on this computer.">
+            Convert…
+          </button>
+        )),
+        it('ocr', (
+          <button type="button" disabled={off} onClick={p.onOcr} title="Make scanned pages searchable: reads them with a recognition engine on this computer and adds the words as invisible text. Nothing is sent anywhere and the pages look the same.">
+            Recognize text…
+          </button>
+        )),
+        it('preflight', (
+          <button type="button" disabled={off} onClick={p.onPreflight} title="Check fonts, page boxes and bleed, colour, output intents, transparency and picture resolution for print; add bleed, printer marks and an output intent. Inspection only: this is not a PDF/X or PDF/A conformance test.">
+            Preflight…
+          </button>
+        )),
+        it('pdfa', (
+          <button type="button" disabled={off} onClick={p.onPdfa} title="Check the file against PDF/A requirements and prepare it: metadata, file identifier, annotation flags, forbidden actions, output intent. Inspection only: this is not a PDF/A conformance test.">
+            PDF/A…
+          </button>
+        )),
+        it('colour-cmyk', (
+          <button type="button" disabled={off} onClick={p.onColour} title="Convert the document's RGB colours to CMYK through an ICC profile you choose. Shows what can and cannot be converted before it changes anything.">
+            Colour to CMYK…
+          </button>
+        )),
+        it('flatten-transparency', (
+          <button type="button" disabled={off} onClick={p.onTransparency} title="Replace transparent painting (opacity, blend modes, soft masks) by pictures of how it looks, keeping everything else. Shows what was found before it changes anything.">
+            Flatten transparency…
+          </button>
+        )),
+        it('accessibility', (
+          <button type="button" disabled={off} onClick={p.onAccessibility} title="Check tags, reading order, language, title, picture descriptions, tables and form fields; fix what can be fixed safely. Automated checks only: this is not a PDF/UA conformance test.">
+            Accessibility…
+          </button>
+        )),
+        it('optimize', (
+          <button type="button" disabled={off} onClick={p.onOptimize} title="Make the file smaller: merge identical pictures, recompress, and optionally reduce picture resolution. Shows the size before you decide.">
+            Optimize…
+          </button>
+        )),
+      ],
+    },
+    {
+      label: 'Protect and flatten',
+      items: [
+        it('protect', (
+          <button type="button" disabled={off || p.protectionLocked !== null} onClick={p.onProtect} title={p.protectionLocked ?? 'Save this document with a password to open it and permissions that limit printing, copying and changing'}>
+            Protect…
+          </button>
+        )),
+        ...(p.protectedWithPassword
+          ? [
+              it('unprotect', (
+                <button type="button" disabled={off || p.protectionLocked !== null} onClick={p.onUnprotect} title={p.protectionLocked ?? 'Save this document without a password'}>
+                  Remove password
+                </button>
+              )),
+            ]
+          : []),
+        it('flatten-comments', (
+          <button type="button" disabled={off} onClick={p.onFlattenComments} title="Draw all comments and marks into the pages so they can no longer be changed or removed">
+            Flatten comments
+          </button>
+        )),
+      ],
+    },
+  ];
+
   return (
     <>
-    <div className="pw-toolbar pw-pagebar" role="toolbar" aria-label="Page editing toolbar">
-      <div className="pw-group" role="group" aria-label="File">
-        <button type="button" disabled={!p.enabled || p.busy || !p.dirty} onClick={p.onSave} title="Save (Ctrl+S)">
-          Save
-        </button>
-        <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSaveAs} title="Save As (Ctrl+Shift+S)">
-          Save As…
-        </button>
-        <label className="pw-check" title="When saving over an existing file, keep the previous version next to it as a .bak file">
-          <input type="checkbox" checked={p.keepBackup} onChange={(e) => p.onKeepBackup(e.target.checked)} /> Keep backup
-        </label>
-        <button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo} title={p.undoLabel ? `Undo ${p.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}>
-          Undo
-        </button>
-        <button type="button" disabled={!p.canRedo || p.busy} onClick={p.onRedo} title={p.redoLabel ? `Redo ${p.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}>
-          Redo
-        </button>
-      </div>
-      <div className="pw-group" role="group" aria-label="Pages" title={p.readOnlyReason ?? undefined}>
-        <span className="pw-selection-label" aria-live="polite">{p.selectionLabel}</span>
-        <button type="button" disabled={noPages} onClick={() => p.onRotate(-90)} title="Rotate selected pages counter-clockwise (saved in the file)">
-          Rotate ⟲
-        </button>
-        <button type="button" disabled={noPages} onClick={() => p.onRotate(90)} title="Rotate selected pages clockwise (saved in the file)">
-          Rotate ⟳
-        </button>
-        <button type="button" disabled={noPages} onClick={p.onDelete} title="Delete selected pages (Delete)">
-          Delete
-        </button>
-        <button type="button" disabled={noPages} onClick={p.onDuplicate} title="Duplicate selected pages">
-          Duplicate
-        </button>
-        <button type="button" disabled={noPages} onClick={() => p.onMove('up')} title="Move selected pages up">
-          Move up
-        </button>
-        <button type="button" disabled={noPages} onClick={() => p.onMove('down')} title="Move selected pages down">
-          Move down
-        </button>
-      </div>
-      <div className="pw-group" role="group" aria-label="Page setup">
-        <button type="button" disabled={off} onClick={p.onCrop} title="Crop pages by margins (the content stays in the file)">
-          Crop…
-        </button>
-        <button type="button" disabled={off} onClick={p.onLinks} title="Add, change or remove the web and page links on the current page">
-          Links…
-        </button>
-        <button type="button" disabled={off} onClick={p.onDestinations} title="Add, change or remove the named places in this document that links and bookmarks can open">
-          Destinations…
-        </button>
-        <button type="button" disabled={off} onClick={p.onPageLabels} title="Set the names readers show for pages, such as i, ii, iii or A-1">
-          Page labels…
-        </button>
-        <button type="button" disabled={off} onClick={p.onAddPicture} title="Put a PNG or JPEG picture on the current page">
-          Add picture…
-        </button>
-        <button type="button" disabled={off} onClick={p.onBackground} title="Give pages a colour or picture background">
-          Background…
-        </button>
-        <button type="button" disabled={off} onClick={p.onResize} title="Change the page size, scaling the content or not">
-          Resize…
-        </button>
-      </div>
-      <div className="pw-group" role="group" aria-label="Add text to pages">
-        <button type="button" disabled={off} onClick={p.onHeaderFooter} title="Add a header or footer, with page numbers, the date or Bates numbers">
-          Header &amp; footer…
-        </button>
-        <button type="button" disabled={off} onClick={p.onPageNumbers} title="Number the pages">
-          Page numbers…
-        </button>
-        <button type="button" disabled={off} onClick={p.onWatermark} title="Add a text watermark">
-          Watermark…
-        </button>
-        <button type="button" disabled={off} aria-pressed={p.removingWatermark} onClick={p.onRemoveWatermark} title="Click a watermark on the page to select it and remove it from the page content">
-          Remove watermark
-        </button>
-      </div>
-      <div className="pw-group" role="group" aria-label="Edit content">
-        <button type="button" disabled={off} aria-pressed={p.editingText} onClick={p.onToggleEditText} title="Click text on the page to change it">
-          Edit text
-        </button>
-        <button type="button" disabled={off} onClick={p.onReplaceText} title="Find text and replace it everywhere in the document">
-          Replace text…
-        </button>
-        <button type="button" disabled={off || !p.editingText} aria-pressed={p.addingText} onClick={p.onToggleAddText} title="Click an empty place on the page to type a new line of text there (Edit text must be on)">
-          Add text
-        </button>
-        <button type="button" disabled={!p.enabled} aria-pressed={p.commentBar} onClick={p.onToggleCommentBar} title="Show the comment and mark-up tools">
-          Comment
-        </button>
-        <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
-          Edit objects
-        </button>
-      </div>
-      <div className="pw-group" role="group" aria-label="Digital signatures">
-        <button type="button" disabled={!p.enabled || p.busy || p.signLocked !== null} aria-pressed={p.annotTool === 'sign'} onClick={() => p.onAnnotTool(p.annotTool === 'sign' ? null : 'sign')} title={p.signLocked ?? 'Drag a box on the page where a digital signature goes, then sign with your certificate'}>
-          Sign…
-        </button>
-        <button type="button" disabled={!p.hasDocument || p.busy || p.signLocked !== null} onClick={p.onSignInvisible} title={p.signLocked ?? 'Sign the document with your certificate without a visible mark on the page'}>
-          Sign invisibly…
-        </button>
-        <button type="button" disabled={!p.hasDocument} onClick={p.onSignatures} title="See the digital signatures of this document and whether they hold, and choose which certificates you trust">
-          Signatures{p.signatureCount > 0 ? ` (${p.signatureCount})` : ''}…
-        </button>
-      </div>
-      <div className="pw-group" role="group" aria-label="Insert and export">
-        <button type="button" disabled={off} onClick={p.onInsertBlank} title="Insert a blank page after the selection">
-          Insert blank
-        </button>
-        <button type="button" disabled={off} onClick={p.onInsertFromFile} title="Insert the pages of another PDF after the selection">
-          Insert from file…
-        </button>
-        <button type="button" disabled={noPages} onClick={p.onExtract} title="Save selected pages as a new PDF">
-          Extract…
-        </button>
-        <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSplit} title="Split this PDF into several files">
-          Split…
-        </button>
-        <button type="button" disabled={p.busy} onClick={p.onMerge} title="Merge PDFs into one new file">
-          Merge…
-        </button>
-      </div>
-    </div>
-    {p.commentBar && (
-      <div className="pw-toolbar pw-pagebar pw-commentbar" role="toolbar" aria-label="Comment and mark-up tools" data-testid="comment-bar">
-        {ANNOTATION_TOOLS.map((t) => (
-          <button key={t.kind} type="button" disabled={off} aria-pressed={p.annotTool === t.kind} onClick={() => p.onAnnotTool(p.annotTool === t.kind ? null : t.kind)} title={t.hint}>
-            {t.label}
-          </button>
-        ))}
-        <select aria-label="Stamp" data-armed={p.stampArmed} value={p.stampChoice} onChange={(e) => p.onStampChoice(e.target.value)} disabled={off} title="Choose a stamp, then click or drag on the page where it goes">
-          <option value="">Stamp…</option>
-          {Object.entries(STANDARD_STAMPS).map(([name, wording]) => (
-            <option key={name} value={name}>
-              {wording}
-            </option>
-          ))}
-          <option value="custom">Custom text…</option>
-          <option value="picture">Picture…</option>
-        </select>
-        <select aria-label="Comment colour" value={p.annotColor} onChange={(e) => p.onAnnotColor(e.target.value)} disabled={off}>
-          {ANNOTATION_COLORS.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Comment opacity" value={String(p.annotOpacity)} onChange={(e) => p.onAnnotOpacity(Number(e.target.value))} disabled={off}>
-          {[1, 0.75, 0.5, 0.25].map((o) => (
-            <option key={o} value={String(o)}>
-              {Math.round(o * 100)}%
-            </option>
-          ))}
-        </select>
-        <button type="button" disabled={!p.enabled} onClick={p.onShowComments} title="Show the list of comments">
-          Comments
-        </button>
-        <span className="pw-bar-sep" aria-hidden="true">|</span>
-        <button type="button" disabled={off} aria-pressed={p.fillingForm} onClick={p.onToggleFillForm} title="Fill in the form fields of this document">
-          Fill form
-        </button>
-        <select aria-label="Add field" value={p.fieldType ?? ''} disabled={off} onChange={(e) => p.onFieldType((e.target.value || null) as NewFieldType | null)} title="Choose a kind of field, then drag a box on the page where it goes">
-          <option value="">Add field…</option>
-          {FIELD_TYPES.map((f) => (
-            <option key={f.type} value={f.type}>
-              {f.label}
-            </option>
-          ))}
-        </select>
-        <button type="button" disabled={off} onClick={p.onFields} title="Change the properties of the fields, delete them or set the tab order">
-          Fields…
-        </button>
-        <button type="button" disabled={!p.enabled} onClick={p.onFormData} title="Save the form's values to a file, or fill the form from a data file">
-          Form data…
-        </button>
-        <button type="button" disabled={off} onClick={p.onFlattenForm} title="Draw the form fields into the pages and remove the form">
-          Flatten form
-        </button>
-        <span className="pw-bar-sep" aria-hidden="true">|</span>
-        <button type="button" disabled={off} aria-pressed={p.annotTool === 'redact'} onClick={() => p.onAnnotTool(p.annotTool === 'redact' ? null : 'redact')} title={REDACT_TOOL.hint}>
-          {REDACT_TOOL.label}
-        </button>
-        <button type="button" disabled={off} onClick={p.onMarkSearch} title="Find text and mark every match for redaction">
-          Mark text…
-        </button>
-        <button type="button" disabled={off || p.redactionCount === 0} onClick={p.onApplyRedactions} title="Permanently remove everything under the marked areas. This cannot be undone after the document is saved.">
-          Apply redactions ({p.redactionCount})
-        </button>
-        <button type="button" disabled={p.redactionCount === 0} onClick={p.onClearRedactions} title="Remove the marks without changing the document">
-          Clear marks
-        </button>
-        <button type="button" disabled={off} onClick={p.onHiddenData} title="See and remove hidden information: metadata, attachments, scripts, thumbnails, comments, bookmarks">
-          Hidden data…
-        </button>
-        <button type="button" disabled={off} aria-pressed={p.measuring} onClick={p.onMeasure} title="Measure distances, perimeters and areas on the page, calibrate the scale to a known length, and keep the measurements in the PDF as standard measurement annotations.">
-          Measure
-        </button>
-        <button type="button" onClick={p.onBatch} title="Apply one workflow (Bates numbering with continuous numbers across files, rotate, remove hidden data, flatten, reduce size) to many PDFs. Originals are never changed; results are saved as new files.">
-          Batch…
-        </button>
-        <button type="button" disabled={off} onClick={p.onAttachments} title="See the files attached to this PDF, save them out, attach new files or remove them. Attachments are never opened or run.">
-          Attachments…
-        </button>
-        <button type="button" disabled={off} onClick={p.onCompare} title="Compare this document with another open document: changed words, typefaces, sizes, positions, pictures, shapes and pages, with the two pages side by side and a report you can save. Everything is compared on this computer.">
-          Compare…
-        </button>
-        <button type="button" onClick={p.onConvert} title="Convert this PDF to Word, Excel, PowerPoint, text or pictures, or make PDFs from pictures, text and office documents. Everything is converted on this computer.">
-          Convert…
-        </button>
-        <button type="button" disabled={off} onClick={p.onOcr} title="Make scanned pages searchable: reads them with a recognition engine on this computer and adds the words as invisible text. Nothing is sent anywhere and the pages look the same.">
-          Recognize text…
-        </button>
-        <button type="button" disabled={off} onClick={p.onPreflight} title="Check fonts, page boxes and bleed, colour, output intents, transparency and picture resolution for print; add bleed, printer marks and an output intent. Inspection only: this is not a PDF/X or PDF/A conformance test.">
-          Preflight…
-        </button>
-        <button type="button" disabled={off} onClick={p.onPdfa} title="Check the file against PDF/A requirements and prepare it: metadata, file identifier, annotation flags, forbidden actions, output intent. Inspection only: this is not a PDF/A conformance test.">
-          PDF/A…
-        </button>
-        <button type="button" disabled={off} onClick={p.onColour} title="Convert the document's RGB colours to CMYK through an ICC profile you choose. Shows what can and cannot be converted before it changes anything.">
-          Colour to CMYK…
-        </button>
-        <button type="button" disabled={off} onClick={p.onTransparency} title="Replace transparent painting (opacity, blend modes, soft masks) by pictures of how it looks, keeping everything else. Shows what was found before it changes anything.">
-          Flatten transparency…
-        </button>
-        <button type="button" disabled={off} onClick={p.onAccessibility} title="Check tags, reading order, language, title, picture descriptions, tables and form fields; fix what can be fixed safely. Automated checks only: this is not a PDF/UA conformance test.">
-          Accessibility…
-        </button>
-        <button type="button" disabled={off} onClick={p.onOptimize} title="Make the file smaller: merge identical pictures, recompress, and optionally reduce picture resolution. Shows the size before you decide.">
-          Optimize…
-        </button>
-        <span className="pw-bar-sep" aria-hidden="true">|</span>
-        <button type="button" disabled={off || p.protectionLocked !== null} onClick={p.onProtect} title={p.protectionLocked ?? 'Save this document with a password to open it and permissions that limit printing, copying and changing'}>
-          Protect…
-        </button>
-        {p.protectedWithPassword && (
-          <button type="button" disabled={off || p.protectionLocked !== null} onClick={p.onUnprotect} title={p.protectionLocked ?? 'Save this document without a password'}>
-            Remove password
-          </button>
-        )}
-        <span className="pw-bar-sep" aria-hidden="true">|</span>
-        <button type="button" disabled={off} onClick={p.onFlattenComments} title="Draw all comments and marks into the pages so they can no longer be changed or removed">
-          Flatten comments
-        </button>
-      </div>
-    )}
+      <OverflowBar label="Page editing toolbar" className="pw-pagebar" groups={pageGroups} />
+      {p.commentBar && <OverflowBar label="Comment and mark-up tools" className="pw-pagebar pw-commentbar" testId="comment-bar" groups={commentGroups} />}
     </>
   );
 }

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Page } from 'playwright';
+import { toolbarControl } from '../support/toolbar';
 import { DocumentRegistry } from '../../src/main/documents';
 import { createIpcHandlers } from '../../src/main/ipc-handlers';
 import { createUserData, type UserData } from '../../src/main/userdata/handlers';
@@ -166,7 +167,7 @@ export async function waitForThumbs(page: Page, count?: number): Promise<void> {
   );
 }
 
-export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+export const button = (page: Page, name: string) => toolbarControl(page, page.getByRole('button', { name, exact: true }));
 export const pickThumb = (page: Page, n: number, modifiers: Array<'Control' | 'Shift'> = []) =>
   page.locator(`.pw-thumb-host:not([hidden]) .pw-thumb[data-page="${n}"]`).click({ modifiers });
 export async function thumbCount(page: Page): Promise<number> {

@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
 import { listFormFields } from '../../src/engine/edit/forms';
+import { toolbarControl } from '../support/toolbar';
 import { assertValidPdf } from '../support/edit-assertions';
 import { buildPdf, helvetica } from '../support/text-edit-fixtures';
 import { button, expectDirty, onDisk, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
@@ -40,7 +41,7 @@ describe('form creation in the application', () => {
       await openOnDisk(page, bridge, [file], 1);
       await waitForPageRendered(page, 1);
       await bar(page);
-      await page.getByLabel('Add field').selectOption('text');
+      await toolbarControl(page, page.getByLabel('Add field')).selectOption('text');
       await page.waitForSelector('.pw-page-host:not([hidden]) .pw-annotlayer');
       await dragBox(page, 100, 120, 180, 24);
       const dialog = page.getByTestId('new-field-dialog');
@@ -52,7 +53,7 @@ describe('form creation in the application', () => {
       await expectDirty(page, true);
       await page.waitForSelector('.pw-formfield[data-field="city"]');
 
-      await page.getByLabel('Add field').selectOption('dropdown');
+      await toolbarControl(page, page.getByLabel('Add field')).selectOption('dropdown');
       await page.waitForSelector('.pw-page-host:not([hidden]) .pw-annotlayer');
       await dragBox(page, 100, 180, 160, 24);
       await dialog.waitFor();

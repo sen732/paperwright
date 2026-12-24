@@ -105,3 +105,18 @@ Status words: **Linux-tested** = the full suite and both typechecks passed on Li
 **Branch heads when this was written:** `dev/phase2-editing-continuation` `1e1877d` (plus any later docs-only commit), `dev/windows-acceptance` `f5be56d` (fully merged into the feature branch), `main` `dea984f` (untouched).
 
 **Next unfinished operation (update at every checkpoint):** see section 10 and the last checkpoint in `docs/RESUME.md`.
+
+## 13. Shared files changed on `dev/windows-acceptance` (Windows session; merge note for the feature branch)
+
+The owner approved a single-row toolbar with a "More…" menu (2026-12-24). It touches files the feature branch also edits, so merge
+`dev/windows-acceptance` before changing these, and keep both sides of any conflict:
+
+- `src/renderer/components/OverflowBar.tsx` (new): the one-row toolbar. Items keep their order; those that do not fit move, in order,
+  into a "More…" panel. Put new commands in the right group and priority instead of adding a second row.
+- `src/renderer/components/PageToolbar.tsx`: the page bar and the comment bar are now lists of groups (`pageGroups`,
+  `commentGroups`) passed to `OverflowBar`. Every button keeps its name, title, state and handler; a new command is one `it(key, node)`
+  entry in the right group.
+- `src/renderer/styles.css`: rules after `.pw-selection-label` (`.pw-onerow`, `.pw-more*`).
+- Tests: `tests/support/toolbar.ts` (new) opens "More…" before a test uses a control that is in it. `button()` in
+  `tests/browser/editor-app.ts` and `tests/electron/windows-support.ts` uses it; a test that finds a toolbar control another way should wrap
+  it in `toolbarControl(page, locator)`. New tests: `tests/browser/toolbar-overflow.test.ts`, `tests/electron/toolbar-windows.electron.ts`.

@@ -10,6 +10,7 @@ import { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
 import { listFormFields, type NewField } from '../../src/engine/edit/forms';
 import { applyOperation } from '../../src/engine/edit/operations';
+import { toolbarControl } from '../support/toolbar';
 import { assertValidPdf } from '../support/edit-assertions';
 import { makePki, type Pki } from '../support/signing-fixtures';
 import { buildPdf, helvetica } from '../support/text-edit-fixtures';
@@ -116,7 +117,7 @@ describe('signature fields in the application', () => {
       await openOnDisk(page, bridge, [file], 1);
       await waitForPageRendered(page, 1);
       await button(page, 'Comment').click();
-      await page.getByLabel('Add field').selectOption('signature');
+      await toolbarControl(page, page.getByLabel('Add field')).selectOption('signature');
       await page.waitForSelector('.pw-page-host:not([hidden]) .pw-annotlayer');
       await dragBox(page, 100, 150, 220, 60);
       const dialog = page.getByTestId('new-field-dialog');

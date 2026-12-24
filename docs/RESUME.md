@@ -514,3 +514,24 @@ app, recheck of the 12 earlier Windows defects on this version.
   - New real-app test in `tests/electron/ocr-windows.electron.ts` at 150%: recognizes German and French (ä ö ü ß Ä Ö Ü, é è à ç
     ë ù, ’). Ctrl+F finds "Müllerin" and "Besançon". After saving, pdftotext and pypdf read the words. It passed 2 of 2, along with
     the existing OCR test.
+
+## Checkpoint: one-row toolbar with "More…" (Windows, assistant, 2026-12-24)
+- Owner approved: one toolbar row at 1280x800, with a labelled "More…" menu for the rest. `OverflowBar` measures the row and moves
+  the items that do not fit, in order, into the "More…" panel. Nothing is removed. Every control keeps its name, title, state and
+  shortcut. "More…" is a disclosure button: Enter opens it, Tab goes into it, Escape closes it and refocuses the button, and choosing
+  a command closes it. The page bar and the comment bar both use it. Shared files are listed in DEVELOPMENT-HANDOFF.md section 13.
+- At 1280x800 and 100% (browser test, Chromium): the bar is 43 px, 14 commands are in the row and 21 are in More. The page area now
+  starts at 117 px instead of about 310 px. Save, Undo, Redo, Edit text, Comment, Edit objects, Rotate and Delete stay in the row.
+- Windows automated (browser tests in Chromium on Windows): `tests/browser/toolbar-overflow.test.ts` passes at 1280x800 (100% and 150%),
+  1024x700 high contrast, 800x600 150% high contrast and 640x480 200%. It checks one row, no cut labels, every command exactly once
+  and in order, keyboard use, and that choosing a command closes the panel.
+- Full browser suite with the new bar: 85 failures at first, all from tests clicking buttons that had moved into More.
+  `tests/support/toolbar.ts` now opens More first, the way a person would. Four tests that found toolbar controls without `button()`
+  now go through it too. After that, only the failures known before the change remain (colour-ui, preflight-ui, redact-font-ui;
+  pdfsig in signature-ui and forms-logic-ui; batch-ui and compare-ui intermittent). ocr-ui and search-ui now pass, because
+  TESSDATA_PREFIX names a folder with eng, deu, fra and the Tesseract `configs`.
+- Test fix: in watermark-pick-ui "a page shown turned", both click points were found before the first click. Finding the second could
+  scroll the page and move the first. Each point is now found just before its click; the test passed 2 of 2.
+- Windows real-app test `tests/electron/toolbar-windows.electron.ts` (100% and 150%, three window sizes, forced colours on and off,
+  mouse, keyboard, Ctrl+Z on a command in More): written. It has NOT run yet, because the desktop was in use for over 100 minutes
+  and GUI tests wait for it to be idle.
