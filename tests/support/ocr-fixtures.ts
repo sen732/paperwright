@@ -47,10 +47,11 @@ export async function pngOfGray(g: { width: number; height: number; data: Uint8A
 }
 
 export function bbox(pdf: string): Array<{ text: string; x0: number; y0: number; x1: number; y1: number }> {
-  const r = spawnSync('pdftotext', ['-cropbox', '-bbox', pdf, '-'], { encoding: 'utf8' });
+  const r = spawnSync('pdftotext', ['-enc', 'UTF-8', '-cropbox', '-bbox', pdf, '-'], { encoding: 'utf8' });
   return [...r.stdout.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map((m) => ({ text: (m[5] as string).replace(/&amp;/g, '&'), x0: Number(m[1]), y0: Number(m[2]), x1: Number(m[3]), y1: Number(m[4]) }));
 }
 
 export function text(pdf: string): string {
-  return (spawnSync('pdftotext', [pdf, '-'], { encoding: 'utf8' }).stdout ?? '').replace(/\f/g, '').replace(/\s+/g, ' ').trim();
+  // -enc UTF-8: poppler's Windows build writes Latin-1 by default, which turned ü into U+FFFD here
+  return (spawnSync('pdftotext', ['-enc', 'UTF-8', pdf, '-'], { encoding: 'utf8' }).stdout ?? '').replace(/\f/g, '').replace(/\s+/g, ' ').trim();
 }

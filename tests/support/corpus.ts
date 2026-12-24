@@ -87,7 +87,7 @@ export function locateWord(bytes: Uint8Array, word: string): { x: number; y: num
   try {
     const file = path.join(dir, 'in.pdf');
     fs.writeFileSync(file, bytes);
-    const r = spawnSync('pdftotext', ['-bbox', '-f', '1', '-l', '1', file, '-'], { encoding: 'utf8' });
+    const r = spawnSync('pdftotext', ['-enc', 'UTF-8', '-bbox', '-f', '1', '-l', '1', file, '-'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const page = /<page width="([\d.]+)" height="([\d.]+)"/.exec(r.stdout);
     assert.ok(page, 'page size from pdftotext');

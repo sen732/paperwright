@@ -252,7 +252,7 @@ describe('OCR: searchable PDFs from real scans', () => {
     const r = await ocr(pdf, png, 612, 792, { languages: ['deu', 'fra'], dpi: 250 });
     const got = text(file(r.out));
     assert.ok(/Müllerin/.test(got) && /große/.test(got) && /café/.test(got), got);
-    const py = spawnSync('python3', ['-I', '-c', 'import pypdf,sys\nprint(pypdf.PdfReader(sys.argv[1]).pages[0].extract_text())', file(r.out)], { encoding: 'utf8' });
+    const py = spawnSync('python3', ['-I', '-X', 'utf8', '-c', 'import pypdf,sys\nprint(pypdf.PdfReader(sys.argv[1]).pages[0].extract_text())', file(r.out)], { encoding: 'utf8' });
     assert.ok(/Müllerin/.test(py.stdout), py.stdout);
   });
 });
@@ -353,6 +353,25 @@ describe('OCR: redaction and protection', () => {
 });
 
 describe('OCR: the local engine', () => {
+  it('reads words from a language folder that has no configs folder (language files downloaded on their own)', async (t) => {
+    // Found on Windows: with TESSDATA_PREFIX naming such a folder, Tesseract printed plain text instead of the word table and
+    // every page read as "0 words", with no error.
+    if (!(await haveTesseract)) return t.skip('Tesseract not installed');
+    const s = await engineStatus();
+    const prefix = (process.env.TESSDATA_PREFIX ?? '') || path.join(path.dirname(s.path), 'tessdata');
+    const eng = path.join(prefix, 'eng.traineddata');
+    if (!fs.existsSync(eng)) return t.skip(`no eng.traineddata in ${prefix}`);
+    const bare = scratch();
+    fs.copyFileSync(eng, path.join(bare, 'eng.traineddata'));
+    assert.ok(!fs.existsSync(path.join(bare, 'configs')));
+    const png = new Uint8Array(fs.readFileSync((await standardScan()).png));
+    const tsv = await recognizePicture(png, { languages: ['eng'], psm: 3, dpi: 200, env: { ...process.env, TESSDATA_PREFIX: bare } });
+    assert.match(tsv, /^level\tpage_num\t/);
+    const words = tsv.split(/\r?\n/).filter((r) => r.startsWith('5\t') && r.split('\t')[11]?.trim());
+    assert.ok(words.length > 10, `${words.length} words`);
+    fs.rmSync(bare, { recursive: true, force: true });
+  });
+
   it('reports its languages, finds orientation and refuses bad requests', async (t) => {
     if (!(await haveTesseract)) return t.skip('Tesseract not installed');
     const s = await engineStatus();

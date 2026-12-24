@@ -497,3 +497,20 @@ app, recheck of the 12 earlier Windows defects on this version.
   signature-ui (pdfsig), redact-font-ui (DejaVu), ocr-ui (one Tesseract language), batch-ui and compare-ui (flaky both ways
   before these changes). No new failure; the earlier Windows fixes keep passing (their regressions are in this run and in
   the 60/60 real-Electron run).
+
+## Checkpoint: German and French OCR on Windows (Windows, assistant, 2026-12-24)
+- Owner approved downloading German and French language data. `deu` and `fra` come from `tesseract-ocr/tessdata_fast` tag 4.1.0,
+  the same set as the installed `eng`, whose blob id matches. Checksums are in THIRD-PARTY.md. The files are in
+  `%USERPROFILE%\pw-test-tools\tessdata-fast-4.1.0` (with `eng`, `osd` and the LICENSE) and are used through TESSDATA_PREFIX,
+  because `C:\Program Files\Tesseract-OCR\tessdata` needs administrator rights.
+- **Defect fixed:** with TESSDATA_PREFIX naming a folder of language files without a `configs` subfolder, Tesseract printed plain
+  text instead of the word table, and every page read as "0 words" with no error. `recognizePicture` now asks for the table with
+  `-c tessedit_create_tsv=1` (output byte-identical to the `tsv` config here). It also refuses output that is not a word table, with
+  a message. Regression: `tests/engine/ocr.test.ts` "a language folder that has no configs folder" fails without the fix.
+- Test fix (not a product defect): `pdftotext` from poppler's Windows build writes Latin-1 unless `-enc UTF-8` is given. The OCR
+  helpers turned "ü" into U+FFFD, so "reads other installed languages" failed. Helpers in `tests/support` now pass `-enc UTF-8`.
+- Results:
+  - With the new data, the OCR engine, UI and IPC tests pass 24/24 (ocr-ui needs two languages).
+  - New real-app test in `tests/electron/ocr-windows.electron.ts` at 150%: recognizes German and French (ä ö ü ß Ä Ö Ü, é è à ç
+    ë ù, ’). Ctrl+F finds "Müllerin" and "Besançon". After saving, pdftotext and pypdf read the words. It passed 2 of 2, along with
+    the existing OCR test.

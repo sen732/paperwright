@@ -120,4 +120,50 @@ describe('real Electron on Windows: OCR with the installed Tesseract', suite, ()
       await searchCount(r, 'Wingtip', /2 matches? in/);
     });
   });
+
+  it('recognizes German and French with umlauts, ß and accents, finds them, and saves them as real characters', async (t) => {
+    const status = await engineStatus();
+    if (!status.available) return t.skip(`Tesseract is not installed: ${status.message}`);
+    // not skipped: this PC has the German and French data (tessdata_fast 4.1.0, see THIRD-PARTY.md); a missing language is a failure
+    assert.ok(status.languages.includes('deu') && status.languages.includes('fra'), `installed languages: ${status.languages.join(', ')}`);
+    await closeApp(run);
+    run = undefined;
+    const lines = ['Die Müllerin überquert große Straßen', 'Öl, Äpfel und Übermaß', 'Où est le café de l’été près de là ?', 'Noël à Besançon, déjà vu'];
+    const src = path.join(dir, 'langs-src.pdf');
+    fs.writeFileSync(src, await textPage(lines, 18));
+    const png = new Uint8Array(fs.readFileSync(rasterize(src, 200, path.join(dir, 'langs'))));
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    doc.addPage([612, 792]).drawImage(await doc.embedPng(png), { x: 0, y: 0, width: 612, height: 792 });
+    const file = path.join(dir, 'Prüfung français.pdf');
+    fs.writeFileSync(file, await doc.save());
+    assert.equal(text(file), '');
+
+    run = await launch(1.5);
+    await capture(run, 'ocr-languages', async () => {
+      const r = run as Running;
+      await openFile(r, file, 1);
+      const dialog = await recognizeDialog(r);
+      for (const l of ['deu', 'fra']) await dialog.getByLabel(`Language ${l}`).check();
+      await dialog.getByLabel('Language eng').uncheck();
+      await dialog.getByLabel('Resolution').fill('200');
+      await dialog.getByRole('button', { name: 'Recognize this document' }).click();
+      await dialog.getByTestId('ocr-message').getByText(/Text added to 1 page/).waitFor({ timeout: 180_000 });
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await waitDirty(r.window, true);
+      await searchCount(r, 'Müllerin', /1 match in/);
+      await searchCount(r, 'Besançon', /1 match in/);
+      await r.window.keyboard.press('Escape');
+      await button(r.window, 'Save').click();
+      await waitDirty(r.window, false);
+    });
+    assert.equal(await closeApp(run), 'closed');
+    run = undefined;
+    qpdfCheck(file);
+    const got = text(file);
+    for (const w of ['Müllerin', 'überquert', 'große', 'Straßen', 'Öl', 'Äpfel', 'Übermaß', 'Où', 'café', 'l’été', 'près', 'là', 'Noël', 'Besançon', 'déjà']) {
+      assert.ok(got.includes(w), `${w} in the saved text: ${got}`);
+    }
+    const py = runPython('import pypdf,sys\nt=pypdf.PdfReader(sys.argv[1]).pages[0].extract_text()\nprint(all(w in t for w in ["Müllerin","Straßen","café","Besançon"]))', file);
+    assert.equal(py.stdout.trim(), 'True', py.stdout + py.stderr);
+  });
 });

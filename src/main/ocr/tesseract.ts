@@ -175,8 +175,13 @@ export async function recognizePicture(png: Uint8Array, o: RecognizeOptions): Pr
   if (png.length === 0 || png.length > 200 * 1024 * 1024) throw new Error('The picture is empty or too large.');
   const env = runEnv(status.path, o.env ?? process.env);
   return withPicture(png, async (file, dir) => {
-    const r = await run(status.path, [file, 'stdout', '-l', langs, '--psm', String(o.psm), '--dpi', String(o.dpi), 'tsv'], { env, signal: o.signal, timeoutMs: o.timeoutMs ?? 180000, cwd: dir });
+    // The word table is asked for with -c, not with the `tsv` config file: a language folder without a `configs` folder (language
+    // files downloaded on their own and named by TESSDATA_PREFIX) made Tesseract print plain text instead, which then read as
+    // "no words found" (Windows acceptance).
+    const args = [file, 'stdout', '-l', langs, '--psm', String(o.psm), '--dpi', String(o.dpi), '-c', 'tessedit_create_tsv=1', '-c', 'tessedit_create_txt=0'];
+    const r = await run(status.path, args, { env, signal: o.signal, timeoutMs: o.timeoutMs ?? 180000, cwd: dir });
     if (r.code !== 0) throw new Error(`The recognition engine failed (code ${r.code}): ${r.stderr.trim().split('\n').pop() ?? ''}`.slice(0, 300));
+    if (!/^level\tpage_num\t/.test(r.stdout)) throw new Error('The recognition engine did not return word positions, so no text was added. Check the Tesseract installation.');
     return r.stdout;
   });
 }
