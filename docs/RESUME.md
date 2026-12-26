@@ -535,3 +535,20 @@ app, recheck of the 12 earlier Windows defects on this version.
 - Windows real-app test `tests/electron/toolbar-windows.electron.ts` (100% and 150%, three window sizes, forced colours on and off,
   mouse, keyboard, Ctrl+Z on a command in More): written. It has NOT run yet, because the desktop was in use for over 100 minutes
   and GUI tests wait for it to be idle.
+
+## Checkpoint: Windows installer (cloud, assistant, 2026-12-27)
+- Branch `claude/project-thread-hp7ux2`: contains `dev/windows-acceptance` (69767a7) and `claude/project-thread-0xyf40` (eb5c80d).
+- `npm run installer:win` makes the installer, a portable zip and the source archive (docs/WINDOWS-BUILD.md, "Make the installer").
+- **Opening from Windows:** a PDF given as an argument (double-click, "Open with") opens, also while Paperwright is running
+  (`src/main/launch-files.ts`, channel `take-launch-files`). A file that is already open shows its tab. Tests: `launch-files.test.ts`,
+  `desktop-experience.test.ts`, `tests/electron/open-from-windows.electron.ts`.
+- **Defect fixed: the program contacted a Google server.** On a first start Electron asked `redirector.gvt1.com` for a spelling dictionary,
+  although `spellcheck` is off for the window. The session's spelling checker is now off. Regression: `tests/electron/offline.electron.ts`
+  records every request through a proxy of its own; it fails without the fix.
+- **Packaging fixed:** `electron_wer.dll` is renamed with the program, source maps are left out, icon and version are set, licence texts are
+  collected (packaging fails when a shipped npm package has none).
+- `npm run typecheck:react` now passes and must be run: `App.tsx` is not covered by `npm run typecheck`. A merge had removed both of two duplicate
+  imports without a conflict, and only this check (and starting the app) shows it.
+- Verified on **Linux/Wine only** so far: the script compiles with Inno Setup 7.1.0; silent install, upgrade (old files removed, settings kept),
+  refusal while the program file is in use, uninstall (registry and shortcuts gone, settings kept). Real Electron 45.5.0 on Linux: opening
+  and offline tests. **Not yet run on Windows.**
