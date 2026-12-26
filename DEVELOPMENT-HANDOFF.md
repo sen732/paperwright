@@ -2,6 +2,8 @@
 
 Written 2026-12-20 for the next developer or AI coding assistant. Read this first, then `docs/MASTER-VISION.md` (authoritative, never reduce it), `docs/MASTER-VISION-AUDIT.md` (gap checklist), `docs/FEATURE-MATRIX.md`, `docs/RESUME.md` (dated checkpoints, newest at the end).
 
+> **Newer work (2026-12-27):** branch `claude/project-thread-0xyf40` holds the missing vision features and everything of `dev/windows-acceptance` and the installer branch `claude/project-thread-hp7ux2` up to that day. Where this document and the first table of `docs/RESUME.md` or "Update 2026-12-27" in `docs/MASTER-VISION-AUDIT.md` differ, those two are right. After a dependency change run `npm run licenses`. Run all four typechecks: `npm run typecheck` does not cover `App.tsx`.
+
 **Product:** free, fully offline, AI-free, independently branded desktop PDF editor aiming at Acrobat-Pro-class function. Electron + React + TypeScript, Windows first. No release date exists and none may be invented; do not publish a release or merge to `main` without the owner's explicit approval.
 
 ## 1. Repository and branches
