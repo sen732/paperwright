@@ -10,7 +10,7 @@ script refuses to install it if it imports any network library.
 
 ## Source and licence
 - Source: `native/pw-replace/src` (byte-identical to the experimental sources in `spikes/phase-2.0/native-helper/src`). Written for this project; contains no third-party code.
-- Project licence: **not yet chosen** (owner decision pending; no irreversible licence decision has been made). The helper source follows whatever licence the project adopts.
+- Project licence: GPL-3.0-only (the owner's choice, 2026-12-26); it covers this helper too.
 
 ## What ends up inside the executable
 - The executable is linked statically (`-static`) with the toolchain's C runtime (MinGW-w64 CRT, MSVCRT-based) and, if used, `libgcc`.

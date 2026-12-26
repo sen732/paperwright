@@ -1,6 +1,6 @@
 # Licence inventory (working draft, not a legal clearance)
 
-Generated from the committed `package-lock.json` by `node --import tsx scripts/license-inventory.ts --markdown` (2026-12-15, after `sharp` was declared). Licences are what each package **declares about itself**; nothing here is legal advice or a clearance. MASTER-VISION §18 still requires, before any public release: `LICENSE`, `THIRD-PARTY-LICENSES.txt` with the full text of every licence that ships, `NOTICE.txt` where required, and `docs/LEGAL-COMPLIANCE.md`. None of those exist yet.
+Generated from the committed `package-lock.json` by `node --import tsx scripts/license-inventory.ts --markdown` (2026-12-15, after `sharp` was declared). Licences are what each package **declares about itself**; nothing here is legal advice or a clearance. MASTER-VISION §18 still requires, before any public release: `LICENSE`, `THIRD-PARTY-LICENSES.txt` with the full text of every licence that ships, `NOTICE.txt` where required, and `docs/LEGAL-COMPLIANCE.md`. `LICENSE` (GPL-3.0-only), `THIRD-PARTY-LICENSES.txt` and `docs/LEGAL-COMPLIANCE.md` exist since 2026-12-27; no package asks for a separate `NOTICE.txt` (Apache-2.0 notices, where a package has one, are in the licence texts).
 
 ## npm packages (all 102 in the lockfile)
 
@@ -117,11 +117,10 @@ Generated from the committed `package-lock.json` by `node --import tsx scripts/l
 4. **Optional external programs (never bundled by default)**: Tesseract 5.x (Apache-2.0), Leptonica (BSD-2-Clause), `tessdata`/`tessdata_fast` language data (Apache-2.0; check each language file), LibreOffice (MPL-2.0 plus many bundled components). If an installer ever ships them, their notices, source-offer obligations (MPL-2.0 requires making the source of modified MPL files available) and the size (LibreOffice is about 300 MB) must be settled first. Today the application only *finds* a copy the user installed, and says so in its dialogs. The Windows test PC uses `tessdata_fast` 4.1.0 `deu` and `fra` (Apache-2.0; versions and checksums in THIRD-PARTY.md) for testing only; nothing is bundled.
 5. **Test-only tools used by the Linux test runs** (poppler, qpdf, pikepdf, pypdf, reportlab, python-docx, openpyxl, python-pptx, Pillow, OpenSSL, PDFBox, pandoc): none is distributed with Paperwright.
 6. **`pw-replace.exe`** is Paperwright's own helper (source in the repository); its build toolchain's runtime licences (if a runtime is linked into it) are not yet recorded.
-7. The repository has no `LICENSE` file yet: the licence of Paperwright itself ("free for everyone") is an owner decision and has not been made.
+7. The licence of Paperwright itself: settled, GPL-3.0-only (owner's choice, 2026-12-26).
 
 ## Before a public release
 
-- Choose Paperwright's own licence (owner decision) and add `LICENSE`.
 - Produce `THIRD-PARTY-LICENSES.txt` from the *installed* app contents (the lockfile is a starting point; the installer's `resources` and Electron's notices are what ship).
 - Decide the Tesseract / language data / LibreOffice distribution choice (detect-only, optional download on the user's request, or bundled) and record it in `docs/THIRD-PARTY.md`.
 - Keep confirming there is no AI, telemetry or network call at run time. Today: the Content-Security-Policy has `connect-src 'self'` (`src/main/security.ts`), navigation and new windows are refused and all permission requests denied (`src/main/main.ts`), and `fetch(`, `XMLHttpRequest`, `WebSocket` and absolute web addresses do not occur in `src/main` or `src/renderer` (checked 2026-12-14). Re-check after every dependency change, and check what the bundled dependencies do (pdf.js is configured with local fonts, CMaps and no XFA).

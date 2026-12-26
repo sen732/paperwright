@@ -27,7 +27,9 @@ Started from `dev/windows-acceptance` de9b9b5 (which holds all of `dev/phase2-ed
 
 Bugs found on the way and fixed: a search result in a file that was not open yet opened the file but could stay on page 1 (`document-viewer.ts` now remembers a page asked for before the pages are known); areas dragged for redaction after an earlier edit never showed (`App.tsx`); JPEG 2000 pictures were not converted to CMYK since `pdfjs-dist` 6.5 changed its decoder file (`colour/jpx.ts`, which now uses the public decoder); a perfectly level drag marked no text (`markupRects`); the Links and Add picture dialogs measured the wrong page.
 
-Still to do: memory-leak tests; release papers (third-party licence texts, compliance document, portable edition).
+Licence papers: `THIRD-PARTY-LICENSES.txt` (`npm run licenses`), `docs/LEGAL-COMPLIANCE.md` with the checks left for the finished package.
+
+Still to do: memory-leak tests; a destructive picture crop; Windows and real-printer runs of everything above.
 
 Tools the full suite needs on Linux: qpdf, poppler, tesseract (deu, fra), pdftk-java, TeX Live (latex-extra, xetex, fonts-recommended), fonts-inter, LibreOffice, Python with pikepdf, pypdf, Pillow, fontTools, numpy; set `PAPERWRIGHT_CMYK_PROFILE` to TeX Live's `FOGRA39L_coated.icc` and `TESSDATA_PREFIX` to the folder of the language files.
 

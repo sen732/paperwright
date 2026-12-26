@@ -1,8 +1,8 @@
 # Third-Party Software
 
 This is a **working inventory**, not the formal licence audit required before
-release by MASTER-VISION §18 (`LICENSE`, `THIRD-PARTY-LICENSES.txt`,
-`docs/LEGAL-COMPLIANCE.md`). **No legal clearance is claimed.** Versions and
+release by MASTER-VISION §18. The full texts are in `THIRD-PARTY-LICENSES.txt`, the reasoning in
+`docs/LEGAL-COMPLIANCE.md`. **No legal clearance is claimed.** Versions and
 licences below were read from the committed lockfile on 2026-11-30;
 transitive dependencies have **not** been inventoried.
 

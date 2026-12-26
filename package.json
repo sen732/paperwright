@@ -22,6 +22,7 @@
     "build:helper": "powershell -NoProfile -ExecutionPolicy Bypass -File native/pw-replace/build.ps1",
     "package:win": "node --import tsx scripts/package-win.ts",
     "installer:win": "node --import tsx scripts/installer-win.ts",
+    "licenses": "node --import tsx scripts/third-party-licenses.ts",
     "start": "electron ."
   },
   "dependencies": {
