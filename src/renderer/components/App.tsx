@@ -29,7 +29,7 @@ import { searchSources, type SearchSource } from '../../engine/search/multi-sear
 import type { SourceFacts } from '../../engine/search/filters';
 import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/search-highlight';
 import { isEncrypted } from '../../engine/security/document';
-import { denial } from '../../engine/security/permissions';
+import { denial, textCopyDenial } from '../../engine/security/permissions';
 import { openFileBytes } from '../state/open-files';
 import { DEFAULT_PREFERENCES, PANEL_MIN } from '../../shared/preferences';
 import { PreferencesClient } from '../state/preferences-client';
