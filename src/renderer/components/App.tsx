@@ -14,6 +14,9 @@ import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
 import { OcrDialog, type BatchOcrOutcome } from './OcrDialog';
 import { ConvertDialog } from './ConvertDialog';
+import { ShortcutsDialog } from './ShortcutsDialog';
+import type { Command } from './commands';
+import { comboOf, commandFor } from '../../shared/shortcuts';
 import { PrintDialog } from './PrintDialog';
 import { drawSheet, prepareSheets } from '../print/print-sheets';
 import { CompareSession } from '../compare/run-compare';
@@ -260,7 +263,8 @@ export function App() {
   useEffect(() => {
     applyAppearance(document.documentElement, resolveAppearance(prefs, system));
   }, [prefs.theme, prefs.highContrast, prefs.accent, prefs.uiScale, system]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [desktopModal, setDesktopModal] = useState<'prefs' | 'recent' | null>(null);
+  const [desktopModal, setDesktopModal] = useState<'prefs' | 'recent' | 'shortcuts' | null>(null);
+  modalOpenRef.current = modal !== null || desktopModal !== null;
   const [recent, setRecent] = useState<RecentDocument[] | null>(null);
   const [recoverable, setRecoverable] = useState<RecoverableDocument[] | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -389,6 +393,10 @@ export function App() {
     await refreshRecent();
   };
 
+  /** The commands that are not in the page toolbar, and those that are; both are what the keyboard and the shortcut list know. */
+  const appCommandsRef = useRef<Command[]>([]);
+  const toolCommandsRef = useRef<Command[]>([]);
+  const [toolsHost, setToolsHost] = useState<HTMLElement | null>(null);
   // Keyboard shortcuts. They call through a ref so the handler always sees the latest actions.
   const actionsRef = useRef<{
     open(): void;
@@ -405,73 +413,21 @@ export function App() {
       if (!actions) return;
       if (modalOpenRef.current) return;
       const inThumbs = (event.target as HTMLElement | null)?.closest?.('.pw-thumbs') != null;
-      if (!(event.ctrlKey || event.metaKey)) {
-        if (event.key === 'Delete' && inThumbs) {
-          event.preventDefault();
-          actions.deleteSelected();
-        }
+      if (event.key === 'Delete' && inThumbs && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        actions.deleteSelected();
         return;
       }
-      const view = registryRef.current?.viewFor(store.getSnapshot().activeId) ?? null;
-      const key = event.key.toLowerCase();
-      switch (key) {
-        case 'f':
-          event.preventDefault();
-          setShowThumbs(true);
-          setSidebarTab('search');
-          requestAnimationFrame(() => {
-            searchInputRef.current?.focus();
-            searchInputRef.current?.select();
-          });
-          break;
-        case 'o':
-          event.preventDefault();
-          actions.open();
-          break;
-        case 'p':
-          event.preventDefault();
-          if (view) setModal({ kind: 'print' });
-          break;
-        case 's':
-          event.preventDefault();
-          if (event.shiftKey) actions.saveAs();
-          else actions.save();
-          break;
-        case 'z':
-          event.preventDefault();
-          if (event.shiftKey) actions.redo();
-          else actions.undo();
-          break;
-        case 'y':
-          event.preventDefault();
-          actions.redo();
-          break;
-        case 'w': {
-          const id = store.getSnapshot().activeId;
-          if (id) {
-            event.preventDefault();
-            actions.close(id);
-          }
-          break;
-        }
-        case '=':
-        case '+':
-          if (view) {
-            event.preventDefault();
-            view.viewer.zoomIn();
-          }
-          break;
-        case '-':
-          if (view) {
-            event.preventDefault();
-            view.viewer.zoomOut();
-          }
-          break;
-      }
+      const combo = comboOf(event);
+      const id = combo === null ? null : commandFor(combo, prefsClient.getSnapshot().shortcuts);
+      const command = id === null ? undefined : (appCommandsRef.current.find((c) => c.id === id) ?? toolCommandsRef.current.find((c) => c.id === id));
+      if (!command) return;
+      event.preventDefault();
+      if (!command.disabled) command.run();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store]);
+  }, [store, prefsClient]);
 
   const registry = registryRef.current;
   const activeId = snapshot.activeId;
@@ -1012,6 +968,36 @@ export function App() {
     };
     registry.onCopyPages = (fromId, pages, id, before) => void controller.copyPagesBetween(fromId, pages.map((p) => p - 1), id, before);
   }
+  const app = (id: string, label: string, group: string, run: () => void, disabled = false): Command => ({ id, label, group, hint: '', disabled, pressed: null, run });
+  appCommandsRef.current = [
+    app('open', 'Open', 'File', () => actionsRef.current?.open()),
+    app('save', 'Save', 'File', () => actionsRef.current?.save()),
+    app('save-as', 'Save As…', 'File', () => actionsRef.current?.saveAs()),
+    app('print', 'Print…', 'File', () => setModal({ kind: 'print' }), !view),
+    app('close', 'Close document', 'File', () => activeId && actionsRef.current?.close(activeId), !activeId),
+    app('undo', 'Undo', 'Edit content', () => actionsRef.current?.undo()),
+    app('redo', 'Redo', 'Edit content', () => actionsRef.current?.redo()),
+    app('find', 'Find', 'View', () => {
+      setShowThumbs(true);
+      setSidebarTab('search');
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      });
+    }),
+    app('previous-page', 'Previous page', 'View', () => view?.viewer.previousPage(), !view),
+    app('next-page', 'Next page', 'View', () => view?.viewer.nextPage(), !view),
+    app('zoom-in', 'Zoom in', 'View', () => view?.viewer.zoomIn(), !view),
+    app('zoom-out', 'Zoom out', 'View', () => view?.viewer.zoomOut(), !view),
+    app('fit-width', 'Fit width', 'View', () => view?.viewer.fitWidth(), !view),
+    app('fit-page', 'Fit page', 'View', () => view?.viewer.fitPage(), !view),
+    app('view-clockwise', 'Turn the view clockwise', 'View', () => view?.viewer.rotate('cw'), !view),
+    app('view-counter-clockwise', 'Turn the view counter-clockwise', 'View', () => view?.viewer.rotate('ccw'), !view),
+    app('thumbnails', 'Show or hide the side panel', 'View', () => setShowThumbs((v) => !v)),
+    app('tools', 'Show or hide the tools panel', 'View', () => void prefsClient.set({ toolsPanel: !prefs.toolsPanel })),
+    app('preferences', 'Preferences…', 'View', () => setDesktopModal('prefs')),
+    app('shortcuts', 'Keyboard shortcuts…', 'View', () => setDesktopModal('shortcuts')),
+  ];
   const readOnlyReason = activeDoc && !editable ? (editState?.refusals[0]?.reason ?? 'This document cannot be edited.') : null;
   const selectionLabel = !activeDoc
     ? ''
@@ -1056,9 +1042,16 @@ export function App() {
         }}
         onPrint={() => setModal({ kind: 'print' })}
         onPreferences={() => setDesktopModal('prefs')}
+        showTools={prefs.toolsPanel}
+        onToggleTools={() => void prefsClient.set({ toolsPanel: !prefs.toolsPanel })}
+        shortcuts={prefs.shortcuts}
         recoveryStatus={describeRecovery(recoveryState, editState?.dirty ?? false)}
       />
       <PageToolbar
+        shortcuts={prefs.shortcuts}
+        commandsRef={toolCommandsRef}
+        toolsHost={toolsHost}
+        onCloseTools={() => void prefsClient.set({ toolsPanel: false })}
         enabled={editable}
         readOnlyReason={readOnlyReason}
         hasSelection={selection.length > 0 || viewerState !== null}
@@ -1539,6 +1532,7 @@ export function App() {
           )}
         </main>
         {showInfo && activeDoc && <InfoPanel document={activeDoc} />}
+        {prefs.toolsPanel && <div className="pw-tools-host" ref={setToolsHost} />}
       </div>
       {dragging && <div className="pw-drop-overlay">Drop PDF files to open</div>}
       {modal?.kind === 'extract' && activeId && (
@@ -2388,7 +2382,15 @@ export function App() {
         />
       )}
       {desktopModal === 'prefs' && (
-        <PreferencesDialog prefs={prefs} system={system} problem={prefsClient.problem} onChange={(patch) => void prefsClient.set(patch)} onClose={() => setDesktopModal(null)} />
+        <PreferencesDialog prefs={prefs} system={system} problem={prefsClient.problem} onChange={(patch) => void prefsClient.set(patch)} onShortcuts={() => setDesktopModal('shortcuts')} onClose={() => setDesktopModal(null)} />
+      )}
+      {desktopModal === 'shortcuts' && (
+        <ShortcutsDialog
+          commands={[...appCommandsRef.current, ...toolCommandsRef.current.filter((t) => !appCommandsRef.current.some((c) => c.id === t.id))]}
+          choices={prefs.shortcuts}
+          onChange={(shortcuts) => void prefsClient.set({ shortcuts })}
+          onClose={() => setDesktopModal(null)}
+        />
       )}
       {desktopModal === 'recent' && (
         <RecentDialog

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { withShortcut } from './commands';
 import { formatZoomPercent } from '../../shared/zoom';
+import type { ShortcutChoices } from '../../shared/shortcuts';
 import type { ViewerState } from '../viewer/document-viewer';
 
 export interface ToolbarProps {
@@ -23,6 +25,10 @@ export interface ToolbarProps {
   onRecent(): void;
   onPrint(): void;
   onPreferences(): void;
+  showTools: boolean;
+  onToggleTools(): void;
+  /** The shortcuts the reader changed. */
+  shortcuts: ShortcutChoices;
   /** One line about the recovery copy of the active document (null: nothing to say). */
   recoveryStatus: string | null;
 }
@@ -36,16 +42,17 @@ export function Toolbar(props: ToolbarProps) {
   }, [state?.currentPage]);
 
   const disabled = !hasDocument;
+  const hint = (text: string, id: string): string => withShortcut(text, id, props.shortcuts);
   return (
     <div className="pw-toolbar" role="toolbar" aria-label="Viewer toolbar">
       <div className="pw-group">
-        <button type="button" onClick={props.onOpen} title="Open PDF (Ctrl+O)">
+        <button type="button" onClick={props.onOpen} title={hint('Open PDF', 'open')}>
           Open
         </button>
         <button type="button" onClick={props.onRecent} title="Recent documents">
           Recent…
         </button>
-        <button type="button" disabled={disabled} onClick={props.onPrint} title="Print (Ctrl+P)">
+        <button type="button" disabled={disabled} onClick={props.onPrint} title={hint('Print', 'print')}>
           Print…
         </button>
       </div>
@@ -77,13 +84,13 @@ export function Toolbar(props: ToolbarProps) {
         </button>
       </div>
       <div className="pw-group" role="group" aria-label="Zoom">
-        <button type="button" disabled={disabled} onClick={props.onZoomOut} title="Zoom out (Ctrl+-)">
+        <button type="button" disabled={disabled} onClick={props.onZoomOut} title={hint('Zoom out', 'zoom-out')}>
           −
         </button>
         <span className="pw-zoom-label" aria-label="Zoom level">
           {state ? formatZoomPercent(state.scale) : '—'}
         </span>
-        <button type="button" disabled={disabled} onClick={props.onZoomIn} title="Zoom in (Ctrl++)">
+        <button type="button" disabled={disabled} onClick={props.onZoomIn} title={hint('Zoom in', 'zoom-in')}>
           +
         </button>
         <button
@@ -122,6 +129,9 @@ export function Toolbar(props: ToolbarProps) {
         </button>
         <button type="button" disabled={disabled} aria-pressed={props.showInfo} onClick={props.onToggleInfo}>
           Info
+        </button>
+        <button type="button" aria-pressed={props.showTools} onClick={props.onToggleTools} title="Show every tool in a list at the right">
+          Tools
         </button>
         <button type="button" onClick={props.onPreferences} title="Preferences">
           Preferences…

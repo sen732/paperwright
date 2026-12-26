@@ -4,7 +4,7 @@ import type { RecentDocument, RecoverableDocument } from '../../shared/ipc';
 import { BACKGROUNDS, DEFAULT_ACCENTS, resolveAppearance, type SystemSettings } from '../state/appearance';
 import { Dialog } from './Dialog';
 
-export function PreferencesDialog(props: { prefs: Preferences; system: SystemSettings; problem: string | null; onChange(patch: Partial<Preferences>): void; onClose(): void }) {
+export function PreferencesDialog(props: { prefs: Preferences; system: SystemSettings; problem: string | null; onChange(patch: Partial<Preferences>): void; onShortcuts(): void; onClose(): void }) {
   const p = props.prefs;
   const look = resolveAppearance(p, props.system);
   const key = look.highContrast ? (look.scheme === 'light' ? 'lightHigh' : 'darkHigh') : look.scheme;
@@ -62,6 +62,13 @@ export function PreferencesDialog(props: { prefs: Preferences; system: SystemSet
           ))}
           {!scales.includes(p.uiScale) && <option value={String(p.uiScale)}>{Math.round(p.uiScale * 100)}%</option>}
         </select>
+
+        <span className="pw-pref-label">Keyboard</span>
+        <div>
+          <button type="button" onClick={props.onShortcuts}>
+            Keyboard shortcuts…
+          </button>
+        </div>
 
         <label htmlFor="pref-autosave">Recovery copies</label>
         <select id="pref-autosave" value={String(p.autosaveSeconds)} onChange={(e) => props.onChange({ autosaveSeconds: Number(e.target.value) })}>

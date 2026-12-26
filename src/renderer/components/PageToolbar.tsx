@@ -1,4 +1,8 @@
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import type { ShortcutChoices } from '../../shared/shortcuts';
+import { commandsOf, labelled, type Command } from './commands';
+import { ToolsPanel } from './ToolsPanel';
 import { OverflowBar, type BarGroup, type BarItem } from './OverflowBar';
 import { STANDARD_STAMPS, type AnnotationKind, type NewFieldType } from '../../engine/edit';
 import { FIELD_TYPES } from './FormDialogs';
@@ -126,6 +130,13 @@ export interface PageToolbarProps {
   onSignInvisible(): void;
   onSignatures(): void;
   signatureCount: number;
+  /** The shortcuts the reader changed. */
+  shortcuts: ShortcutChoices;
+  /** Receives the current commands of both toolbars (also while the second one is hidden). */
+  commandsRef: { current: Command[] };
+  /** Where the Tools panel goes while it is shown. */
+  toolsHost: HTMLElement | null;
+  onCloseTools(): void;
 }
 
 export function PageToolbar(p: PageToolbarProps) {
@@ -138,22 +149,22 @@ export function PageToolbar(p: PageToolbarProps) {
       label: 'File',
       items: [
         it('save', (
-          <button type="button" disabled={!p.enabled || p.busy || !p.dirty} onClick={p.onSave} title="Save (Ctrl+S)">
+          <button type="button" disabled={!p.enabled || p.busy || !p.dirty} onClick={p.onSave} title="Save">
             Save
           </button>
         )),
         it('save-as', (
-          <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSaveAs} title="Save As (Ctrl+Shift+S)">
+          <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSaveAs} title="Save As">
             Save As…
           </button>
         )),
         it('undo', (
-          <button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo} title={p.undoLabel ? `Undo ${p.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}>
+          <button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo} title={p.undoLabel ? `Undo ${p.undoLabel}` : 'Undo'}>
             Undo
           </button>
         )),
         it('redo', (
-          <button type="button" disabled={!p.canRedo || p.busy} onClick={p.onRedo} title={p.redoLabel ? `Redo ${p.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}>
+          <button type="button" disabled={!p.canRedo || p.busy} onClick={p.onRedo} title={p.redoLabel ? `Redo ${p.redoLabel}` : 'Redo'}>
             Redo
           </button>
         )),
@@ -565,10 +576,13 @@ export function PageToolbar(p: PageToolbarProps) {
     },
   ];
 
+  const allGroups = [...pageGroups, ...commentGroups];
+  p.commandsRef.current = commandsOf(allGroups);
   return (
     <>
-      <OverflowBar label="Page editing toolbar" className="pw-pagebar" groups={pageGroups} />
-      {p.commentBar && <OverflowBar label="Comment and mark-up tools" className="pw-pagebar pw-commentbar" testId="comment-bar" groups={commentGroups} />}
+      {p.toolsHost && createPortal(<ToolsPanel groups={allGroups} choices={p.shortcuts} onClose={p.onCloseTools} />, p.toolsHost)}
+      <OverflowBar label="Page editing toolbar" className="pw-pagebar" groups={labelled(pageGroups, p.shortcuts)} />
+      {p.commentBar && <OverflowBar label="Comment and mark-up tools" className="pw-pagebar pw-commentbar" testId="comment-bar" groups={labelled(commentGroups, p.shortcuts)} />}
     </>
   );
 }
