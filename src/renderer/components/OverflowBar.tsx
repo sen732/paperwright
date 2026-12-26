@@ -15,6 +15,10 @@ export interface BarGroup {
   items: BarItem[];
 }
 
+function itemsWidth(row: HTMLElement): number {
+  return Array.from(row.querySelectorAll('[data-bar-item]')).reduce((sum, e) => sum + e.getBoundingClientRect().width, 0);
+}
+
 export function OverflowBar(props: { label: string; className?: string; testId?: string; groups: BarGroup[] }) {
   const barRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -25,6 +29,9 @@ export function OverflowBar(props: { label: string; className?: string; testId?:
   const [open, setOpen] = useState(false);
   const [width, setWidth] = useState(0);
   const measured = useRef('');
+  /** Total width of the items shown in the row: now (observed), and as it was right after the last measurement. */
+  const [, setShownWidth] = useState(0);
+  const settledWidth = useRef<number | null>(null);
   const keys = props.groups.flatMap((g) => g.items.map((i) => i.key));
 
   // Something that changes how wide the items are (the window, the interface size, a label such as "Signatures (2)…") starts a
@@ -39,7 +46,10 @@ export function OverflowBar(props: { label: string; className?: string; testId?:
       .join('|');
     const signature = `${width}|${getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')}|${keys.join(',')}|${text}`;
     if (!measuring) {
-      if (signature !== measured.current) setMeasuring(true);
+      // Anything else that makes the shown items wider or narrower (thicker borders in a contrast theme, another font) counts too.
+      const now = rowRef.current ? itemsWidth(rowRef.current) : 0;
+      settledWidth.current ??= now;
+      if (signature !== measured.current || Math.abs(now - settledWidth.current) > 0.5) setMeasuring(true);
       return;
     }
     const row = rowRef.current;
@@ -65,6 +75,7 @@ export function OverflowBar(props: { label: string; className?: string; testId?:
       over = limit(reserve);
     }
     measured.current = signature;
+    settledWidth.current = null;
     setHidden(over);
     setMeasuring(false);
   });
@@ -76,6 +87,15 @@ export function OverflowBar(props: { label: string; className?: string; testId?:
     ro.observe(bar);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || measuring || typeof ResizeObserver === 'undefined') return;
+    // Setting the same width again does not render, so the first call of a new observer is harmless.
+    const ro = new ResizeObserver(() => setShownWidth(itemsWidth(row)));
+    for (const e of row.querySelectorAll('[data-bar-item]')) ro.observe(e, { box: 'border-box' });
+    return () => ro.disconnect();
+  }, [measuring, hidden]);
 
   const close = useCallback((focusButton: boolean) => {
     setOpen(false);

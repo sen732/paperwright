@@ -592,6 +592,14 @@ app, recheck of the 12 earlier Windows defects on this version.
 - 2026-12-27, later: merged `dev/windows-acceptance` bf5fbcf and `claude/project-thread-0xyf40` 6acb490. Full suite on Linux: 1,634 of 1,637 pass; the
   rest are `colour-black-point` (Windows-only profile), one skipped OCR test, and one shapes-links-ui test that passes when run again. Real Electron on
   Linux: 16 of 16 (one Windows-only test skipped). Printing has not been tried with a real print dialog.
+- **Installed app tested on Windows 10 (build of f3b586b):** install, upgrade, uninstall, opening from Windows, printing to "Microsoft Print to
+  PDF", bundled OCR and the portable copy work. Real-app suite on the installed copy: 65 of 68 on the first run. The three: the toolbar
+  defect below; a search test whose set-up was wrong (passes once corrected); the crash test in features-windows, which timed out in 2 of 8
+  runs while starting the app again. **That timeout is unexplained**: 87 other starts did not reproduce it.
+- **Defect fixed: a toolbar button was cut off** when a contrast theme was switched on while the app was open. `OverflowBar.tsx` now also
+  measures again when the items in the row change width. The new test in `toolbar-overflow.test.ts` fails without the fix.
+- After that: merged ec79722 (Compare scrolling fix). The installer has to be built again from here and the installed app tested again.
+- Not tested: Windows 11, a physical printer.
 
 ## Checkpoint: every headless test runs on Windows; two product defects; offline fix (Windows, assistant, 2026-12-27)
 - The owner approved installing test tools ("allow all"). They are listed in WINDOWS-VERIFICATION.md section 1a: MSYS2 (pdfsig,

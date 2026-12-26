@@ -114,3 +114,28 @@ it('stays one row with everything reachable, at 100% and 150%, in small windows 
     await app.close();
   }
 });
+
+it('measures again when only the contrast changes, at every width where thicker borders matter', async () => {
+  const { app, page, bridge } = await openEditorApp();
+  try {
+    await openOnDisk(page, bridge, [writeDoc('contrast.pdf', await makeFeatureDoc({ pages: 1 }))], 1);
+    // Whether an item lands exactly on the edge depends on the width, so a range of widths is tried.
+    for (let width = 1000; width <= 1300; width += 20) {
+      await page.evaluate(() => void (document.documentElement.dataset.contrast = 'normal'));
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(80);
+      const before = await bar(page, 'Page editing toolbar');
+      assert.deepEqual(before.cut, [], `${width}px, normal`);
+      await page.evaluate(() => void (document.documentElement.dataset.contrast = 'high'));
+      await page.waitForTimeout(80);
+      const high = await bar(page, 'Page editing toolbar');
+      assert.deepEqual(high.cut, [], `${width}px, contrast switched on`);
+      await page.evaluate(() => void (document.documentElement.dataset.contrast = 'normal'));
+      await page.waitForTimeout(80);
+      assert.deepEqual((await bar(page, 'Page editing toolbar')).inRow, before.inRow, `${width}px, switched off again`);
+    }
+    assert.deepEqual(app.problems, []);
+  } finally {
+    await app.close();
+  }
+});
