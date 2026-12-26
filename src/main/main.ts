@@ -182,6 +182,9 @@ function createWindow(): void {
   void window.loadURL(APP_ENTRY_URL);
 }
 
+// The same name as the installer's shortcuts, so the task bar keeps one Paperwright button (and its icon) for both.
+if (process.platform === 'win32') app.setAppUserModelId('Paperwright.Paperwright');
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

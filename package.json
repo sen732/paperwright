@@ -20,6 +20,7 @@
     "test:electron": "node --import tsx --test --test-concurrency=1 \"tests/electron/**/*.electron.ts\"",
     "build:helper": "powershell -NoProfile -ExecutionPolicy Bypass -File native/pw-replace/build.ps1",
     "package:win": "node --import tsx scripts/package-win.ts",
+    "installer:win": "node --import tsx scripts/installer-win.ts",
     "start": "electron ."
   },
   "dependencies": {
@@ -36,6 +37,7 @@
     "electron": "^45.0.0",
     "esbuild": "^0.28.2",
     "playwright": "^1.63.0",
+    "resedit": "^3.1.1",
     "sharp": "^0.35.6",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3"
