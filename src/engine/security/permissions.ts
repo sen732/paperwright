@@ -45,6 +45,8 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   'replace-text': { all: ['modify'] },
   stamp: { all: ['modify'] },
   annotate: { all: ['annotate'] },
+  'add-shapes': { all: ['modify'] },
+  'add-link': { any: ['modify', 'annotate'] },
   measure: { all: ['annotate'] },
   'ocr-apply': { all: ['modify'] },
   'ocr-remove': { all: ['modify'] },

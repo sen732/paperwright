@@ -6,7 +6,7 @@ import { ToolsPanel } from './ToolsPanel';
 import { OverflowBar, type BarGroup, type BarItem } from './OverflowBar';
 import { STANDARD_STAMPS, type AnnotationKind, type NewFieldType } from '../../engine/edit';
 import { FIELD_TYPES } from './FormDialogs';
-import type { AnnotationTool } from '../viewer/annotation-layer';
+import { isShapeTool, type AnnotationTool } from '../viewer/annotation-layer';
 
 export const REDACT_TOOL = { label: 'Redact area', hint: 'Drag a box over text, pictures or shapes to mark them for permanent removal' };
 export const ANNOTATION_TOOLS: Array<{ kind: AnnotationKind; label: string; hint: string }> = [
@@ -84,6 +84,8 @@ export interface PageToolbarProps {
   onToggleCommentBar(): void;
   annotTool: AnnotationTool | null;
   onAnnotTool(tool: AnnotationTool | null): void;
+  onShapes(): void;
+  onAddLink(): void;
   /** The chosen stamp: a standard stamp's name, 'custom', 'picture', or '' for none. */
   stampChoice: string;
   stampArmed: string;
@@ -191,6 +193,16 @@ export function PageToolbar(p: PageToolbarProps) {
         it('edit-objects', (
           <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
             Edit objects
+          </button>
+        )),
+        it('shapes', (
+          <button type="button" disabled={off} aria-pressed={isShapeTool(p.annotTool)} onClick={p.onShapes} title="Draw rectangles, ellipses, lines, arrows and freehand strokes into the page (not as comments)">
+            Shapes
+          </button>
+        )),
+        it('add-link', (
+          <button type="button" disabled={off} aria-pressed={p.annotTool === 'link'} onClick={p.onAddLink} title="Make text open a web address or a page: select the text first, or press this and drag across it">
+            Add link
           </button>
         )),
         it('replace-text', (

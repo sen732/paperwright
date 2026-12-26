@@ -28,6 +28,8 @@ import { ocrDocument } from '../ocr/run-ocr';
 import { ocrBridge } from '../ocr/bridge';
 import { BatchDialog } from './BatchDialog';
 import { SearchPanel } from './SearchPanel';
+import { AddLinkDialog, ShapesPanel, colourOf, type ShapeStyle } from './ShapesPanel';
+import { selectedTextAreas, type LinkArea } from '../viewer/selected-areas';
 import { MeasurePanel, type MeasureConfig } from './MeasurePanel';
 import { MeasureLayer, type MeasureTool } from '../viewer/measure-layer';
 import { measurementsCsv, type MeasureKind } from '../../engine/edit';
@@ -61,7 +63,7 @@ import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { WatermarkPickLayer, type PickSelection } from '../viewer/watermark-pick-layer';
 import { WatermarkPickPanel } from './WatermarkPickPanel';
 import { FormLayer } from '../viewer/form-layer';
-import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
+import { AnnotationLayer, isShapeTool, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
 import { defaultEditRunner, formatPageLabel, type PageLabelRange, type FormFieldInfo, type FormReach, type HiddenItem, type MarkMatches, type MarkScope, type NewFieldType, type StampArt, type StampSpec, type WatermarkListing } from '../../engine/edit';
 import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
@@ -567,6 +569,11 @@ export function App() {
       textLayerRef.current = null;
     };
   }, [controller, store]);
+  const [shapeStyle, setShapeStyle] = useState<ShapeStyle>({ line: '#d00000', fill: null, width: 2, opacity: 1 });
+  const shapeStyleRef = useRef(shapeStyle);
+  shapeStyleRef.current = shapeStyle;
+  /** Text or an area waiting for the address or page it should open. */
+  const [newLink, setNewLink] = useState<LinkArea[] | null>(null);
   const annotLayerRef = useRef<AnnotationLayer | null>(null);
   useEffect(() => {
     const host = pageParentRef.current;
@@ -578,12 +585,21 @@ export function App() {
         if (!bytes) return [];
         return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
       },
-      style: () => annotStyle.current,
+      style: (tool) => {
+        if (!isShapeTool(tool)) return tool === 'link' ? { ...annotStyle.current, color: { r: 0, g: 0.33, b: 0.8 } } : annotStyle.current;
+        const s = shapeStyleRef.current;
+        return { color: colourOf(s.line), fill: s.fill === null ? null : colourOf(s.fill), width: s.width, opacity: s.opacity, author: '' };
+      },
       stamp: () => stampArtRef.current,
       create: (page, spec) => {
         const { activeId: id } = textCtx.current;
         if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => undefined);
       },
+      draw: (page, spec) => {
+        const { activeId: id } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'add-shapes', page: page - 1, specs: [spec] }, () => undefined);
+      },
+      link: (page, rects) => setNewLink([{ page, rects }]),
       mark: (page, rect, tool) => {
         if (tool === 'sign') {
           setSignBox({ page, rect });
@@ -900,7 +916,7 @@ export function App() {
       return;
     }
     let live = true;
-    void activeDoc.session.getPageGeometry((viewerState?.currentPage ?? 1) - 1).then(
+    void activeDoc.session.getPageGeometry(viewerState?.currentPage ?? 1).then(
       (g) => live && setLinksPageSize({ width: g.size.width, height: g.size.height }),
       () => undefined,
     );
@@ -1223,6 +1239,30 @@ export function App() {
           else if (choice === 'picture') pictureInput.current?.click();
           else arm({ name: choice }, ['Approved', 'Completed', 'Final'].includes(choice) ? 'Green' : 'Red');
         }}
+        onShapes={() => {
+          setEditText(false);
+          setAddText(false);
+          setEditObjects(false);
+          setFillForm(false);
+          setFieldType(null);
+          setAnnotTool((t) => (isShapeTool(t) ? null : 'shape-square'));
+        }}
+        onAddLink={() => {
+          const selected = (viewerState?.rotation ?? 0) === 0 ? selectedTextAreas(pageParentRef.current) : [];
+          setAnnotTool((t) => (selected.length > 0 || t === 'link' ? null : 'link'));
+          setEditText(false);
+          setAddText(false);
+          setEditObjects(false);
+          setFillForm(false);
+          setFieldType(null);
+          if (selected.length > 0 && activeDoc)
+            void Promise.all(
+              selected.map(async ({ page, rects }) => {
+                const { width, height } = (await activeDoc.session.getPageGeometry(page)).size;
+                return { page, rects: rects.map((r) => ({ x: r.x * width, y: r.y * height, width: r.width * width, height: r.height * height })) };
+              }),
+            ).then(setNewLink, () => undefined);
+        }}
         onAnnotTool={(tool) => {
           if (tool !== 'stamp') {
             setStampChoice('');
@@ -1277,6 +1317,21 @@ export function App() {
             ×
           </button>
         </div>
+      )}
+      {isShapeTool(annotTool) && activeId && <ShapesPanel tool={annotTool} onTool={setAnnotTool} style={shapeStyle} onStyle={setShapeStyle} onDone={() => setAnnotTool(null)} />}
+      {newLink && activeId && (
+        <AddLinkDialog
+          pageCount={pageCount}
+          onCancel={() => setNewLink(null)}
+          onConfirm={(target) => {
+            const areas = newLink;
+            setNewLink(null);
+            document.getSelection()?.removeAllRanges();
+            void (async () => {
+              for (const a of areas) if (!(await controller.edit(activeId, { kind: 'add-link', page: a.page - 1, rects: a.rects, target }, () => undefined))) return;
+            })();
+          }}
+        />
       )}
       {measureTool !== null && activeId && (
         <MeasurePanel

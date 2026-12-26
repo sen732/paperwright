@@ -12,7 +12,7 @@ import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
 import { carryAnnotations, redirectDestinations } from './replace-pages';
 import { writeBookmarks } from './bookmarks';
-import { writeLinks } from './links';
+import { addLink, writeLinks } from './links';
 import { writeDestinations } from './destinations';
 import { writePageLabelRanges } from './page-labels';
 import { addBackground, addImage } from './images';
@@ -144,6 +144,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Replace text';
     case 'annotate':
       return op.specs.length === 1 ? 'Add comment' : `Add ${op.specs.length} comments`;
+    case 'add-shapes':
+      return op.specs.length === 1 ? 'Draw shape' : `Draw ${op.specs.length} shapes`;
+    case 'add-link':
+      return 'Add link';
     case 'ocr-apply':
       return `Add searchable text to ${plural(op.pages.length, 'page')}`;
     case 'ocr-remove':
@@ -477,6 +481,11 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       writeLinks(doc, op.page, op.links);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [op.page], warnings };
     }
+    case 'add-link': {
+      const selection = normalizeSelection([op.page], n);
+      addLink(doc, selection[0] as number, normalizeAngle(before[selection[0] as number]?.rotation ?? 0), op.rects, op.target);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
     case 'destinations': {
       writeDestinations(doc, op.destinations);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
@@ -494,6 +503,22 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const leafRef = refs[i];
       if (!leaf || !leafRef) throw makeError('edit-failed');
       for (const spec of op.specs) await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'add-shapes': {
+      if (!Array.isArray(op.specs) || op.specs.length === 0 || op.specs.length > 200) throw invalidSelection('between 1 and 200 shapes can be drawn at once');
+      op.specs.forEach(validateAnnotation);
+      if (op.specs.some((s) => !['square', 'circle', 'line', 'arrow', 'ink'].includes(s.kind))) throw invalidSelection('only shapes, lines and freehand strokes can be drawn into the page');
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      const leafRef = refs[i];
+      if (!leaf || !leafRef) throw makeError('edit-failed');
+      // a shape is made like its comment counterpart and at once becomes part of the page, so both look the same
+      const made = new Set<PDFObject>();
+      for (const spec of op.specs) made.add(await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec));
+      flattenAnnotations(doc, leaf, warnings, made);
+      for (const ref of made) doc.context.delete(ref as PDFRef);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
     case 'ocr-apply': {

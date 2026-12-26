@@ -248,6 +248,9 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, summary:
 .pw-modal-body input[type='text'], .pw-modal-body input:not([type]) { width: 100%; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; margin-top: 4px; }
 .pw-small-input { width: 3.5em; margin: 0 4px; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; }
 .pw-modal-actions { flex: 0 0 auto; display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+.pw-shapesbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.pw-shapesbar input[type='color'] { width: 34px; height: 24px; padding: 1px; vertical-align: middle; }
 .pw-hint { color: var(--text-dim); margin: 0; }
 .pw-error { color: var(--error); margin: 0; }
 .pw-merge-list { list-style: decimal; padding-left: 22px; margin: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -428,7 +431,8 @@ textarea.pw-formfield { resize: none; padding: 2px; }
 .pw-list .pw-list-main { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
 .pw-list .pw-list-sub { display: block; color: var(--text-dim); font-size: 12px; }
 .pw-list li.is-missing .pw-list-main { opacity: 0.8; }
-.pw-recovery-status { color: var(--text-dim); font-size: 12px; max-width: 28em; }
+/* It comes and goes while the reader works: it takes only the room that is left, so that the toolbar never grows a line and moves the page. */
+.pw-recovery-status { color: var(--text-dim); font-size: 12px; flex: 1 1 0; min-width: 0; max-width: 28em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pw-empty-recent { max-width: 34em; width: 100%; }
 .pw-empty-recent h2 { font-size: 14px; margin: 8px 0 4px; color: var(--text); }
 .pw-sidebar { flex: 0 0 auto; }

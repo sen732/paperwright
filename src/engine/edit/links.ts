@@ -14,6 +14,8 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRef, PDFString } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, resolve, textOf } from './pdf-objects';
+import { toUser } from './annotations';
+import { visibleBox } from './page-boxes';
 import { explicitDestination } from './outlines';
 import { namedDestinations, pageRefKeys } from './structure';
 import type { LinkInput } from './types';
@@ -215,4 +217,20 @@ export function writeLinks(doc: PDFDocument, page: number, links: readonly LinkI
     }
   }
   if (arrayOf(ctx, leaf.get(N('Annots')))?.size() === 0) leaf.delete(N('Annots'));
+}
+
+/** Adds a link over each area (one for each line of a linked text). Areas are given as the page is displayed, from its top-left. */
+export function addLink(doc: PDFDocument, page: number, rotation: number, rects: ReadonlyArray<{ x: number; y: number; width: number; height: number }>, target: LinkInput['target']): void {
+  if (!Array.isArray(rects) || rects.length === 0 || rects.length > 200) throw refuse('between 1 and 200 areas can be linked at once');
+  if (!target) throw refuse('choose what the link opens');
+  const { crop } = visibleBox(doc.context, pageLeaf(doc, page));
+  const height = rotation === 90 || rotation === 270 ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
+  const areas = rects.map((r) => {
+    if (![r.x, r.y, r.width, r.height].every((v) => Number.isFinite(v))) throw refuse('an area is not valid');
+    const a = toUser(crop, rotation, r.x, height - r.y);
+    const b = toUser(crop, rotation, r.x + r.width, height - r.y - r.height);
+    return { rect: { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }, target, border: false };
+  });
+  const kept = readLinks(doc, page).filter((l) => l.kind !== 'other');
+  writeLinks(doc, page, [...kept.map((l) => ({ id: l.id, rect: l.rect })), ...areas]);
 }

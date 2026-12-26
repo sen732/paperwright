@@ -154,6 +154,8 @@ export interface AnnotationSpec {
   strokes?: Array<Array<{ x: number; y: number }>>;
   /** Stroke width in points (lines, shapes, freehand, underline); default 1.5. */
   width?: number;
+  /** Square and circle: the colour inside; none when absent. */
+  fill?: { r: number; g: number; b: number };
   /** Text box: size of the text in points; default 12. */
   fontSize?: number;
   /** Stamp: what it shows. The box is `rects[0]`. */
@@ -207,6 +209,10 @@ export type EditOperation =
   | { kind: 'stamp'; pages: number[]; specs: StampSpec[] }
   /** Adds annotations (comments, highlights, shapes) to a page, each with an appearance every PDF reader draws. */
   | { kind: 'annotate'; page: number; specs: AnnotationSpec[] }
+  /** Draws squares, circles, lines, arrows and freehand strokes into the page itself (not as comments). */
+  | { kind: 'add-shapes'; page: number; specs: AnnotationSpec[] }
+  /** Makes areas of a page open an address or a page; the page's other links stay. Areas are in points on the page as displayed, from its top-left. */
+  | { kind: 'add-link'; page: number; rects: Array<{ x: number; y: number; width: number; height: number }>; target: LinkInput['target'] }
   /** Adds measurements (distance, perimeter, area) to a page as annotations with a /Measure dictionary. */
   /** Adds (replacing an earlier recognition on the same pages) an invisible text layer made by OCR. */
   | { kind: 'ocr-apply'; pages: import('./ocr-layer').OcrPagePayload[] }

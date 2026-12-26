@@ -119,7 +119,7 @@ export function Toolbar(props: ToolbarProps) {
         </button>
       </div>
       {props.recoveryStatus && (
-        <span className="pw-recovery-status" role="status" data-testid="recovery-status">
+        <span className="pw-recovery-status" role="status" data-testid="recovery-status" title={props.recoveryStatus}>
           {props.recoveryStatus}
         </span>
       )}
