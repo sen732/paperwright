@@ -32,7 +32,7 @@ export function InfoPanel({ document }: { document: OpenDocument }) {
         ['Linearized', info.linearized ? 'Yes' : 'No'],
         ['Encrypted', info.encrypted ? 'Yes' : 'No'],
         ['Form fields (AcroForm)', info.hasAcroForm ? 'Present' : 'None'],
-        ['XFA form', info.hasXfa ? 'Present (not supported)' : 'None'],
+        ['XFA form', info.hasXfa ? (info.hasAcroForm ? 'Present beside the form fields (the form fields are used)' : 'The form exists only as XFA (not supported)') : 'None'],
       ]
     : [['File name', document.name]];
 

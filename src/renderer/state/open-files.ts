@@ -4,6 +4,7 @@
  */
 
 import { EditSession, defaultEditRunner } from '../../engine/edit';
+import { XFA_ONLY_MESSAGE } from '../../engine/edit/xfa';
 import type { PdfEngine } from '../../engine/pdf/engine';
 import { PaperwrightError, classifyPdfError, USER_MESSAGES } from '../../shared/errors';
 import { assertPdfBytes } from '../../shared/pdf-bytes';
@@ -140,6 +141,7 @@ export async function openFileBytes(
       const addedId = session.id;
       queueMicrotask(() => void scanSignatures(store, addedId, extra.signedBytes ?? file.data));
       store.add({ id: session.id, name: file.name, sizeBytes: file.data.length, session, info, fileId: file.fileId ?? null, ...(file.saveAsOnly ? { saveAsOnly: true } : {}), edit, ...(extra.protection ? { protection: extra.protection, savesProtected: true } : {}), ...(extra.access ? { access: extra.access } : {}), ...(extra.method ? { encryptionMethod: extra.method } : {}) });
+      if (info.hasXfa && !info.hasAcroForm) store.setNotice(`${file.name}: ${XFA_ONLY_MESSAGE}`);
     } catch (error) {
       await session.destroy();
       throw error;

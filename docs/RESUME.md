@@ -21,11 +21,12 @@ Started from `dev/windows-acceptance` de9b9b5 (which holds all of `dev/phase2-ed
 | Portfolios: make one from a document and its attachments (columns, order, details or tiles), change it, end it | op `portfolio` in `edit/portfolio.ts`, Attachments dialog; `portfolio*` tests |
 | Text recognition: "Let me check the words before they are added" shows the words on the page picture, to correct or leave out | `OcrPreview.tsx`, `OcrDialog.tsx`; `ocr-ui` |
 | Folder search index (opt-in): keeps the text of the PDFs in chosen folders under the user's Paperwright data, reads only new or changed files again, removed with the folder | `main/userdata/search-index.ts`, `components/search-index.tsx`, channel `searchIndex`; `search-index`, `search-index-ui` |
+| XFA forms: ordinary fields beside an XFA copy work and the outdated copy is removed on change; forms that exist only as XFA are named at opening and left alone | `edit/xfa.ts`; `xfa`, `xfa-ui` tests; level in `MASTER-VISION-AUDIT.md` |
 | Preparing for PDF/X in one step (title, trapped flag, trim boxes, file identifier, metadata; removes scripts and attachments); preflight names the tool for what is left. The PDF/X identification is never written | op `prepare-pdfx` in `edit/pdfx.ts`, Preflight dialog; `print-production`, `preflight-ui` |
 
 Bugs found on the way and fixed: a search result in a file that was not open yet opened the file but could stay on page 1 (`document-viewer.ts` now remembers a page asked for before the pages are known); areas dragged for redaction after an earlier edit never showed (`App.tsx`); JPEG 2000 pictures were not converted to CMYK since `pdfjs-dist` 6.5 changed its decoder file (`colour/jpx.ts`, which now uses the public decoder); a perfectly level drag marked no text (`markupRects`); the Links and Add picture dialogs measured the wrong page.
 
-Still to do, in order: XFA; release papers (third-party licence texts, compliance document, portable edition).
+Still to do: comparison of comments, fields, bookmarks and attachments; memory-leak tests; release papers (third-party licence texts, compliance document, portable edition).
 
 Tools the full suite needs on Linux: qpdf, poppler, tesseract (deu, fra), pdftk-java, TeX Live (latex-extra, xetex, fonts-recommended), fonts-inter, LibreOffice, Python with pikepdf, pypdf, Pillow, fontTools, numpy; set `PAPERWRIGHT_CMYK_PROFILE` to TeX Live's `FOGRA39L_coated.icc` and `TESSDATA_PREFIX` to the folder of the language files.
 

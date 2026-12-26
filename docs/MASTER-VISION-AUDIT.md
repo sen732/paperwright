@@ -6,6 +6,30 @@ Status words follow MASTER-VISION §17. **Linux-tested** means: engine and/or UI
 
 How this audit was made: bullets were matched to operation kinds (`src/engine/edit/types.ts`, `operations.ts`), engine modules, React components, and test files; a bullet is called **Not found** only when a search of `src/` found no implementation. Where a bullet is implemented, the status says what kind of test covers it, not that it is perfect.
 
+## Update 2026-12-27: gaps closed since this audit
+
+The rows below replace what the older text says about the same items. Built on Linux with tests; "Windows" says what has run there. Files, tests and limits are in the first table of `docs/RESUME.md`.
+
+| § | Closed | Still open |
+| --- | --- | --- |
+| 2 | Move, resize, align, underline and delete existing text; typefaces installed on the computer; shapes in the page; links from selected text; crop and rotate existing pictures | A destructive picture crop; size and spacing apply to a whole paragraph |
+| 3 | Replace pages; drag pages to another tab; named destinations | |
+| 4, 14 | | Comparison leaves out comments, form fields, bookmarks and attachments |
+| 5, 6 | Watermark removal, redaction of words and text replacement in Batch | Marks that are part of a scanned picture are refused |
+| 7 | XFA investigated; level below | Form appearance stays limited to the property dialog |
+| 8 | Checking and correcting recognized words before they are added | |
+| 9 | HTML, CSV, multi-page TIFF, JPEG quality; TIFF import | ODF and old Office export; not checked in Microsoft Office |
+| 10 | Photos and scans are made smaller (own JPEG encoder) | |
+| 13 | Printing with preview; one-step preparation for PDF/X | No PDF/A, PDF/X or PDF/UA conformance claim: there is no independent validator |
+| 14 | Portfolios (make, change, end); folder search index; workflows of several steps; queue | Scheduling |
+| 15 | Tools sidebar; shortcut list and changes | Screen-reader test with a real reader |
+| 17 | | Memory-leak tests; a real printer; Windows runs of everything in this table |
+
+**XFA compatibility level (§7).** Paperwright never draws or runs XFA (`enableXfa: false`): the format was removed in PDF 2.0 and can carry scripts and server connections.
+- *Form with ordinary fields and an XFA copy* (static, hybrid): works fully on the ordinary fields. The first change that the copy would contradict removes the copy and says so; otherwise Acrobat would go on showing the old values and pages.
+- *Form that exists only as XFA* (dynamic; the page says "Please wait"): not supported. The person is told when the file is opened, form changes are refused with the reason, and the XFA is kept.
+- Code: `src/engine/edit/xfa.ts`; tests `xfa.test.ts`, `xfa-ui.test.ts`. The fixtures are made by the tests; no form from a real LiveCycle author has been tried.
+
 ## §2 Full PDF content editing
 | Bullet | Status | Evidence / gap |
 | --- | --- | --- |

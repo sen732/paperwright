@@ -37,6 +37,7 @@ import { applyOcrLayer, isTagged, removeOcrStreams } from './ocr-layer';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
 import { preparePdfx } from './pdfx';
+import { prepareXfa } from './xfa';
 import { convertColours, decodeJpxPictures } from './colour-convert';
 import { flattenTransparency } from './transparency';
 import { addAttachment, removeAttachments } from './attachments';
@@ -951,7 +952,12 @@ export async function applyOperation(bytes: Uint8Array, op: EditOperation, optio
     const oldKeys = pageRefKeys(doc);
     const before = snapshotPages(doc);
 
+    const xfaWarnings: EditWarning[] = [];
+    const refused = prepareXfa(doc, op, xfaWarnings);
+    if (refused) throw new PaperwrightError('edit-refused-unsupported', refused);
+
     const planned = await plan(doc, op, before);
+    planned.warnings.push(...xfaWarnings);
     if (!planned.inPlace) rebuildPageTree(doc, planned.leaves);
 
     const newKeys = new Set(planned.leaves.map(refKey));

@@ -40,6 +40,8 @@ Rewritten 2026-12-15 from the code and the tests (not from memory of what was pl
 
 ## Sections 2–16 (summary of the audit)
 
+**Newer than this table (2026-12-27):** many gaps named here are closed; see "Update 2026-12-27" at the top of `docs/MASTER-VISION-AUDIT.md`, which wins where they differ.
+
 | § | Area | Implemented | Linux-tested | Windows | Main gaps (all still open) |
 | --- | --- | --- | --- | --- | --- |
 | 2 | Content editing | Text (select/edit/replace/delete, rotated, Unicode, mixed styles, split/merge), colour/bold/italic, search and replace, adding text, object select/replace/move/resize/delete (images, paths), undo/redo, **hyperlink editing (web/mail/phone and page links, by typed rectangle), inserting a new picture (rotation, opacity, over/under)** | Yes | Merged2.pdf paragraph editing and unusual highlighting unverified; hyperlinks and pictures added 2026-12-18 are not Windows-tested | **Links from selected text or drawn on the page; a destructive picture crop (the current crop only hides; picture crop and rotate of existing pictures are done, Linux-tested); underline of existing text; (typeface among Helvetica/Times/Courier, size, line spacing and character spacing of a paragraph are done, Linux-tested; size and spacing apply to a whole paragraph only; no other typefaces); moving/resizing an existing text object**; shapes as page content |
@@ -47,7 +49,7 @@ Rewritten 2026-12-15 from the code and the tests (not from memory of what was pl
 | 4 | Annotations and review | Markup, notes, text boxes, callouts, ink, lines, shapes, stamps, flatten, comment list, XFDF import/export, **comparison** | Yes | — | Comparison does not cover annotations, form fields, bookmarks, metadata, attachments |
 | 5 | Watermarks | Text/image, detection, click selection, removal (page/document, nested), refusals | Yes | Reported earlier for direct selection | Batch removal not wired |
 | 6 | Redaction | Text, image, area, search; hidden-data inspection; metadata sanitize; secure export; font-residue refusal | Yes (four adversarial sets) | — | Batch redaction not wired; **redaction is never claimed secure while residual information could remain** (limits in PHASE-2-EDITING.md) |
-| 7 | Forms | Fill, create, properties, validation, calculation, tab order, import/export, flatten | Yes | — | XFA not supported (detected only); scripts never executed |
+| 7 | Forms | Fill, create, properties, validation, calculation, tab order, import/export, flatten | Yes | — | XFA is never run: ordinary fields beside it work, forms that exist only as XFA do not; scripts never executed |
 | 8 | OCR | Local Tesseract, orientation, preprocessing, invisible text layer, batch | Yes | — (detection paths, process kill, packaging) | Engine must be bundled or installed; no PDF/A claim |
 | 9 | Conversion | DOCX, XLSX, PPTX, TXT, PNG, JPEG out; pictures/text in; Office/ODF/RTF/HTML in via local LibreOffice | Yes | — | HTML/CSV/ODF/TIFF/legacy Office export; TIFF import; not verified in Microsoft Office |
 | 10 | Compression | Lossless optimize, recompress/downsample, presets, batch | Yes | — | CMYK follow-up |
