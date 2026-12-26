@@ -4,6 +4,25 @@ Goal: fully offline, free, no-AI, professional Acrobat-class PDF editor (Electro
 `docs/MASTER-VISION.md` is authoritative and must not be modified or reduced. Repo: https://github.com/sen732/paperwright.
 Historical resume text (2026-12-02 and before) is in git history; `docs/STATUS.md` still holds older per-area tables and is being brought up to date incrementally.
 
+## Missing features of the vision: branch `claude/project-thread-0xyf40` (from 2026-12-27, newest work)
+Started from `dev/windows-acceptance` de9b9b5 (which holds all of `dev/phase2-editing-continuation`). Everyday functions first, rarely used ones last. Nothing here has run on Windows or on a real printer yet. Not merged to `main` (needs the owner's approval).
+
+| Done | Where | Limits |
+| --- | --- | --- |
+| Underline, align, move, resize, delete **existing** text | `text-place.ts`, `underline.ts`, `text-mixed.ts`; `text-place-underline.test.ts`, `text-place-ui.test.ts` | Locked text stays locked; moving warns when it covers other text |
+| Printing with preview (Ctrl+P): pages, odd/even, last first, paper, direction, size, 2-16 pages on a sheet, copies, grey, comments on/off, print permissions | `engine/print/layout.ts`, `renderer/print/print-sheets.ts`, `PrintDialog.tsx`, `main/print.ts`; `print-layout`, `print-ipc`, `print-ui` tests | Pages are printed as 300 dpi pictures (150 dpi when the document only allows low quality); the system dialog of a real printer is untested |
+| Replace pages; drag pages onto another tab | `replace-pages.ts`, `ReplacePagesDialog`, `thumbnails.ts`, `TabBar.tsx`; `replace-pages.test.ts`, `replace-pages-ui.test.ts` | Tags of replaced pages are dropped; dragging copies, it never removes from the first document |
+| Smaller files with photos and scans: JPEG, Flate and uncompressed 8-bit pictures are reduced to the preset's resolution, photos stored as JPEG (quality 80 / 60 / your choice) | `image/jpeg-encode.ts` (own encoder), `optimize.ts`; `jpeg-encode`, `optimize-photos`, `optimize` tests | JPEG 2000, JBIG2, CCITT, indexed and YCCK pictures are kept; about 1 second for each 12-megapixel photo |
+| Keyboard shortcuts (F1 or Preferences): list of every command, change, remove, reset; Tools panel at the right with search | `shared/shortcuts.ts`, `commands.tsx` (reads the toolbar's own buttons, so new tools appear by themselves), `ShortcutsDialog.tsx`, `ToolsPanel.tsx`; `shortcuts`, `shortcuts-tools-ui` tests | Drop-down tools (stamp, field kind, colour) are only in the toolbar |
+| Export to a web page (.html, one file), CSV, multi-page TIFF; JPEG quality; TIFF files (fax, LZW, Deflate, JPEG, tiles, CMYK) to PDF | `convert/html.ts`, `convert/csv.ts`, `image/tiff.ts`, `image/ccitt.ts`; `tiff`, `convert-web`, `convert-ui` tests | HTML keeps links as plain text; BigTIFF and old-style JPEG/LZW TIFF are refused with a reason |
+| Shapes drawn into the page (Shapes button) and links from selected text (Add link button) | ops `add-shapes` (made like the comment, then flattened, so it is one object for Edit objects) and `add-link`; `ShapesPanel.tsx`, `viewer/selected-areas.ts`; `shapes-links`, `shapes-links-ui` tests | |
+
+Bugs found on the way and fixed: areas dragged for redaction after an earlier edit never showed (`App.tsx`); JPEG 2000 pictures were not converted to CMYK since `pdfjs-dist` 6.5 changed its decoder file (`colour/jpx.ts`; its one-letter export names belong to the pinned version, so check it when `pdfjs-dist` is updated); a perfectly level drag marked no text (`markupRects`); the Links and Add picture dialogs measured the wrong page.
+
+Still to do, in order: more typefaces; batch redaction and watermark removal, queue; then portfolios, search index, OCR preview, PDF/X, XFA; release papers (third-party licence texts, compliance document, portable edition).
+
+Tools the full suite needs on Linux: qpdf, poppler, tesseract (deu, fra), pdftk-java, TeX Live (latex-extra, xetex, fonts-recommended), fonts-inter, LibreOffice, Python with pikepdf, pypdf, Pillow, fontTools, numpy; set `PAPERWRIGHT_CMYK_PROFILE` to TeX Live's `FOGRA39L_coated.icc` and `TESSDATA_PREFIX` to the folder of the language files.
+
 ## Git policy (owner, 2026-12-09)
 - The owner authorised automatic commits and pushes of completed, tested work to **development branches**. Do not merge into `main`, force-push, rewrite history, publish releases or distribute binaries without explicit approval.
 - Run the full suite (`npm test`) and both typechecks (`npx tsc -p tsconfig.web.json --noEmit`, `npx tsc -p tsconfig.node.json --noEmit`) before every push of code. Never push secrets, temporary files or generated binaries.

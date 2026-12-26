@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, LAUNCH_FILES_WAITING, isLaunchFiles, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, isPreferences, isRecentList, isRecoverableList, isRecoveredFile, isPdfFileResult, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, LAUNCH_FILES_WAITING, isLaunchFiles, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, isPreferences, isRecentList, isRecoverableList, isRecoveredFile, isPdfFileResult, isPrintResult, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -171,6 +171,11 @@ const api: PaperwrightApi = {
   },
   async recoveryForget(id) {
     await ipcRenderer.invoke(IPC_CHANNELS.recoveryForget, id);
+  },
+  async print(request) {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.print, request);
+    if (!isPrintResult(r)) throw new Error('The main process returned an invalid response.');
+    return r;
   },
 };
 

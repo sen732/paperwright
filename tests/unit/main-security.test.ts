@@ -169,6 +169,7 @@ describe('IPC contract', () => {
       'paperwright:pick-data-file',
       'paperwright:pick-pdf-file',
       'paperwright:pick-pdf-files',
+      'paperwright:print',
       'paperwright:recovery-discard',
       'paperwright:recovery-forget',
       'paperwright:recovery-list',

@@ -563,35 +563,61 @@ export class DocumentController {
 
   /** Lets the user pick a PDF and inserts all of its pages after page index `at - 1`. */
   async insertFromFile(id: string, at: number, currentPage: () => number): Promise<boolean> {
+    const source = await this.pickSource(id, 'inserted', 'Insert unprotected');
+    return source ? this.edit(id, { kind: 'insert-pages', at, source: source.bytes }, currentPage) : false;
+  }
+
+  /**
+   * Lets the reader choose a PDF whose pages go into document `id`: unlocked when it is protected, refused when its permissions
+   * do not let pages out, and confirmed when protected pages would lose their protection. `verb` is what happens to the pages.
+   */
+  async pickSource(id: string, verb: string, okLabel: string): Promise<{ name: string; bytes: Uint8Array } | null> {
     const api = this.deps.api();
     if (!api) {
       this.store.setNotice('Choosing a file is only available in the Paperwright desktop app.');
-      return false;
+      return null;
     }
     const picked = await api.pickPdfFile();
-    if (picked.canceled || !picked.file) return false;
+    if (picked.canceled || !picked.file) return null;
+    const { name } = picked.file;
     if (!picked.file.ok) {
-      this.store.setNotice(`${picked.file.name}: ${picked.file.message}`);
+      this.store.setNotice(`${name}: ${picked.file.message}`);
+      return null;
+    }
+    const source = picked.file.data;
+    if (!(await isEncrypted(source))) return { name, bytes: source };
+    const unlocked = await unlockWithPrompts(name, source);
+    if (isFailure(unlocked)) {
+      this.store.setNotice(`${unlocked.name}: ${unlocked.message}`);
+      return null;
+    }
+    const refused = copyOutDenial({ openedAs: unlocked.openedAs, permissions: unlocked.permissions });
+    if (refused) {
+      this.store.setNotice(`${name}: ${refused}`);
+      return null;
+    }
+    return (await this.mayLoseProtection(id, name, verb, okLabel)) ? { name, bytes: unlocked.bytes } : null;
+  }
+
+  /** True when document `id` is protected itself, or the reader agrees that pages of the protected document `name` are not in it. */
+  private async mayLoseProtection(id: string, name: string, verb: string, okLabel: string): Promise<boolean> {
+    const target = this.store.get(id);
+    if (target?.edit && (await readMarker(target.edit.bytes)) !== null) return true;
+    return this.confirm(`${name} is password protected, and this document is not. The ${verb} pages would be unprotected. Continue?`, okLabel);
+  }
+
+  /** Copies pages (0-based) of one open document into another, before page index `at`. The first document does not change. */
+  async copyPagesBetween(fromId: string, pages: number[], toId: string, at: number): Promise<boolean> {
+    const from = this.store.get(fromId);
+    if (!from?.edit || pages.length === 0 || fromId === toId) return false;
+    const refused = copyOutDenial(from.access ?? null);
+    if (refused) {
+      this.store.setNotice(`${from.name}: ${refused}`);
       return false;
     }
-    let source = picked.file.data;
-    if (await isEncrypted(source)) {
-      const unlocked = await unlockWithPrompts(picked.file.name, source);
-      if (isFailure(unlocked)) {
-        this.store.setNotice(`${unlocked.name}: ${unlocked.message}`);
-        return false;
-      }
-      const refused = copyOutDenial({ openedAs: unlocked.openedAs, permissions: unlocked.permissions });
-      if (refused) {
-        this.store.setNotice(`${picked.file.name}: ${refused}`);
-        return false;
-      }
-      const target = this.store.get(id);
-      const targetProtected = target?.edit ? (await readMarker(target.edit.bytes)) !== null : false;
-      if (!targetProtected && !(await this.deps.confirm?.(`${picked.file.name} is password protected, and this document is not. The inserted pages would be unprotected. Insert them anyway?`, 'Insert unprotected'))) return false;
-      source = unlocked.bytes;
-    }
-    return this.edit(id, { kind: 'insert-pages', at, source }, currentPage);
+    const source = from.edit.bytes;
+    if ((await readMarker(source)) !== null && !(await this.mayLoseProtection(toId, from.name, 'copied', 'Copy unprotected'))) return false;
+    return this.edit(toId, { kind: 'insert-pages', at, source, sourcePages: pages }, () => at + 1);
   }
 
   /** Picks one PDF for the merge dialog. */

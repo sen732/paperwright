@@ -51,6 +51,7 @@ export function validateAnnotation(spec: AnnotationSpec): void {
   if (typeof spec.contents !== 'string' || spec.contents.length > 20000) throw fail('the comment is longer than 20000 characters');
   if (typeof spec.author !== 'string' || spec.author.length > 200) throw fail('the author name is too long');
   if (spec.id !== undefined && (typeof spec.id !== 'string' || spec.id.length === 0 || spec.id.length > 200)) throw fail('the annotation name is not valid');
+  if (spec.fill !== undefined) for (const c of [spec.fill?.r, spec.fill?.g, spec.fill?.b]) if (!(typeof c === 'number' && c >= 0 && c <= 1)) throw fail('the colour inside is not valid');
   if (spec.width !== undefined && !(spec.width > 0 && spec.width <= 100)) throw fail('the line width must be between 0 and 100 points');
   if (spec.fontSize !== undefined && !(spec.fontSize >= 4 && spec.fontSize <= 200)) throw fail('the text size must be between 4 and 200 points');
   const finite = (p: Pt | undefined): boolean => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) < 1e6 && Math.abs(p.y) < 1e6;
@@ -212,6 +213,7 @@ interface Geometry {
 interface Look {
   kind: AnnotationKind;
   color: { r: number; g: number; b: number };
+  fill?: { r: number; g: number; b: number } | undefined;
   opacity: number;
   width: number;
   fontSize: number;
@@ -298,7 +300,11 @@ async function build(ctx: PDFContext, doc: PDFDocument, look: Look, geo: Geometr
       const rect = { x0: r.x0 - w / 2, y0: r.y0 - w / 2, x1: r.x1 + w / 2, y1: r.y1 + w / 2 };
       extra['BS'] = ctx.obj({ W: w, S: 'S' });
       extra['RD'] = ctx.obj([w / 2, w / 2, w / 2, w / 2]);
-      return { rect, multiply: false, extra, body: `${colour} RG ${num(w)} w\n` + (look.kind === 'square' ? `${num(r.x0)} ${num(r.y0)} ${num(r.x1 - r.x0)} ${num(r.y1 - r.y0)} re S` : `${ellipse(r)} S`) };
+      const f = look.fill;
+      if (f) extra['IC'] = ctx.obj([f.r, f.g, f.b]);
+      const paint = f ? 'B' : 'S';
+      const inside = f ? `${num(f.r)} ${num(f.g)} ${num(f.b)} rg ` : '';
+      return { rect, multiply: false, extra, body: `${inside}${colour} RG ${num(w)} w\n` + (look.kind === 'square' ? `${num(r.x0)} ${num(r.y0)} ${num(r.x1 - r.x0)} ${num(r.y1 - r.y0)} re ${paint}` : `${ellipse(r)} ${paint}`) };
     }
     case 'line':
     case 'arrow': {
@@ -449,7 +455,7 @@ export async function addAnnotation(ac: AnnotationContext, leaf: PDFDict, leafRe
   if (spec.points) geo.line = spec.points.map((p) => user(p.x, p.y)) as [Pt, Pt];
   if (spec.strokes) geo.strokes = spec.strokes.map((st) => st.map((p) => user(p.x, p.y)));
   if (spec.kind === 'callout') geo.tip = user((spec.points as Pt[])[0]!.x, (spec.points as Pt[])[0]!.y);
-  const look: Look = { kind: spec.kind, color: spec.color, opacity: spec.opacity, width: spec.width ?? 1.5, fontSize: spec.fontSize ?? 12, contents: spec.contents };
+  const look: Look = { kind: spec.kind, color: spec.color, fill: spec.fill, opacity: spec.opacity, width: spec.width ?? 1.5, fontSize: spec.fontSize ?? 12, contents: spec.contents };
   if (spec.kind === 'stamp') {
     look.stamp = spec.stamp as StampArt;
     look.rotation = rotation;
@@ -672,7 +678,7 @@ function isArrow(ctx: PDFContext, dict: PDFDict): boolean {
 // ---------------------------------------------------------------------------
 
 /** Draws each annotation's appearance into the page and removes the annotation. Returns how many were flattened. */
-export function flattenAnnotations(doc: PDFDocument, leaf: PDFDict, warnings: Array<{ code: string; message: string }>): number {
+export function flattenAnnotations(doc: PDFDocument, leaf: PDFDict, warnings: Array<{ code: string; message: string }>, only?: ReadonlySet<PDFObject>): number {
   const ctx = doc.context;
   const list = arrayOf(ctx, leaf.get(N('Annots')));
   const entries = items(list);
@@ -683,6 +689,10 @@ export function flattenAnnotations(doc: PDFDocument, leaf: PDFDict, warnings: Ar
   const resources = privatePageResources(ctx, leaf);
   const xobjects = privateSubDict(ctx, resources, 'XObject');
   for (const entry of entries) {
+    if (only && !only.has(entry)) {
+      keep.push(entry);
+      continue;
+    }
     const annot = dictOf(ctx, entry);
     if (!annot) continue;
     const subtype = nameOf(ctx, annot.get(N('Subtype')))?.decodeText() ?? '';

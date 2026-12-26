@@ -12,6 +12,7 @@ describe('text markup from a drag', () => {
     const b = markupRects(listing, { x: 150, y: 107 }, { x: 100, y: 105 });
     assert.deepEqual(a, [{ x: 100, y: 100, width: 50, height: 12 }]);
     assert.deepEqual(b, a);
+    assert.deepEqual(markupRects(listing, { x: 100, y: 106 }, { x: 150, y: 106 }), a, 'a perfectly level drag');
   });
   it('several lines: the first from the start, the last up to the end, the ones between whole', () => {
     const r = markupRects(listing, { x: 120, y: 104 }, { x: 160, y: 133 });

@@ -48,6 +48,7 @@ import { nodeFileSystem, readPdfFile, type FileSystemPort } from './file-service
 import type { CommitOptions, CommitResult } from './save/file-committer';
 import { defaultOfficePort } from './convert/port';
 import { defaultOcrPort } from './ocr/port';
+import { createPrintHandlers } from './print';
 import { isTrustedSender } from './security';
 import { createUserData, createUserDataHandlers, type UserData } from './userdata/handlers';
 import os from 'node:os';
@@ -72,6 +73,8 @@ export interface DialogPort {
 /** The slice of Electron's IpcMainInvokeEvent the handlers rely on. */
 export interface IpcEventLike {
   senderFrame?: { url: string } | null;
+  /** The window's contents (used for printing only). */
+  sender?: unknown;
 }
 
 export type IpcHandler = (event: IpcEventLike, ...args: unknown[]) => Promise<unknown>;
@@ -225,6 +228,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
 
   return {
     ...userDataHandlers,
+    ...createPrintHandlers(),
     [IPC_CHANNELS.openPdfFiles]: async (event, ...args): Promise<OpenPdfFilesResult> => {
       if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
       if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
@@ -320,7 +324,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       const selection = await deps.dialog.showOpenDialog({
         title: 'Choose pictures, text or office files to convert to PDF',
         properties: ['openFile', 'multiSelections'],
-        filters: [{ name: 'Pictures, text and office documents', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'txt', ...CONVERT_EXTENSIONS.filter((e) => e !== 'txt')] }, { name: 'All files', extensions: ['*'] }],
+        filters: [{ name: 'Pictures, text and office documents', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'tif', 'tiff', 'txt', ...CONVERT_EXTENSIONS.filter((e) => e !== 'txt')] }, { name: 'All files', extensions: ['*'] }],
       });
       if (selection.canceled || selection.filePaths.length === 0) return { canceled: true, files: [] };
       const files: Extract<PickedConvertFiles, { canceled: false }>['files'] = [];

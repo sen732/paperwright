@@ -7,21 +7,29 @@ import { openFiles, readBrowserFiles, type OpenFileInput } from '../state/open-f
 import { ViewRegistry } from '../state/view-registry';
 import { InfoPanel } from './InfoPanel';
 import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
-import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
+import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog, ReplacePagesDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
 import { OcrDialog, type BatchOcrOutcome } from './OcrDialog';
 import { ConvertDialog } from './ConvertDialog';
+import { ShortcutsDialog } from './ShortcutsDialog';
+import type { Command } from './commands';
+import { comboOf, commandFor } from '../../shared/shortcuts';
+import { PrintDialog } from './PrintDialog';
+import { drawSheet, prepareSheets } from '../print/print-sheets';
 import { CompareSession } from '../compare/run-compare';
 import { CompareDialog } from './CompareDialog';
 import { compareDenial } from '../../engine/security/permissions';
+import { TiffWriter } from '../../engine/image/tiff';
 import { convertPdfTo, importFiles as runImport, renderPageImage } from '../convert/run-convert';
 import { ocrDocument } from '../ocr/run-ocr';
 import { ocrBridge } from '../ocr/bridge';
 import { BatchDialog } from './BatchDialog';
 import { SearchPanel } from './SearchPanel';
+import { AddLinkDialog, ShapesPanel, colourOf, type ShapeStyle } from './ShapesPanel';
+import { selectedTextAreas, type LinkArea } from '../viewer/selected-areas';
 import { MeasurePanel, type MeasureConfig } from './MeasurePanel';
 import { MeasureLayer, type MeasureTool } from '../viewer/measure-layer';
 import { measurementsCsv, type MeasureKind } from '../../engine/edit';
@@ -55,14 +63,14 @@ import { ObjectEditLayer } from '../viewer/object-edit-layer';
 import { WatermarkPickLayer, type PickSelection } from '../viewer/watermark-pick-layer';
 import { WatermarkPickPanel } from './WatermarkPickPanel';
 import { FormLayer } from '../viewer/form-layer';
-import { AnnotationLayer, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
+import { AnnotationLayer, isShapeTool, type AnnotationTool, type RedactionMark } from '../viewer/annotation-layer';
 import { CommentsPanel } from './CommentsPanel';
 import { defaultEditRunner, formatPageLabel, type PageLabelRange, type FormFieldInfo, type FormReach, type HiddenItem, type MarkMatches, type MarkScope, type NewFieldType, type StampArt, type StampSpec, type WatermarkListing } from '../../engine/edit';
 import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialog, ProtectDialog } from './SecurityDialogs';
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
 import { scanSignatures } from '../state/open-files';
-import { protectionDenial } from '../../engine/security/permissions';
+import { printDenial, protectionDenial } from '../../engine/security/permissions';
 import type { OutputChoice } from '../state/document-controller';
 import { setCertificateAsker, setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
@@ -137,7 +145,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | { kind: 'crop-picture'; page: number; object: ObjectInfo } | null;
+  type Modal = { kind: 'print' | 'replace-pages' | 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | { kind: 'crop-picture'; page: number; object: ObjectInfo } | null;
   const [modal, setModal] = useState<Modal>(null);
   const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
@@ -258,7 +266,8 @@ export function App() {
   useEffect(() => {
     applyAppearance(document.documentElement, resolveAppearance(prefs, system));
   }, [prefs.theme, prefs.highContrast, prefs.accent, prefs.uiScale, system]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [desktopModal, setDesktopModal] = useState<'prefs' | 'recent' | null>(null);
+  const [desktopModal, setDesktopModal] = useState<'prefs' | 'recent' | 'shortcuts' | null>(null);
+  modalOpenRef.current = modal !== null || desktopModal !== null;
   const [recent, setRecent] = useState<RecentDocument[] | null>(null);
   const [recoverable, setRecoverable] = useState<RecoverableDocument[] | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -418,6 +427,10 @@ export function App() {
     await refreshRecent();
   };
 
+  /** The commands that are not in the page toolbar, and those that are; both are what the keyboard and the shortcut list know. */
+  const appCommandsRef = useRef<Command[]>([]);
+  const toolCommandsRef = useRef<Command[]>([]);
+  const [toolsHost, setToolsHost] = useState<HTMLElement | null>(null);
   // Keyboard shortcuts. They call through a ref so the handler always sees the latest actions.
   const actionsRef = useRef<{
     open(): void;
@@ -434,69 +447,21 @@ export function App() {
       if (!actions) return;
       if (modalOpenRef.current) return;
       const inThumbs = (event.target as HTMLElement | null)?.closest?.('.pw-thumbs') != null;
-      if (!(event.ctrlKey || event.metaKey)) {
-        if (event.key === 'Delete' && inThumbs) {
-          event.preventDefault();
-          actions.deleteSelected();
-        }
+      if (event.key === 'Delete' && inThumbs && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        actions.deleteSelected();
         return;
       }
-      const view = registryRef.current?.viewFor(store.getSnapshot().activeId) ?? null;
-      const key = event.key.toLowerCase();
-      switch (key) {
-        case 'f':
-          event.preventDefault();
-          setShowThumbs(true);
-          setSidebarTab('search');
-          requestAnimationFrame(() => {
-            searchInputRef.current?.focus();
-            searchInputRef.current?.select();
-          });
-          break;
-        case 'o':
-          event.preventDefault();
-          actions.open();
-          break;
-        case 's':
-          event.preventDefault();
-          if (event.shiftKey) actions.saveAs();
-          else actions.save();
-          break;
-        case 'z':
-          event.preventDefault();
-          if (event.shiftKey) actions.redo();
-          else actions.undo();
-          break;
-        case 'y':
-          event.preventDefault();
-          actions.redo();
-          break;
-        case 'w': {
-          const id = store.getSnapshot().activeId;
-          if (id) {
-            event.preventDefault();
-            actions.close(id);
-          }
-          break;
-        }
-        case '=':
-        case '+':
-          if (view) {
-            event.preventDefault();
-            view.viewer.zoomIn();
-          }
-          break;
-        case '-':
-          if (view) {
-            event.preventDefault();
-            view.viewer.zoomOut();
-          }
-          break;
-      }
+      const combo = comboOf(event);
+      const id = combo === null ? null : commandFor(combo, prefsClient.getSnapshot().shortcuts);
+      const command = id === null ? undefined : (appCommandsRef.current.find((c) => c.id === id) ?? toolCommandsRef.current.find((c) => c.id === id));
+      if (!command) return;
+      event.preventDefault();
+      if (!command.disabled) command.run();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store]);
+  }, [store, prefsClient]);
 
   const registry = registryRef.current;
   const activeId = snapshot.activeId;
@@ -635,6 +600,11 @@ export function App() {
       textLayerRef.current = null;
     };
   }, [controller, store]);
+  const [shapeStyle, setShapeStyle] = useState<ShapeStyle>({ line: '#d00000', fill: null, width: 2, opacity: 1 });
+  const shapeStyleRef = useRef(shapeStyle);
+  shapeStyleRef.current = shapeStyle;
+  /** Text or an area waiting for the address or page it should open. */
+  const [newLink, setNewLink] = useState<LinkArea[] | null>(null);
   const annotLayerRef = useRef<AnnotationLayer | null>(null);
   useEffect(() => {
     const host = pageParentRef.current;
@@ -646,12 +616,21 @@ export function App() {
         if (!bytes) return [];
         return defaultEditRunner().listText(bytes, pages.map((p) => p - 1), key);
       },
-      style: () => annotStyle.current,
+      style: (tool) => {
+        if (!isShapeTool(tool)) return tool === 'link' ? { ...annotStyle.current, color: { r: 0, g: 0.33, b: 0.8 } } : annotStyle.current;
+        const s = shapeStyleRef.current;
+        return { color: colourOf(s.line), fill: s.fill === null ? null : colourOf(s.fill), width: s.width, opacity: s.opacity, author: '' };
+      },
       stamp: () => stampArtRef.current,
       create: (page, spec) => {
         const { activeId: id } = textCtx.current;
         if (id) void controller.edit(id, { kind: 'annotate', page: page - 1, specs: [spec] }, () => undefined);
       },
+      draw: (page, spec) => {
+        const { activeId: id } = textCtx.current;
+        if (id) void controller.edit(id, { kind: 'add-shapes', page: page - 1, specs: [spec] }, () => undefined);
+      },
+      link: (page, rects) => setNewLink([{ page, rects }]),
       mark: (page, rect, tool) => {
         if (tool === 'sign') {
           setSignBox({ page, rect });
@@ -968,7 +947,7 @@ export function App() {
       return;
     }
     let live = true;
-    void activeDoc.session.getPageGeometry((viewerState?.currentPage ?? 1) - 1).then(
+    void activeDoc.session.getPageGeometry(viewerState?.currentPage ?? 1).then(
       (g) => live && setLinksPageSize({ width: g.size.width, height: g.size.height }),
       () => undefined,
     );
@@ -1035,7 +1014,38 @@ export function App() {
       });
       registry.viewFor(id)?.thumbnails.setSelection([]);
     };
+    registry.onCopyPages = (fromId, pages, id, before) => void controller.copyPagesBetween(fromId, pages.map((p) => p - 1), id, before);
   }
+  const app = (id: string, label: string, group: string, run: () => void, disabled = false): Command => ({ id, label, group, hint: '', disabled, pressed: null, run });
+  appCommandsRef.current = [
+    app('open', 'Open', 'File', () => actionsRef.current?.open()),
+    app('save', 'Save', 'File', () => actionsRef.current?.save()),
+    app('save-as', 'Save As…', 'File', () => actionsRef.current?.saveAs()),
+    app('print', 'Print…', 'File', () => setModal({ kind: 'print' }), !view),
+    app('close', 'Close document', 'File', () => activeId && actionsRef.current?.close(activeId), !activeId),
+    app('undo', 'Undo', 'Edit content', () => actionsRef.current?.undo()),
+    app('redo', 'Redo', 'Edit content', () => actionsRef.current?.redo()),
+    app('find', 'Find', 'View', () => {
+      setShowThumbs(true);
+      setSidebarTab('search');
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      });
+    }),
+    app('previous-page', 'Previous page', 'View', () => view?.viewer.previousPage(), !view),
+    app('next-page', 'Next page', 'View', () => view?.viewer.nextPage(), !view),
+    app('zoom-in', 'Zoom in', 'View', () => view?.viewer.zoomIn(), !view),
+    app('zoom-out', 'Zoom out', 'View', () => view?.viewer.zoomOut(), !view),
+    app('fit-width', 'Fit width', 'View', () => view?.viewer.fitWidth(), !view),
+    app('fit-page', 'Fit page', 'View', () => view?.viewer.fitPage(), !view),
+    app('view-clockwise', 'Turn the view clockwise', 'View', () => view?.viewer.rotate('cw'), !view),
+    app('view-counter-clockwise', 'Turn the view counter-clockwise', 'View', () => view?.viewer.rotate('ccw'), !view),
+    app('thumbnails', 'Show or hide the side panel', 'View', () => setShowThumbs((v) => !v)),
+    app('tools', 'Show or hide the tools panel', 'View', () => void prefsClient.set({ toolsPanel: !prefs.toolsPanel })),
+    app('preferences', 'Preferences…', 'View', () => setDesktopModal('prefs')),
+    app('shortcuts', 'Keyboard shortcuts…', 'View', () => setDesktopModal('shortcuts')),
+  ];
   const readOnlyReason = activeDoc && !editable ? (editState?.refusals[0]?.reason ?? 'This document cannot be edited.') : null;
   const selectionLabel = !activeDoc
     ? ''
@@ -1078,10 +1088,18 @@ export function App() {
           void refreshRecent();
           setDesktopModal('recent');
         }}
+        onPrint={() => setModal({ kind: 'print' })}
         onPreferences={() => setDesktopModal('prefs')}
+        showTools={prefs.toolsPanel}
+        onToggleTools={() => void prefsClient.set({ toolsPanel: !prefs.toolsPanel })}
+        shortcuts={prefs.shortcuts}
         recoveryStatus={describeRecovery(recoveryState, editState?.dirty ?? false)}
       />
       <PageToolbar
+        shortcuts={prefs.shortcuts}
+        commandsRef={toolCommandsRef}
+        toolsHost={toolsHost}
+        onCloseTools={() => void prefsClient.set({ toolsPanel: false })}
         enabled={editable}
         readOnlyReason={readOnlyReason}
         hasSelection={selection.length > 0 || viewerState !== null}
@@ -1113,6 +1131,7 @@ export function App() {
           const at = afterLast(targetPages());
           void controller.insertFromFile(activeId, at, () => Math.min(at + 1, pageCount));
         }}
+        onReplacePages={() => setModal({ kind: 'replace-pages' })}
         onExtract={() => setModal({ kind: 'extract' })}
         onMove={doMove}
         onMerge={() => setModal({ kind: 'merge' })}
@@ -1251,6 +1270,30 @@ export function App() {
           else if (choice === 'picture') pictureInput.current?.click();
           else arm({ name: choice }, ['Approved', 'Completed', 'Final'].includes(choice) ? 'Green' : 'Red');
         }}
+        onShapes={() => {
+          setEditText(false);
+          setAddText(false);
+          setEditObjects(false);
+          setFillForm(false);
+          setFieldType(null);
+          setAnnotTool((t) => (isShapeTool(t) ? null : 'shape-square'));
+        }}
+        onAddLink={() => {
+          const selected = (viewerState?.rotation ?? 0) === 0 ? selectedTextAreas(pageParentRef.current) : [];
+          setAnnotTool((t) => (selected.length > 0 || t === 'link' ? null : 'link'));
+          setEditText(false);
+          setAddText(false);
+          setEditObjects(false);
+          setFillForm(false);
+          setFieldType(null);
+          if (selected.length > 0 && activeDoc)
+            void Promise.all(
+              selected.map(async ({ page, rects }) => {
+                const { width, height } = (await activeDoc.session.getPageGeometry(page)).size;
+                return { page, rects: rects.map((r) => ({ x: r.x * width, y: r.y * height, width: r.width * width, height: r.height * height })) };
+              }),
+            ).then(setNewLink, () => undefined);
+        }}
         onAnnotTool={(tool) => {
           if (tool !== 'stamp') {
             setStampChoice('');
@@ -1305,6 +1348,21 @@ export function App() {
             ×
           </button>
         </div>
+      )}
+      {isShapeTool(annotTool) && activeId && <ShapesPanel tool={annotTool} onTool={setAnnotTool} style={shapeStyle} onStyle={setShapeStyle} onDone={() => setAnnotTool(null)} />}
+      {newLink && activeId && (
+        <AddLinkDialog
+          pageCount={pageCount}
+          onCancel={() => setNewLink(null)}
+          onConfirm={(target) => {
+            const areas = newLink;
+            setNewLink(null);
+            document.getSelection()?.removeAllRanges();
+            void (async () => {
+              for (const a of areas) if (!(await controller.edit(activeId, { kind: 'add-link', page: a.page - 1, rects: a.rects, target }, () => undefined))) return;
+            })();
+          }}
+        />
       )}
       {measureTool !== null && activeId && (
         <MeasurePanel
@@ -1561,6 +1619,7 @@ export function App() {
           )}
         </main>
         {showInfo && activeDoc && <InfoPanel document={activeDoc} />}
+        {prefs.toolsPanel && <div className="pw-tools-host" ref={setToolsHost} />}
       </div>
       {dragging && <div className="pw-drop-overlay">Drop PDF files to open</div>}
       {modal?.kind === 'extract' && activeId && (
@@ -1571,6 +1630,21 @@ export function App() {
           onConfirm={(pages) => {
             setModal(null);
             void controller.extract(activeId, pages);
+          }}
+        />
+      )}
+      {modal?.kind === 'replace-pages' && activeId && (
+        <ReplacePagesDialog
+          pageCount={pageCount}
+          initial={targetPages()}
+          pick={async () => {
+            const source = await controller.pickSource(activeId, 'new', 'Use unprotected');
+            return source ? { ...source, pageCount: (await defaultEditRunner().analyze(source.bytes)).pageCount } : null;
+          }}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages, source, sourcePages, keepAnnotations) => {
+            setModal(null);
+            runEdit({ kind: 'replace-pages', pages, source, sourcePages, keepAnnotations }, () => (pages[0] as number) + 1);
           }}
         />
       )}
@@ -2064,6 +2138,30 @@ export function App() {
           onClose={() => setModal(null)}
         />
       )}
+      {modal?.kind === 'print' && activeDoc && (
+        <PrintDialog
+          key={activeDoc.id}
+          pageCount={activeDoc.session.numPages}
+          currentPage={viewerState?.currentPage ?? 1}
+          selectedPages={selection.map((p) => p - 1)}
+          blocked={printDenial(activeDoc.access ?? null)}
+          lowQuality={activeDoc.access?.openedAs === 'user' && !activeDoc.access.permissions.printHighQuality}
+          loadPages={async () => (await activeDoc.session.getAllPageGeometries()).map((g, index) => ({ index, width: g.size.width, height: g.size.height }))}
+          draw={(sheet, dpi, options) => drawSheet(activeDoc.session, sheet, dpi, options)}
+          print={async (sheets, dpi, options, copies, signal, onProgress) => {
+            const api = window.paperwright;
+            const first = sheets[0];
+            if (!api || !first) return { ok: false, canceled: false, message: 'Printing is only available in the desktop app.' };
+            const ready = await prepareSheets(activeDoc.session, sheets, dpi, options, { signal, onProgress });
+            try {
+              return await api.print({ width: first.width, height: first.height, copies, grey: options.grey });
+            } finally {
+              ready.dispose();
+            }
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
       {modal?.kind === 'convert' && (
         <ConvertDialog
           status={async () => {
@@ -2074,24 +2172,28 @@ export function App() {
           pageCount={activeDoc?.session?.numPages ?? 1}
           currentPage={viewerState?.currentPage ?? 1}
           blocked={activeId ? textCopyDenial(activeDoc?.access ?? null) : null}
-          exportPdf={async (kind, pages, dpi, signal) => {
+          exportPdf={async (kind, pages, { dpi, quality }, signal, onProgress) => {
             const bytes = activeId ? store.get(activeId)?.edit?.bytes : undefined;
             if (!bytes || !activeId) throw new Error('Open a PDF first.');
             const denied = textCopyDenial(store.get(activeId)?.access ?? null);
             if (denied) throw new Error(denied);
             const base = (store.get(activeId)?.name ?? 'document').replace(/\.pdf$/i, '') || 'document';
-            if (kind === 'png' || kind === 'jpeg') {
+            if (kind === 'png' || kind === 'jpeg' || kind === 'tiff') {
               const engine = getBrowserPdfEngine();
               const count = activeDoc?.session?.numPages ?? 1;
               const list = pages ?? Array.from({ length: count }, (_, i) => i);
               const out: Array<{ name: string; bytes: Uint8Array }> = [];
               const notes: string[] = [];
-              for (const p of list) {
+              const tiff = kind === 'tiff' ? new TiffWriter() : null;
+              for (const [i, p] of list.entries()) {
                 if (signal.aborted) throw new Error('The conversion was cancelled.');
-                const r = await renderPageImage(engine, bytes, p, dpi, kind);
+                onProgress(i, list.length);
+                const r = await renderPageImage(engine, bytes, p, dpi, kind === 'tiff' ? 'rgba' : kind, quality);
                 if (r.dpi !== dpi) notes.push(`Page ${p + 1} is very large, so it was drawn at ${r.dpi} dpi.`);
-                out.push({ name: `${base}-page-${String(p + 1).padStart(3, '0')}.${kind === 'png' ? 'png' : 'jpg'}`, bytes: r.data });
+                if (tiff) await tiff.addPage(r.data, r.width, r.height, r.dpi);
+                else out.push({ name: `${base}-page-${String(p + 1).padStart(3, '0')}.${kind === 'png' ? 'png' : 'jpg'}`, bytes: r.data as Uint8Array });
               }
+              if (tiff) return { files: [{ name: `${base}.tiff`, bytes: tiff.finish() }], summary: `${tiff.pages} page${tiff.pages === 1 ? '' : 's'}`, warnings: notes };
               return { files: out, summary: `${out.length} picture${out.length === 1 ? '' : 's'}`, warnings: notes };
             }
             if (signal.aborted) throw new Error('The conversion was cancelled.');
@@ -2296,16 +2398,16 @@ export function App() {
       )}
       {modal?.kind === 'optimize' && activeId && (
         <OptimizeDialog
-          estimate={async (preset, dpi) => {
+          estimate={async (preset, dpi, quality) => {
             const bytes = activeDoc?.edit?.bytes;
             if (!bytes) throw new Error('The document is not ready.');
-            const result = await defaultEditRunner().apply(bytes, { kind: 'optimize', preset, imageDpi: dpi });
+            const result = await defaultEditRunner().apply(bytes, { kind: 'optimize', preset, imageDpi: dpi, quality });
             return { before: bytes.length, after: result.bytes.length, notes: result.warnings.filter((w) => w.code !== 'optimize-size').map((w) => w.message) };
           }}
           onCancel={() => setModal(null)}
-          onConfirm={(preset, dpi) => {
+          onConfirm={(preset, dpi, quality) => {
             setModal(null);
-            runEdit({ kind: 'optimize', preset, imageDpi: dpi });
+            runEdit({ kind: 'optimize', preset, imageDpi: dpi, quality });
           }}
         />
       )}
@@ -2371,7 +2473,15 @@ export function App() {
         />
       )}
       {desktopModal === 'prefs' && (
-        <PreferencesDialog prefs={prefs} system={system} problem={prefsClient.problem} onChange={(patch) => void prefsClient.set(patch)} onClose={() => setDesktopModal(null)} />
+        <PreferencesDialog prefs={prefs} system={system} problem={prefsClient.problem} onChange={(patch) => void prefsClient.set(patch)} onShortcuts={() => setDesktopModal('shortcuts')} onClose={() => setDesktopModal(null)} />
+      )}
+      {desktopModal === 'shortcuts' && (
+        <ShortcutsDialog
+          commands={[...appCommandsRef.current, ...toolCommandsRef.current.filter((t) => !appCommandsRef.current.some((c) => c.id === t.id))]}
+          choices={prefs.shortcuts}
+          onChange={(shortcuts) => void prefsClient.set({ shortcuts })}
+          onClose={() => setDesktopModal(null)}
+        />
       )}
       {desktopModal === 'recent' && (
         <RecentDialog

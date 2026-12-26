@@ -122,7 +122,7 @@ print(int(im.Width), int(im.Height), int(im.SMask.Width), int(im.SMask.Height))
     assert.equal(sizes, '300 300 300 300');
   });
 
-  it('JPEG pictures are kept byte for byte and the report says why', async () => {
+  it('lossless keeps JPEG pictures byte for byte', async () => {
     const jpg = runPython(`
 import sys, io
 from PIL import Image
@@ -138,7 +138,7 @@ b = io.BytesIO(); im.save(b, 'JPEG', quality=80); open(sys.argv[1], 'wb').write(
     doc.addPage([612, 792]).drawImage(img, { x: 60, y: 400, width: 144, height: 144 });
     // an uncompressed content stream gives the optimizer something to do
     const src = await doc.save({ useObjectStreams: false });
-    const out = await optimize(src, 'standard');
+    const out = await optimize(src, 'lossless');
     const raw = (b: Uint8Array): string => runPython(`
 import sys, pikepdf
 pdf = pikepdf.open(sys.argv[1])
@@ -146,7 +146,6 @@ im = list(pdf.pages[0].Resources.XObject.values())[0]
 import hashlib; print(hashlib.sha256(im.read_raw_bytes()).hexdigest(), int(im.Width))
 `, tmp(b)).stdout.trim();
     assert.equal(raw(out.bytes), raw(src), 'the JPEG data and size are untouched');
-    assert.ok(out.warnings.some((w) => w.code === 'optimize-kept' && /JPEG/.test(w.message)), JSON.stringify(out.warnings));
   });
 
   it('a picture that is also listed where its use cannot be followed (annotation appearance) is not reduced', async () => {

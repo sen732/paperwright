@@ -7,8 +7,11 @@
 
 import type { AnnotationKind, AnnotationSpec, StampArt, TextRunListing } from '../../engine/edit';
 
-/** The comment kinds, plus 'redact': drag an area to mark it for permanent removal. */
-export type AnnotationTool = AnnotationKind | 'redact' | 'field' | 'sign';
+/** The tools: the comment kinds, plus 'redact': drag an area to mark it for permanent removal. */
+export type ShapeTool = 'shape-square' | 'shape-circle' | 'shape-line' | 'shape-arrow' | 'shape-ink';
+/** `shape-…` draws the same things as the comment kinds, but into the page itself; `link` marks text (or an area) to be linked. */
+export type AnnotationTool = AnnotationKind | ShapeTool | 'redact' | 'field' | 'sign' | 'link';
+export const isShapeTool = (t: AnnotationTool | null): t is ShapeTool => t !== null && t.startsWith('shape-');
 export interface RedactionMark {
   page: number; // 1-based
   rect: { x: number; y: number; width: number; height: number };
@@ -18,16 +21,23 @@ export interface AnnotationStyle {
   color: { r: number; g: number; b: number };
   opacity: number;
   author: string;
+  /** For shapes: the line's width in points and the colour inside squares and circles. */
+  width?: number;
+  fill?: { r: number; g: number; b: number } | null;
 }
 
 export interface AnnotationLayerOptions {
   host: HTMLElement;
   /** The text of pages (1-based), used to find the lines a text markup drag covers and the size of the page. */
   list(pages: number[], key: string): Promise<Array<{ page: number; listing: TextRunListing }>>;
-  style(): AnnotationStyle;
+  style(tool: AnnotationTool): AnnotationStyle;
   /** What the stamp tool places (a standard stamp, the reader's own wording or a picture); null when none is chosen. */
   stamp(): StampArt | null;
   create(page: number, spec: AnnotationSpec): void;
+  /** A shape was drawn that belongs in the page itself. */
+  draw(page: number, spec: AnnotationSpec): void;
+  /** Text (one box a line) or an area was marked to become a link. */
+  link(page: number, rects: Array<{ x: number; y: number; width: number; height: number }>): void;
   /** A redaction area was dragged (page is 1-based, rect in points on the displayed page). */
   mark(page: number, rect: { x: number; y: number; width: number; height: number }, tool: 'redact' | 'field' | 'sign'): void;
   note(message: string): void;
@@ -181,19 +191,21 @@ export class AnnotationLayer {
       const s = r.width / listing.pageWidth;
       return { x: (event.clientX - r.left) / s, y: (event.clientY - r.top) / s };
     };
-    const draw = (kind: AnnotationTool, a: Pt, b: Pt, path: Pt[]): void => {
+    const draw = (chosen: AnnotationTool, a: Pt, b: Pt, path: Pt[]): void => {
+      const kind = chosen.replace('shape-', '') as AnnotationTool;
+      const style = this.options.style(chosen);
       const r = pageElement.getBoundingClientRect();
       const s = scaleOf();
       preview.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
       preview.replaceChildren();
-      const color = this.options.style().color;
+      const { color, fill } = style;
       const css = `rgb(${Math.round(color.r * 255)}, ${Math.round(color.g * 255)}, ${Math.round(color.b * 255)})`;
       const add = (tag: string, attrs: Record<string, string>): void => {
         const el = doc.createElementNS(SVG, tag);
         for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
         el.setAttribute('stroke', css);
-        el.setAttribute('fill', 'none');
-        el.setAttribute('stroke-width', '2');
+        el.setAttribute('fill', fill && (tag === 'rect' || tag === 'ellipse') ? `rgb(${Math.round(fill.r * 255)}, ${Math.round(fill.g * 255)}, ${Math.round(fill.b * 255)})` : 'none');
+        el.setAttribute('stroke-width', String(style.width !== undefined ? style.width * s : 2));
         preview.append(el);
       };
       const x = Math.min(a.x, b.x) * s;
@@ -206,7 +218,7 @@ export class AnnotationLayer {
         add('rect', { x: String((b.x - CALLOUT_W / 2) * s), y: String((b.y - CALLOUT_H / 2) * s), width: String(CALLOUT_W * s), height: String(CALLOUT_H * s), 'stroke-dasharray': '4 3' });
       } else if (kind === 'line' || kind === 'arrow') add('line', { x1: String(a.x * s), y1: String(a.y * s), x2: String(b.x * s), y2: String(b.y * s) });
       else if (kind === 'circle') add('ellipse', { cx: String(x + w / 2), cy: String(y + h / 2), rx: String(w / 2), ry: String(h / 2) });
-      else add('rect', { x: String(x), y: String(y), width: String(w), height: String(h), 'stroke-dasharray': MARKUP.has(kind as AnnotationKind) ? '4 3' : '0' });
+      else add('rect', { x: String(x), y: String(y), width: String(w), height: String(h), 'stroke-dasharray': kind === 'link' || MARKUP.has(kind as AnnotationKind) ? '4 3' : '0' });
     };
 
     layer.addEventListener('pointerdown', (event) => {
@@ -221,7 +233,7 @@ export class AnnotationLayer {
     layer.addEventListener('pointermove', (event) => {
       if (!start || this.tool === null) return;
       const here = at(event);
-      if (this.tool === 'ink') points.push(here);
+      if (this.tool === 'ink' || this.tool === 'shape-ink') points.push(here);
       else points = [start, here];
       draw(this.tool, start, here, points);
     });
@@ -234,7 +246,7 @@ export class AnnotationLayer {
       preview.replaceChildren();
       if (layer.hasPointerCapture(event.pointerId)) layer.releasePointerCapture(event.pointerId);
       const moved = Math.hypot(b.x - a.x, b.y - a.y) * scaleOf() >= 4;
-      this.finishGesture(layer, pageElement, page, listing, tool, a, b, moved, tool === 'ink' ? points : [a, b]);
+      this.finishGesture(layer, pageElement, page, listing, tool, a, b, moved, tool === 'ink' || tool === 'shape-ink' ? points : [a, b]);
       points = [];
     };
     layer.addEventListener('pointerup', finish);
@@ -248,13 +260,23 @@ export class AnnotationLayer {
     return { element: layer, key };
   }
 
-  private finishGesture(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, tool: AnnotationTool, a: Pt, b: Pt, moved: boolean, path: Pt[]): void {
-    const style = this.options.style();
+  private finishGesture(layer: HTMLElement, pageElement: HTMLElement, page: number, listing: TextRunListing, chosen: AnnotationTool, a: Pt, b: Pt, moved: boolean, path: Pt[]): void {
+    const style = this.options.style(chosen);
+    const tool = chosen.replace('shape-', '') as Exclude<AnnotationTool, ShapeTool>;
+    const width = style.width ?? 2;
+    const create = isShapeTool(chosen) ? this.options.draw : this.options.create;
     const common = { kind: tool as AnnotationKind, color: style.color, opacity: style.opacity, author: style.author, contents: '' };
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
     if (tool === 'redact' || tool === 'field' || tool === 'sign') {
       if (!moved || box.width < 4 || box.height < 4) return this.options.note(tool === 'redact' ? 'Drag a box over what you want to remove.' : tool === 'sign' ? 'Drag a box where the signature goes.' : 'Drag a box where the field goes.');
       this.options.mark(page, box, tool);
+      return;
+    }
+    if (tool === 'link') {
+      const rects = moved ? markupRects(listing, a, b) : [];
+      if (rects.length > 0) this.options.link(page, rects);
+      else if (moved && box.width >= 4 && box.height >= 4) this.options.link(page, [box]);
+      else this.options.note('Drag across the text (or over the area) that should open the link.');
       return;
     }
     if (MARKUP.has(tool)) {
@@ -297,18 +319,18 @@ export class AnnotationLayer {
       case 'square':
       case 'circle':
         if (!moved || box.width < 3 || box.height < 3) return this.options.note('Drag to draw the shape.');
-        this.options.create(page, { ...common, rects: [box], width: 2 });
+        create(page, { ...common, rects: [box], width, ...(style.fill ? { fill: style.fill } : {}) });
         return;
       case 'line':
       case 'arrow':
         if (!moved) return this.options.note('Drag to draw the line.');
-        this.options.create(page, { ...common, points: [a, b], width: 2 });
+        create(page, { ...common, points: [a, b], width });
         return;
       case 'ink': {
         if (path.length < 2 || !moved) return;
         // Thin out the points: a point every couple of screen pixels is plenty.
         const thin = path.filter((p, i) => i === 0 || i === path.length - 1 || Math.hypot(p.x - (path[i - 1] as Pt).x, p.y - (path[i - 1] as Pt).y) * (pageElement.getBoundingClientRect().width / listing.pageWidth) >= 1.5);
-        this.options.create(page, { ...common, strokes: [thin.length >= 2 ? thin : path], width: 2 });
+        create(page, { ...common, strokes: [thin.length >= 2 ? thin : path], width });
         return;
       }
     }
@@ -375,6 +397,7 @@ export function markupRects(listing: TextRunListing, a: Pt, b: Pt): Array<{ x: n
     .filter((l) => {
       const overlap = Math.min(l.rect.y + l.rect.height, bottom.y) - Math.max(l.rect.y, top.y);
       // A drag no taller than a line (along the text) marks the line it touches; a taller one marks the lines it mostly covers.
+      if (bottom.y === top.y) return overlap >= 0; // a perfectly level drag has no height to overlap with
       return overlap > 0 && (bottom.y - top.y < l.rect.height || overlap > 0.4 * l.rect.height);
     })
     .sort((p, q) => p.rect.y - q.rect.y || p.rect.x - q.rect.x);

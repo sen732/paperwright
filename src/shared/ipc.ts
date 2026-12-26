@@ -43,6 +43,7 @@ export const IPC_CHANNELS = {
   recoveryList: 'paperwright:recovery-list',
   recoveryOpen: 'paperwright:recovery-open',
   recoveryForget: 'paperwright:recovery-forget',
+  print: 'paperwright:print',
 } as const;
 
 /** Sent by the main process (never by the page): a file was opened from Windows and waits for `takeLaunchFiles`. */
@@ -159,7 +160,6 @@ export interface RecoveryWriteInfo {
   revision: number;
 }
 
-/** The API surface the preload script exposes as `window.paperwright`. */
 /** One PDF opened from Windows. `sameFileIds`: handles that already stand for this file, so an open tab can be shown instead of a second one. */
 export interface LaunchFile {
   file: PdfFileResult;
@@ -176,6 +176,23 @@ export function isLaunchFiles(value: unknown): value is LaunchFile[] {
   );
 }
 
+/** The sheets to print are already laid out in the window; this describes the paper they were laid out for. */
+export interface PrintRequest {
+  /** Size of a sheet as laid out, in points. */
+  width: number;
+  height: number;
+  copies: number;
+  grey: boolean;
+}
+
+export type PrintResult = { ok: true } | { ok: false; canceled: boolean; message: string };
+
+export const MAX_COPIES = 999;
+/** Half an inch to 200 inches: what a PDF page can measure and a print system still accepts. */
+export const MIN_PRINT_SIDE = 36;
+export const MAX_PRINT_SIDE = 14400;
+
+/** The API surface the preload script exposes as `window.paperwright`. */
 export interface PaperwrightApi {
   /** Shows a native open dialog and returns the chosen PDFs' bytes. */
   openPdfFiles(): Promise<OpenPdfFilesResult>;
@@ -246,6 +263,8 @@ export interface PaperwrightApi {
   recoveryOpen(id: string): Promise<RecoveredFile>;
   /** Deletes recovery copies from earlier runs: one, or all with no id. */
   recoveryForget(id: string | null): Promise<void>;
+  /** Opens the system's print dialog for the sheets laid out in the window. */
+  print(request: PrintRequest): Promise<PrintResult>;
 }
 
 export function validateSaveArgs(args: readonly unknown[]): args is [string, Uint8Array] | [string, Uint8Array, SaveOptions] {
@@ -466,6 +485,18 @@ export function isSaveResult(value: unknown): value is SaveResult {
 export function isPickedPdf(value: unknown): value is PickedPdf {
   if (!isRecord(value) || typeof value.canceled !== 'boolean') return false;
   return value.file === undefined || isOpenPdfFilesResult({ canceled: false, files: [value.file] });
+}
+
+export function validatePrintArgs(args: readonly unknown[]): args is [PrintRequest] {
+  const r = args[0];
+  if (args.length !== 1 || !isRecord(r) || Object.keys(r).length !== 4) return false;
+  const side = (v: unknown): boolean => typeof v === 'number' && v >= MIN_PRINT_SIDE && v <= MAX_PRINT_SIDE;
+  return side(r.width) && side(r.height) && typeof r.copies === 'number' && Number.isInteger(r.copies) && r.copies >= 1 && r.copies <= MAX_COPIES && typeof r.grey === 'boolean';
+}
+
+export function isPrintResult(value: unknown): value is PrintResult {
+  if (!isRecord(value)) return false;
+  return value.ok === true || (value.ok === false && typeof value.canceled === 'boolean' && typeof value.message === 'string');
 }
 
 /** `openPdfFiles` takes no arguments; reject anything else. */

@@ -154,6 +154,8 @@ export interface AnnotationSpec {
   strokes?: Array<Array<{ x: number; y: number }>>;
   /** Stroke width in points (lines, shapes, freehand, underline); default 1.5. */
   width?: number;
+  /** Square and circle: the colour inside; none when absent. */
+  fill?: { r: number; g: number; b: number };
   /** Text box: size of the text in points; default 12. */
   fontSize?: number;
   /** Stamp: what it shows. The box is `rects[0]`. */
@@ -171,6 +173,12 @@ export type EditOperation =
   | { kind: 'duplicate'; pages: number[] }
   | { kind: 'insert-blank'; at: number; count: number; size?: PageSizeInput }
   | { kind: 'insert-pages'; at: number; source: Uint8Array; sourcePages?: number[] }
+  /**
+   * Puts pages of `source` in the place of `pages`, in order. More source pages than replaced ones: the rest follows the last
+   * replaced page. Fewer: the replaced pages left over are deleted. `keepAnnotations` keeps the comments, links and form fields
+   * of the old pages where they were.
+   */
+  | { kind: 'replace-pages'; pages: number[]; source: Uint8Array; sourcePages?: number[]; keepAnnotations: boolean }
   /** Keeps only these pages (in their current order). */
   | { kind: 'extract'; pages: number[] }
   /** Sets the visible area of pages by removing margins (as displayed). `margins: null` restores the full page. Content is kept. */
@@ -201,6 +209,10 @@ export type EditOperation =
   | { kind: 'stamp'; pages: number[]; specs: StampSpec[] }
   /** Adds annotations (comments, highlights, shapes) to a page, each with an appearance every PDF reader draws. */
   | { kind: 'annotate'; page: number; specs: AnnotationSpec[] }
+  /** Draws squares, circles, lines, arrows and freehand strokes into the page itself (not as comments). */
+  | { kind: 'add-shapes'; page: number; specs: AnnotationSpec[] }
+  /** Makes areas of a page open an address or a page; the page's other links stay. Areas are in points on the page as displayed, from its top-left. */
+  | { kind: 'add-link'; page: number; rects: Array<{ x: number; y: number; width: number; height: number }>; target: LinkInput['target'] }
   /** Adds measurements (distance, perimeter, area) to a page as annotations with a /Measure dictionary. */
   /** Adds (replacing an earlier recognition on the same pages) an invisible text layer made by OCR. */
   | { kind: 'ocr-apply'; pages: import('./ocr-layer').OcrPagePayload[] }
@@ -250,7 +262,7 @@ export type EditOperation =
   | { kind: 'attachment-add'; name: string; bytes: Uint8Array; description?: string; mime?: string; modified?: number | null; relationship?: string }
   | { kind: 'attachment-remove'; ids: string[] }
   | { kind: 'flatten-transparency'; pages: number[] | null; dpi: number; rasters: import('./transparency').FlattenRaster[] }
-  | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
+  | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number; quality?: number };
 
 export interface EditResult {
   bytes: Uint8Array;

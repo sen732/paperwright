@@ -4,6 +4,8 @@
  * interface into a broken state: anything out of range or of the wrong type falls back to its default.
  */
 
+import { sanitizeShortcuts } from './shortcuts';
+
 export const THEMES = ['system', 'light', 'dark'] as const;
 export type ThemeChoice = (typeof THEMES)[number];
 
@@ -57,6 +59,10 @@ export interface Preferences {
   author: string;
   /** Batch workflows saved by name. */
   workflows: SavedWorkflow[];
+  /** Keyboard shortcuts the reader changed: command → combination, empty for none (see `shortcuts.ts`). */
+  shortcuts: Record<string, string>;
+  /** The panel with all tools is shown at the right of the page. */
+  toolsPanel: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -72,6 +78,8 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   keepBackup: false,
   author: 'Reviewer',
   workflows: [],
+  shortcuts: {},
+  toolsPanel: false,
 };
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -117,6 +125,8 @@ export function sanitizePreferences(input: unknown, base: Readonly<Preferences> 
     keepBackup: bool(o.keepBackup, base.keepBackup),
     author: author || base.author,
     workflows: 'workflows' in o ? sanitizeWorkflows(o.workflows, base.workflows) : base.workflows,
+    shortcuts: sanitizeShortcuts(o.shortcuts, base.shortcuts),
+    toolsPanel: bool(o.toolsPanel, base.toolsPanel),
   };
 }
 

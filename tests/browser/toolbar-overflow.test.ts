@@ -19,7 +19,7 @@ after(async () => {
   await h?.close();
 });
 
-const PAGE_COMMANDS = ['Save', 'Save As…', 'Undo', 'Redo', 'Edit text', 'Add text', 'Comment', 'Edit objects', 'Replace text…', 'Rotate ⟲', 'Rotate ⟳', 'Delete', 'Duplicate', 'Move up', 'Move down', 'Insert blank', 'Insert from file…', 'Extract…', 'Split…', 'Merge…', 'Header & footer…', 'Page numbers…', 'Watermark…', 'Remove watermark', 'Crop…', 'Links…', 'Destinations…', 'Page labels…', 'Add picture…', 'Background…', 'Resize…', 'Sign…', 'Sign invisibly…', 'Signatures…'];
+const PAGE_COMMANDS = ['Save', 'Save As…', 'Undo', 'Redo', 'Edit text', 'Add text', 'Comment', 'Edit objects', 'Shapes', 'Add link', 'Replace text…', 'Rotate ⟲', 'Rotate ⟳', 'Delete', 'Duplicate', 'Move up', 'Move down', 'Insert blank', 'Insert from file…', 'Replace pages…', 'Extract…', 'Split…', 'Merge…', 'Header & footer…', 'Page numbers…', 'Watermark…', 'Remove watermark', 'Crop…', 'Links…', 'Destinations…', 'Page labels…', 'Add picture…', 'Background…', 'Resize…', 'Sign…', 'Sign invisibly…', 'Signatures…'];
 
 interface BarState {
   rows: number[];

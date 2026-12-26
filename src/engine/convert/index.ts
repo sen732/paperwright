@@ -1,12 +1,14 @@
 import { PaperwrightError } from '../../shared/errors';
+import { csvFromModel } from './csv';
 import { docxFromModel } from './docx';
+import { htmlFromModel } from './html';
 import { readModel, type DocumentModel } from './model';
 import type { PictureSet } from './office-common';
 import { pptxFromModel } from './pptx';
 import { textFromModel } from './text';
 import { xlsxFromModel } from './xlsx';
 
-export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'txt';
+export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'txt' | 'html' | 'csv';
 export interface ExportResult {
   bytes: Uint8Array;
   extension: string;
@@ -22,6 +24,8 @@ export const MIME: Record<ExportFormat, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   txt: 'text/plain;charset=utf-8',
+  html: 'text/html;charset=utf-8',
+  csv: 'text/csv;charset=utf-8',
 };
 
 /** Which pictures of which pages a converter can use (the interface cuts them out of the rendered pages). */
@@ -37,7 +41,12 @@ export async function exportPdf(bytes: Uint8Array, format: ExportFormat, options
   let extra = '';
   if (format === 'docx') out = await docxFromModel(model, options.pictures);
   else if (format === 'pptx') out = await pptxFromModel(model, options.pictures);
-  else if (format === 'xlsx') {
+  else if (format === 'html') out = htmlFromModel(model, options.pictures);
+  else if (format === 'csv') {
+    const c = csvFromModel(model);
+    out = { bytes: new TextEncoder().encode(c.text), warnings: c.warnings };
+    extra = `, ${c.tables} table${c.tables === 1 ? '' : 's'} found`;
+  } else if (format === 'xlsx') {
     const x = await xlsxFromModel(model);
     out = x;
     extra = `, ${x.tables} table${x.tables === 1 ? '' : 's'} found`;

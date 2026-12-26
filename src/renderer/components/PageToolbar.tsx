@@ -1,8 +1,12 @@
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import type { ShortcutChoices } from '../../shared/shortcuts';
+import { commandsOf, labelled, type Command } from './commands';
+import { ToolsPanel } from './ToolsPanel';
 import { OverflowBar, type BarGroup, type BarItem } from './OverflowBar';
 import { STANDARD_STAMPS, type AnnotationKind, type NewFieldType } from '../../engine/edit';
 import { FIELD_TYPES } from './FormDialogs';
-import type { AnnotationTool } from '../viewer/annotation-layer';
+import { isShapeTool, type AnnotationTool } from '../viewer/annotation-layer';
 
 export const REDACT_TOOL = { label: 'Redact area', hint: 'Drag a box over text, pictures or shapes to mark them for permanent removal' };
 export const ANNOTATION_TOOLS: Array<{ kind: AnnotationKind; label: string; hint: string }> = [
@@ -52,6 +56,7 @@ export interface PageToolbarProps {
   onDuplicate(): void;
   onInsertBlank(): void;
   onInsertFromFile(): void;
+  onReplacePages(): void;
   onExtract(): void;
   onMove(direction: 'up' | 'down'): void;
   onMerge(): void;
@@ -79,6 +84,8 @@ export interface PageToolbarProps {
   onToggleCommentBar(): void;
   annotTool: AnnotationTool | null;
   onAnnotTool(tool: AnnotationTool | null): void;
+  onShapes(): void;
+  onAddLink(): void;
   /** The chosen stamp: a standard stamp's name, 'custom', 'picture', or '' for none. */
   stampChoice: string;
   stampArmed: string;
@@ -125,6 +132,13 @@ export interface PageToolbarProps {
   onSignInvisible(): void;
   onSignatures(): void;
   signatureCount: number;
+  /** The shortcuts the reader changed. */
+  shortcuts: ShortcutChoices;
+  /** Receives the current commands of both toolbars (also while the second one is hidden). */
+  commandsRef: { current: Command[] };
+  /** Where the Tools panel goes while it is shown. */
+  toolsHost: HTMLElement | null;
+  onCloseTools(): void;
 }
 
 export function PageToolbar(p: PageToolbarProps) {
@@ -137,22 +151,22 @@ export function PageToolbar(p: PageToolbarProps) {
       label: 'File',
       items: [
         it('save', (
-          <button type="button" disabled={!p.enabled || p.busy || !p.dirty} onClick={p.onSave} title="Save (Ctrl+S)">
+          <button type="button" disabled={!p.enabled || p.busy || !p.dirty} onClick={p.onSave} title="Save">
             Save
           </button>
         )),
         it('save-as', (
-          <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSaveAs} title="Save As (Ctrl+Shift+S)">
+          <button type="button" disabled={!p.enabled || p.busy} onClick={p.onSaveAs} title="Save As">
             Save As…
           </button>
         )),
         it('undo', (
-          <button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo} title={p.undoLabel ? `Undo ${p.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}>
+          <button type="button" disabled={!p.canUndo || p.busy} onClick={p.onUndo} title={p.undoLabel ? `Undo ${p.undoLabel}` : 'Undo'}>
             Undo
           </button>
         )),
         it('redo', (
-          <button type="button" disabled={!p.canRedo || p.busy} onClick={p.onRedo} title={p.redoLabel ? `Redo ${p.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}>
+          <button type="button" disabled={!p.canRedo || p.busy} onClick={p.onRedo} title={p.redoLabel ? `Redo ${p.redoLabel}` : 'Redo'}>
             Redo
           </button>
         )),
@@ -179,6 +193,16 @@ export function PageToolbar(p: PageToolbarProps) {
         it('edit-objects', (
           <button type="button" disabled={off} aria-pressed={p.editingObjects} onClick={p.onToggleEditObjects} title="Click a picture or shape to move, resize, replace or delete it">
             Edit objects
+          </button>
+        )),
+        it('shapes', (
+          <button type="button" disabled={off} aria-pressed={isShapeTool(p.annotTool)} onClick={p.onShapes} title="Draw rectangles, ellipses, lines, arrows and freehand strokes into the page (not as comments)">
+            Shapes
+          </button>
+        )),
+        it('add-link', (
+          <button type="button" disabled={off} aria-pressed={p.annotTool === 'link'} onClick={p.onAddLink} title="Make text open a web address or a page: select the text first, or press this and drag across it">
+            Add link
           </button>
         )),
         it('replace-text', (
@@ -239,6 +263,11 @@ export function PageToolbar(p: PageToolbarProps) {
         it('insert-file', (
           <button type="button" disabled={off} onClick={p.onInsertFromFile} title="Insert the pages of another PDF after the selection">
             Insert from file…
+          </button>
+        )),
+        it('replace-pages', (
+          <button type="button" disabled={noPages} onClick={p.onReplacePages} title="Put pages of another PDF in the place of the selected pages">
+            Replace pages…
           </button>
         )),
         it('extract', (
@@ -559,10 +588,13 @@ export function PageToolbar(p: PageToolbarProps) {
     },
   ];
 
+  const allGroups = [...pageGroups, ...commentGroups];
+  p.commandsRef.current = commandsOf(allGroups);
   return (
     <>
-      <OverflowBar label="Page editing toolbar" className="pw-pagebar" groups={pageGroups} />
-      {p.commentBar && <OverflowBar label="Comment and mark-up tools" className="pw-pagebar pw-commentbar" testId="comment-bar" groups={commentGroups} />}
+      {p.toolsHost && createPortal(<ToolsPanel groups={allGroups} choices={p.shortcuts} onClose={p.onCloseTools} />, p.toolsHost)}
+      <OverflowBar label="Page editing toolbar" className="pw-pagebar" groups={labelled(pageGroups, p.shortcuts)} />
+      {p.commentBar && <OverflowBar label="Comment and mark-up tools" className="pw-pagebar pw-commentbar" testId="comment-bar" groups={labelled(commentGroups, p.shortcuts)} />}
     </>
   );
 }

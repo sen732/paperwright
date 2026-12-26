@@ -10,8 +10,9 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRe
 import { PaperwrightError, makeError } from '../../shared/errors';
 import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
+import { carryAnnotations, redirectDestinations } from './replace-pages';
 import { writeBookmarks } from './bookmarks';
-import { writeLinks } from './links';
+import { addLink, writeLinks } from './links';
 import { writeDestinations } from './destinations';
 import { writePageLabelRanges } from './page-labels';
 import { addBackground, addImage } from './images';
@@ -30,7 +31,7 @@ import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
 import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
-import { optimizeDocument, presetDpi } from './optimize';
+import { optimizeDocument, presetDpi, presetQuality } from './optimize';
 import { addMeasurement, validateMeasure } from './measure';
 import { applyOcrLayer, isTagged, removeOcrStreams } from './ocr-layer';
 import { applyAccessibilityFix } from './accessibility-fix';
@@ -117,6 +118,8 @@ export function describeOperation(op: EditOperation): string {
       return `Insert ${plural(op.count, 'blank page')}`;
     case 'insert-pages':
       return 'Insert pages from another document';
+    case 'replace-pages':
+      return `Replace ${plural(op.pages.length, 'page')}`;
     case 'extract':
       return `Extract ${plural(op.pages.length, 'page')}`;
     case 'crop':
@@ -141,6 +144,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Replace text';
     case 'annotate':
       return op.specs.length === 1 ? 'Add comment' : `Add ${op.specs.length} comments`;
+    case 'add-shapes':
+      return op.specs.length === 1 ? 'Draw shape' : `Draw ${op.specs.length} shapes`;
+    case 'add-link':
+      return 'Add link';
     case 'ocr-apply':
       return `Add searchable text to ${plural(op.pages.length, 'page')}`;
     case 'ocr-remove':
@@ -474,6 +481,11 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       writeLinks(doc, op.page, op.links);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [op.page], warnings };
     }
+    case 'add-link': {
+      const selection = normalizeSelection([op.page], n);
+      addLink(doc, selection[0] as number, normalizeAngle(before[selection[0] as number]?.rotation ?? 0), op.rects, op.target);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
     case 'destinations': {
       writeDestinations(doc, op.destinations);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
@@ -491,6 +503,22 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const leafRef = refs[i];
       if (!leaf || !leafRef) throw makeError('edit-failed');
       for (const spec of op.specs) await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'add-shapes': {
+      if (!Array.isArray(op.specs) || op.specs.length === 0 || op.specs.length > 200) throw invalidSelection('between 1 and 200 shapes can be drawn at once');
+      op.specs.forEach(validateAnnotation);
+      if (op.specs.some((s) => !['square', 'circle', 'line', 'arrow', 'ink'].includes(s.kind))) throw invalidSelection('only shapes, lines and freehand strokes can be drawn into the page');
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      const leafRef = refs[i];
+      if (!leaf || !leafRef) throw makeError('edit-failed');
+      // a shape is made like its comment counterpart and at once becomes part of the page, so both look the same
+      const made = new Set<PDFObject>();
+      for (const spec of op.specs) made.add(await addAnnotation({ doc }, leaf, leafRef, normalizeAngle(before[i]?.rotation ?? 0), spec));
+      flattenAnnotations(doc, leaf, warnings, made);
+      for (const ref of made) doc.context.delete(ref as PDFRef);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
     case 'ocr-apply': {
@@ -704,14 +732,16 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
     }
     case 'optimize': {
       if (op.preset === 'custom' && presetDpi(op) === null) throw invalidSelection('choose a resolution between 36 and 1200 dpi');
+      if (op.preset === 'custom' && presetQuality(op) === null) throw invalidSelection('choose a picture quality between 1 and 100');
       const report = await optimizeDocument(doc, op);
       const parts: string[] = [];
       if (report.merged > 0) parts.push(`${report.merged} duplicate picture${report.merged === 1 ? '' : 's'} merged`);
       if (report.downsampled > 0) parts.push(`${report.downsampled} picture${report.downsampled === 1 ? '' : 's'} reduced to ${report.targetDpi} dpi`);
+      if (report.jpeg > 0) parts.push(`${report.jpeg} photo${report.jpeg === 1 ? '' : 's'} stored as JPEG at quality ${presetQuality(op)}`);
       if (report.recompressed > 0) parts.push(`${report.recompressed} stream${report.recompressed === 1 ? '' : 's'} recompressed`);
       warnings.push({ code: 'optimized', message: parts.length > 0 ? `${parts.join('; ')}.` : 'Nothing could be made smaller.' });
       for (const [why, n] of Object.entries(report.kept)) warnings.push({ code: 'optimize-kept', message: `Kept as they are: ${n} of ${why}.` });
-      return { leaves: refs, pageMap: identity, inPlace: true, changed: report.downsampled > 0 ? identity : [], warnings };
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: report.downsampled + report.jpeg > 0 ? identity : [], warnings };
     }
     case 'redact': {
       if (!Array.isArray(op.areas) || op.areas.length === 0 || op.areas.length > 5000) throw invalidSelection('mark at least one area to redact');
@@ -842,6 +872,40 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const leaves = [...refs.slice(0, op.at), ...copied.refs, ...refs.slice(op.at)];
       const pageMap = [...identity.slice(0, op.at), ...copied.refs.map(() => -1), ...identity.slice(op.at)];
       return { leaves, pageMap, warnings };
+    }
+    case 'replace-pages': {
+      const targets = [...new Set(normalizeSelection(op.pages, n))].sort((a, b) => a - b);
+      const { doc: source } = await loadForEdit(op.source);
+      const sourceSizes = snapshotPages(source);
+      const chosen = op.sourcePages ? normalizeSelection(op.sourcePages, sourceSizes.length) : sourceSizes.map((_, i) => i);
+      // the document keeps its own bookmarks, which now lead to the new pages; those of the source would only repeat them
+      source.catalog.delete(N('Outlines'));
+      const copied = copyPagesInto(doc, source, chosen);
+      warnings.push(...copied.warnings);
+      const replacement = new Map<number, number>(); // old page -> index in `copied.refs`
+      targets.slice(0, copied.refs.length).forEach((page, i) => replacement.set(page, i));
+      redirectDestinations(doc, new Map([...replacement].map(([page, i]) => [refKey(refs[page] as PDFRef), copied.refs[i] as PDFRef])));
+      if (op.keepAnnotations) for (const [page, i] of replacement) carryAnnotations(doc, refs[page] as PDFRef, copied.refs[i] as PDFRef);
+      const dropped = new Set(targets.slice(copied.refs.length));
+      const last = targets[Math.min(targets.length, copied.refs.length) - 1] as number;
+      const extra = copied.refs.slice(targets.length);
+      const out: Array<{ ref: PDFRef; old: number; from: number }> = [];
+      identity.forEach((i) => {
+        if (dropped.has(i)) return;
+        const from = replacement.get(i);
+        out.push(from === undefined ? { ref: refs[i] as PDFRef, old: i, from: -1 } : { ref: copied.refs[from] as PDFRef, old: i, from });
+        if (i === last) extra.forEach((ref, k) => out.push({ ref, old: -1, from: targets.length + k }));
+      });
+      const shape = out.map((o) => (o.from >= 0 ? sourceSizes[chosen[o.from] as number] : before[o.old]) as PageSnapshot);
+      return {
+        leaves: out.map((o) => o.ref),
+        // a replaced page keeps its place (its label, and where the reader is) but looks different
+        pageMap: out.map((o) => o.old),
+        changed: out.flatMap((o, i) => (o.from >= 0 && o.old >= 0 ? [i] : [])),
+        rotations: shape.map((s) => normalizeAngle(s.rotation)),
+        sizes: shape.map((s) => ({ width: s.width, height: s.height })),
+        warnings,
+      };
     }
   }
 }

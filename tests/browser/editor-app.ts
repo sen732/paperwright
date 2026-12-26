@@ -12,6 +12,7 @@ import { createIpcHandlers } from '../../src/main/ipc-handlers';
 import { createUserData, type UserData } from '../../src/main/userdata/handlers';
 import os from 'node:os';
 import path from 'node:path';
+import type { PrintableContents, SystemPrintOptions } from '../../src/main/print';
 import { commitFile } from '../../src/main/save/file-committer';
 import { hostCommitDeps } from '../support/host-commit';
 import { PaperwrightError } from '../../src/shared/errors';
@@ -45,6 +46,10 @@ export interface Bridge {
   /** The app's own data (preferences, recent list, recovery copies): real stores in a folder that can outlive one window. */
   userData: UserData;
   userDataDir: string;
+  /** What reached the system's printing: the options, and the paper Chromium would have printed (as a PDF). */
+  printed: Array<{ options: SystemPrintOptions; pdf: Uint8Array }>;
+  /** How the system's print dialog ends. */
+  printAnswer: { success: boolean; reason: string };
 }
 
 const trusted = { senderFrame: { url: APP_ENTRY_URL } };
@@ -54,7 +59,18 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
   const app = await openApp(h, options);
   const { page } = app;
   const userDataDir = options.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pw-userdata-'));
-  const bridge: Bridge = { nextOpen: [], launch: [], shim: '', nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry(), userData: createUserData(userDataDir, options.instance), userDataDir };
+  const bridge: Bridge = { nextOpen: [], launch: [], shim: '', nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry(), userData: createUserData(userDataDir, options.instance), userDataDir, printed: [], printAnswer: { success: true, reason: '' } };
+  const sender: PrintableContents = {
+    print: (printOptions, callback) => {
+      page.pdf({ preferCSSPageSize: true, printBackground: true }).then(
+        (pdf) => {
+          bridge.printed.push({ options: printOptions, pdf: new Uint8Array(pdf) });
+          callback(bridge.printAnswer.success, bridge.printAnswer.reason);
+        },
+        (error: unknown) => callback(false, String(error)),
+      );
+    },
+  };
   const handlers = createIpcHandlers({
     registry: bridge.registry,
     userData: bridge.userData,
@@ -95,7 +111,7 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
     if (channel === IPC_CHANNELS.convertOffice) args = [{ ...(args[0] as object), bytes: toArray((args[0] as { bytes: number[] }).bytes) }];
     const real = args.map((a) => (Array.isArray(a) && a.every((x) => typeof x === 'number') && a.length > 4 ? toArray(a) : a));
     if (channel === IPC_CHANNELS.reportDirtyCount) bridge.dirty = args[0] as number;
-    const out = await handler(trusted, ...(channel === IPC_CHANNELS.exportPdfParts ? [(args[0] as number[][]).map(toArray), args[1]] : channel === IPC_CHANNELS.exportFiles ? [(args[0] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) })), args[1]] : channel === IPC_CHANNELS.exportMoreFiles ? [args[0], (args[1] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) }))] : real));
+    const out = await handler({ ...trusted, sender }, ...(channel === IPC_CHANNELS.exportPdfParts ? [(args[0] as number[][]).map(toArray), args[1]] : channel === IPC_CHANNELS.exportFiles ? [(args[0] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) })), args[1]] : channel === IPC_CHANNELS.exportMoreFiles ? [args[0], (args[1] as Array<{ name: string; bytes: number[] }>).map((i) => ({ name: i.name, bytes: toArray(i.bytes) }))] : real));
     return JSON.stringify(out ?? null, (_k, v) => (v instanceof Uint8Array ? { __u8: Array.from(v) } : v));
   });
   const shim = `(() => {
@@ -143,6 +159,7 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
       recoveryList: () => call('paperwright:recovery-list', []),
       recoveryOpen: (id) => call('paperwright:recovery-open', [id]),
       recoveryForget: (id) => call('paperwright:recovery-forget', [id]),
+      print: (request) => call('paperwright:print', [request]),
     };
   })()`;
   bridge.shim = shim;

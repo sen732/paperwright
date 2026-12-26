@@ -18,6 +18,8 @@ export interface DocumentViewOptions {
   onChange?: (state: ViewerState) => void;
   onSelectionChange?: (pages: number[]) => void;
   onMove?: (pages: number[], before: number) => void;
+  documentId?: string;
+  onDropFrom?: (documentId: string, pages: number[], before: number) => void;
 }
 
 export class DocumentView {
@@ -45,6 +47,8 @@ export class DocumentView {
       onSelect: (page) => this.viewer.goToPage(page),
       onSelectionChange: options.onSelectionChange,
       onMove: options.onMove,
+      documentId: options.documentId,
+      onDropFrom: options.onDropFrom,
     });
   }
 

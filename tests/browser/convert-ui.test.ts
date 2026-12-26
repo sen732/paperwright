@@ -101,6 +101,63 @@ describe('convert, in the application', () => {
     }
   });
 
+  it('PDF to a web page, CSV, one TIFF and JPEGs of a chosen quality; and a TIFF back to a PDF', async (t) => {
+    if (spawnSync('python3', ['-I', '-c', 'import reportlab, PIL']).status !== 0) return t.skip('reportlab or Pillow missing');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-cvui3-'));
+    const src = path.join(dir, 'review.pdf');
+    spawnSync('python3', ['-I', path.join(import.meta.dirname, '..', 'support', 'convert-fixtures.py'), src, path.join(dir, 'red.png')]);
+    const file = writeDoc('cv-web.pdf', new Uint8Array(fs.readFileSync(src)));
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await openBar(page);
+      await button(page, 'Convert…').click();
+      const dialog = page.getByTestId('convert-dialog');
+      const save = async (format: string, name: string): Promise<string> => {
+        const out = path.join(dir, name);
+        bridge.nextSave = out;
+        await dialog.getByLabel('Format').selectOption(format);
+        await dialog.getByRole('button', { name: 'Convert and save…' }).click();
+        await dialog.getByTestId('convert-message').getByText(`Saved ${name}.`).waitFor({ timeout: 60_000 });
+        return out;
+      };
+      const html = fs.readFileSync(await save('html', 'web.html'), 'utf8');
+      assert.match(html, /Quarterly review/);
+      assert.equal(html.match(/<img src="data:image\/png;base64,/g)?.length, 1, 'the picture is inside the file');
+      assert.match(fs.readFileSync(await save('csv', 'data.csv'), 'utf8'), /^\ufeffQuarterly review/);
+
+      const tiff = await save('tiff', 'pages.tiff');
+      const info = JSON.parse(py('import sys,json\nfrom PIL import Image\nim=Image.open(sys.argv[1])\nprint(json.dumps([im.n_frames,list(im.size),float(im.info["dpi"][0])]))', tiff)) as unknown;
+      assert.deepEqual(info, [2, [1275, 1650], 150]);
+
+      await dialog.getByLabel('This page').check();
+      const good = await save('jpeg', 'good.jpg');
+      await dialog.getByLabel('JPEG quality').fill('20');
+      const small = await save('jpeg', 'small.jpg');
+      assert.ok(fs.statSync(small).size < fs.statSync(good).size * 0.8, `${fs.statSync(small).size} and ${fs.statSync(good).size}`);
+      await dialog.getByLabel('JPEG quality').fill('0');
+      await dialog.getByText('The quality must be 1 to 100.').waitFor();
+      assert.equal(await dialog.getByRole('button', { name: 'Convert and save…' }).isDisabled(), true);
+
+      bridge.nextOpen = [tiff];
+      await dialog.getByRole('button', { name: 'Add files…' }).click();
+      await dialog.getByLabel('Picture page size').selectOption('fit');
+      await dialog.getByRole('button', { name: 'Make PDFs' }).click();
+      await dialog.getByText('pages.pdf (from pictures)').waitFor({ timeout: 60_000 });
+      const back = path.join(dir, 'back.pdf');
+      bridge.nextSave = back;
+      await dialog.getByRole('button', { name: 'Save PDFs…' }).click();
+      await dialog.getByTestId('convert-message').getByText('Saved back.pdf.').waitFor();
+      const pdf = spawnSync('pdfinfo', [back], { encoding: 'utf8' }).stdout;
+      assert.match(pdf, /Pages:\s+2/);
+      assert.match(pdf, /Page size:\s+612 x 792/, 'the pages have their real size again');
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('pictures, text and a Word file to PDF: opened as tabs and saved to a folder', async (t) => {
     if (!have('soffice') || spawnSync('python3', ['-I', '-c', 'import docx']).status !== 0) return t.skip('LibreOffice or python-docx missing');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-cvui2-'));
