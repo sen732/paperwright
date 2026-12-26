@@ -9,6 +9,10 @@
 #define AppName "Paperwright"
 #define ExeName "Paperwright.exe"
 #define ProgId "Paperwright.pdf"
+; A trial build may pass Pack=none: a much larger installer in a fraction of the time.
+#ifndef Pack
+  #define Pack "lzma2/max"
+#endif
 
 [Setup]
 ; Never change AppId: it is how a newer installer finds the version to replace.
@@ -20,6 +24,8 @@ AppPublisher={#AppName}
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\{#AppName}
 PrivilegesRequired=lowest
+; Paperwright is 64-bit only, so Setup is too (needs Inno Setup 7).
+SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -30,7 +36,7 @@ UninstallDisplayIcon={app}\{#ExeName}
 UninstallDisplayName={#AppName}
 OutputDir={#OutputFolder}
 OutputBaseFilename={#AppName}-Setup-{#AppVersion}
-Compression=lzma2/max
+Compression={#Pack}
 SolidCompression=yes
 WizardStyle=modern
 ChangesAssociations=yes

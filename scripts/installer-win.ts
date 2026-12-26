@@ -21,9 +21,9 @@ const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 
 
 function findCompiler(): string {
   const bases = [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'), process.env.ProgramFiles, process.env['ProgramFiles(x86)']];
-  const candidates = [process.env.PAPERWRIGHT_ISCC, ...bases.flatMap((b) => (b ? [path.join(b, 'Inno Setup 7', 'ISCC.exe'), path.join(b, 'Inno Setup 6', 'ISCC.exe')] : []))];
+  const candidates = [process.env.PAPERWRIGHT_ISCC, ...bases.flatMap((b) => (b ? [path.join(b, 'Inno Setup 7', 'ISCC.exe')] : []))];
   const found = candidates.find((c) => c && fs.existsSync(c));
-  if (!found) throw new Error('Inno Setup was not found. Install it from https://jrsoftware.org/isdl.php or set PAPERWRIGHT_ISCC to ISCC.exe.');
+  if (!found) throw new Error('Inno Setup 7 was not found. Install it from https://jrsoftware.org/isdl.php or set PAPERWRIGHT_ISCC to ISCC.exe.');
   return found;
 }
 

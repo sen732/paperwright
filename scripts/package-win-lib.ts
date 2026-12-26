@@ -170,5 +170,7 @@ export function assemblePackage(input: PackageInput): PackageResult {
   ] as const) {
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(licenses, to));
   }
+  // Electron's notices are in LICENSES now; a second copy next to Paperwright's own licence would read as if it were ours.
+  for (const f of ['LICENSE', 'LICENSES.chromium.html']) fs.rmSync(path.join(outDir, f), { force: true });
   return { outDir, executable, helperSha256: status.sha256 };
 }
