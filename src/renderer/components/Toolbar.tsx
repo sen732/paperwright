@@ -21,6 +21,7 @@ export interface ToolbarProps {
   onToggleThumbs(): void;
   onToggleInfo(): void;
   onRecent(): void;
+  onPrint(): void;
   onPreferences(): void;
   /** One line about the recovery copy of the active document (null: nothing to say). */
   recoveryStatus: string | null;
@@ -43,6 +44,9 @@ export function Toolbar(props: ToolbarProps) {
         </button>
         <button type="button" onClick={props.onRecent} title="Recent documents">
           Recent…
+        </button>
+        <button type="button" disabled={disabled} onClick={props.onPrint} title="Print (Ctrl+P)">
+          Print…
         </button>
       </div>
       <div className="pw-group" role="group" aria-label="Navigation">

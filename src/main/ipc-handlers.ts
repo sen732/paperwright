@@ -47,6 +47,7 @@ import { nodeFileSystem, readPdfFile, type FileSystemPort } from './file-service
 import type { CommitOptions, CommitResult } from './save/file-committer';
 import { defaultOfficePort } from './convert/port';
 import { defaultOcrPort } from './ocr/port';
+import { createPrintHandlers } from './print';
 import { isTrustedSender } from './security';
 import { createUserData, createUserDataHandlers, type UserData } from './userdata/handlers';
 import os from 'node:os';
@@ -71,6 +72,8 @@ export interface DialogPort {
 /** The slice of Electron's IpcMainInvokeEvent the handlers rely on. */
 export interface IpcEventLike {
   senderFrame?: { url: string } | null;
+  /** The window's contents (used for printing only). */
+  sender?: unknown;
 }
 
 export type IpcHandler = (event: IpcEventLike, ...args: unknown[]) => Promise<unknown>;
@@ -222,6 +225,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
 
   return {
     ...userDataHandlers,
+    ...createPrintHandlers(),
     [IPC_CHANNELS.openPdfFiles]: async (event, ...args): Promise<OpenPdfFilesResult> => {
       if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
       if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');

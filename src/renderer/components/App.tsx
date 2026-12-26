@@ -14,6 +14,8 @@ import { PreflightDialog } from './PreflightDialog';
 import { AttachmentsDialog } from './AttachmentsDialog';
 import { OcrDialog, type BatchOcrOutcome } from './OcrDialog';
 import { ConvertDialog } from './ConvertDialog';
+import { PrintDialog } from './PrintDialog';
+import { drawSheet, prepareSheets } from '../print/print-sheets';
 import { CompareSession } from '../compare/run-compare';
 import { CompareDialog } from './CompareDialog';
 import { compareDenial } from '../../engine/security/permissions';
@@ -62,7 +64,7 @@ import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialo
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
 import { scanSignatures } from '../state/open-files';
-import { protectionDenial, textCopyDenial } from '../../engine/security/permissions';
+import { printDenial, protectionDenial, textCopyDenial } from '../../engine/security/permissions';
 import type { OutputChoice } from '../state/document-controller';
 import { setCertificateAsker, setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
@@ -137,7 +139,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | { kind: 'crop-picture'; page: number; object: ObjectInfo } | null;
+  type Modal = { kind: 'print' | 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | { kind: 'crop-picture'; page: number; object: ObjectInfo } | null;
   const [modal, setModal] = useState<Modal>(null);
   const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
@@ -425,6 +427,10 @@ export function App() {
         case 'o':
           event.preventDefault();
           actions.open();
+          break;
+        case 'p':
+          event.preventDefault();
+          if (view) setModal({ kind: 'print' });
           break;
         case 's':
           event.preventDefault();
@@ -1047,6 +1053,7 @@ export function App() {
           void refreshRecent();
           setDesktopModal('recent');
         }}
+        onPrint={() => setModal({ kind: 'print' })}
         onPreferences={() => setDesktopModal('prefs')}
         recoveryStatus={describeRecovery(recoveryState, editState?.dirty ?? false)}
       />
@@ -2029,6 +2036,30 @@ export function App() {
             if (!api) throw new Error('Files can only be saved in the desktop app.');
             const r = await api.exportFile(bytes, name);
             return r.ok ? r.names : [];
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === 'print' && activeDoc && (
+        <PrintDialog
+          key={activeDoc.id}
+          pageCount={activeDoc.session.numPages}
+          currentPage={viewerState?.currentPage ?? 1}
+          selectedPages={selection.map((p) => p - 1)}
+          blocked={printDenial(activeDoc.access ?? null)}
+          lowQuality={activeDoc.access?.openedAs === 'user' && !activeDoc.access.permissions.printHighQuality}
+          loadPages={async () => (await activeDoc.session.getAllPageGeometries()).map((g, index) => ({ index, width: g.size.width, height: g.size.height }))}
+          draw={(sheet, dpi, options) => drawSheet(activeDoc.session, sheet, dpi, options)}
+          print={async (sheets, dpi, options, copies, signal, onProgress) => {
+            const api = window.paperwright;
+            const first = sheets[0];
+            if (!api || !first) return { ok: false, canceled: false, message: 'Printing is only available in the desktop app.' };
+            const ready = await prepareSheets(activeDoc.session, sheets, dpi, options, { signal, onProgress });
+            try {
+              return await api.print({ width: first.width, height: first.height, copies, grey: options.grey });
+            } finally {
+              ready.dispose();
+            }
           }}
           onClose={() => setModal(null)}
         />
