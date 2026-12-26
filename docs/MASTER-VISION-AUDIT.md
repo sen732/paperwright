@@ -23,7 +23,7 @@ The rows below replace what the older text says about the same items. Built on L
 | 13 | Printing with preview; one-step preparation for PDF/X | No PDF/A, PDF/X or PDF/UA conformance claim: there is no independent validator |
 | 14 | Portfolios (make, change, end); folder search index; workflows of several steps; queue | Scheduling |
 | 15 | Tools sidebar; shortcut list and changes | Screen-reader test with a real reader |
-| 17 | | Memory-leak tests; a real printer; Windows runs of everything in this table |
+| 17 | Memory test of the window (`memory.test.ts`) | Memory of the workers; a real printer; Windows runs of everything in this table |
 
 **XFA compatibility level (§7).** Paperwright never draws or runs XFA (`enableXfa: false`): the format was removed in PDF 2.0 and can carry scripts and server connections.
 - *Form with ordinary fields and an XFA copy* (static, hybrid): works fully on the ordinary fields. The first change that the copy would contradict removes the copy and says so; otherwise Acrobat would go on showing the old values and pages.

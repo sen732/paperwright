@@ -29,7 +29,9 @@ Bugs found on the way and fixed: a search result in a file that was not open yet
 
 Licence papers: `THIRD-PARTY-LICENSES.txt` (`npm run licenses`), `docs/LEGAL-COMPLIANCE.md` with the checks left for the finished package.
 
-Still to do: memory-leak tests; a destructive picture crop; Windows and real-printer runs of everything above.
+Memory: `tests/browser/memory.test.ts` opens, edits and closes two 40-page files 11 times; the window's heap grows by about 50 KB a round and no page elements or listeners stay. The memory of the worker processes is not measured.
+
+Still to do: a destructive picture crop; Windows and real-printer runs of everything above.
 
 Tools the full suite needs on Linux: qpdf, poppler, tesseract (deu, fra), pdftk-java, TeX Live (latex-extra, xetex, fonts-recommended), fonts-inter, LibreOffice, Python with pikepdf, pypdf, Pillow, fontTools, numpy; set `PAPERWRIGHT_CMYK_PROFILE` to TeX Live's `FOGRA39L_coated.icc` and `TESSDATA_PREFIX` to the folder of the language files.
 
