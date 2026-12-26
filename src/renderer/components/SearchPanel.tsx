@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { IndexStatus } from '../../shared/ipc';
+import type { IndexProgress } from './search-index';
 import { regexProblem } from '../../engine/search/text-match';
 import type { DocumentResult, SearchRun, SearchSource } from '../../engine/search/multi-search';
 import { ANNOTATION_FILTER_TYPES, filterProblem, filtersActive, type AnnotationFilterType, type MetadataField, type SearchFilters } from '../../engine/search/filters';
@@ -16,9 +18,17 @@ export interface SearchRequest {
   wholeWord: boolean;
   regex: boolean;
   filters?: SearchFilters;
+  /** Also search the files of the indexed folders. */
+  indexed?: boolean;
 }
 
 export interface SearchPanelProps {
+  index: {
+    status(): Promise<IndexStatus | null>;
+    addFolder(): Promise<IndexStatus | null>;
+    removeFolder(id: string | null): Promise<IndexStatus | null>;
+    update(signal: AbortSignal, onProgress: (p: IndexProgress) => void): Promise<string[]>;
+  };
   hidden: boolean;
   sources: SearchSourceSet;
   inputRef: React.RefObject<HTMLInputElement | null>;
@@ -65,10 +75,38 @@ export function SearchPanel(props: SearchPanelProps) {
   const [partial, setPartial] = useState<DocumentResult[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const [index, setIndex] = useState<IndexStatus | null>(null);
+  const [indexed, setIndexed] = useState(true);
+  useEffect(() => {
+    if (!props.hidden && index === null) void props.index.status().then(setIndex, () => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.hidden]);
+  const hasIndex = (index?.folders.length ?? 0) > 0;
+  const refreshIndex = async (signal: AbortSignal): Promise<void> => {
+    const said = await props.index.update(signal, (p) => setProgress(`Indexing ${p.name} (${p.done + 1} of ${p.total})`));
+    setIndex(await props.index.status());
+    setNotes(said);
+  };
+  /** Runs one piece of work on the index with the Cancel button at hand. */
+  const indexWork = async (task: (signal: AbortSignal) => Promise<void>): Promise<void> => {
+    const ac = new AbortController();
+    abort.current = ac;
+    setBusy(true);
+    setNotes([]);
+    try {
+      await task(ac.signal);
+    } catch (e) {
+      setNotes([e instanceof Error ? e.message : 'The index could not be changed.']);
+    } finally {
+      setBusy(false);
+      setProgress('');
+      abort.current = null;
+    }
+  };
 
   const start = async (): Promise<void> => {
     if (busy || query.trim() === '' || regexError || filterError) return;
-    const request: SearchRequest = { query, matchCase, wholeWord, regex, ...(filtersActive(filters) ? { filters } : {}) };
+    const request: SearchRequest = { query, matchCase, wholeWord, regex, ...(filtersActive(filters) ? { filters } : {}), ...(hasIndex && indexed ? { indexed: true } : {}) };
     const ac = new AbortController();
     abort.current = ac;
     setBusy(true);
@@ -77,8 +115,9 @@ export function SearchPanel(props: SearchPanelProps) {
     setNotes([]);
     props.onClear();
     try {
+      if (request.indexed) await refreshIndex(ac.signal);
       const result = await props.run(request, ac.signal, (r, done, total) => {
-        setProgress(`${r.name} (${done} of ${total})`);
+        setProgress(`Searching ${r.name} (${done} of ${total})`);
         setPartial((p) => [...p, r]);
       });
       setRun({ result, request });
@@ -166,6 +205,23 @@ export function SearchPanel(props: SearchPanelProps) {
           </button>
         </div>
       </form>
+      <details data-testid="search-index">
+        <summary>Folder index{hasIndex ? ` (${index?.documents} file${index?.documents === 1 ? '' : 's'})` : ''}</summary>
+        <div className="pw-search-note">Keeps the text of the PDFs in a folder on this computer, so that all of them are searched at once. Removing a folder deletes the text kept for it. The files are never changed.</div>
+        {hasIndex && (
+          <label>
+            <input type="checkbox" data-testid="search-indexed" checked={indexed} onChange={(e) => setIndexed(e.target.checked)} /> Search the indexed folders too
+          </label>
+        )}
+        {index?.folders.map((f) => (
+          <div key={f.id} data-testid="index-folder">
+            {f.name}: {f.documents} file{f.documents === 1 ? '' : 's'}{f.skipped > 0 ? `, ${f.skipped} not readable` : ''}{' '}
+            <button type="button" aria-label={`Remove the folder ${f.name} from the index`} disabled={busy} onClick={() => void indexWork(async () => setIndex(await props.index.removeFolder(f.id)))}>✕</button>
+          </div>
+        ))}
+        <button type="button" data-testid="index-add" disabled={busy} onClick={() => void indexWork(async (signal) => { const s = await props.index.addFolder(); if (s) (setIndex(s), await refreshIndex(signal)); })}>Add a folder…</button>{' '}
+        {hasIndex && <button type="button" data-testid="index-update" disabled={busy} onClick={() => void indexWork(refreshIndex)}>Update now</button>}
+      </details>
       {props.sources.extras.length > 0 && (
         <div data-testid="search-extras" style={{ fontSize: 12 }}>
           Added files:{' '}
@@ -183,7 +239,7 @@ export function SearchPanel(props: SearchPanelProps) {
         </div>
       )}
       <div aria-live="polite" data-testid="search-status">
-        {busy && `Searching ${progress}…`}
+        {busy && `${progress || 'Searching'}…`}
         {!busy && run && `${total} match${total === 1 ? '' : 'es'} in ${run.result.documents.filter((d) => d.hits.length > 0).length} of ${run.result.documents.length} document${run.result.documents.length === 1 ? '' : 's'}${run.result.documents.some((d) => d.filteredOut) ? `, ${run.result.documents.filter((d) => d.filteredOut).length} left out by the filters` : ''}${run.result.cancelled ? ' (cancelled)' : ''}`}
       </div>
       {notes.map((n) => (

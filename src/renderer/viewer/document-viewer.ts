@@ -114,6 +114,8 @@ export class DocumentViewer {
   private scale = 1;
   private rotation: Rotation = 0;
   private currentPage = 1;
+  /** Page asked for before the pages were known (a search result opens its file and goes to a page at once). */
+  private pageBeforeInit: number | null = null;
   private error: string | null = null;
   private destroyed = false;
   private resizeObserver: ResizeObserver | null = null;
@@ -164,6 +166,8 @@ export class DocumentViewer {
       this.resizeObserver.observe(this.scroller);
     }
     this.relayout();
+    if (this.pageBeforeInit !== null) this.goToPage(this.pageBeforeInit);
+    this.pageBeforeInit = null;
   }
 
   // -- public API -------------------------------------------------------------
@@ -384,6 +388,7 @@ export class DocumentViewer {
   }
 
   goToPage(pageNumber: number): void {
+    if (this.pages.length === 0) this.pageBeforeInit = pageNumber;
     if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > this.pages.length) return;
     this.setScrollTop(scrollOffsetForPage(this.layout, pageNumber - 1, this.padding));
     this.currentPage = pageNumber;

@@ -28,15 +28,17 @@ import { isTrustedSender } from '../security';
 import { PreferencesStore } from './preferences-store';
 import { RecentStore } from './recent-store';
 import { RecoveryStore } from './recovery-store';
+import { SearchIndex } from './search-index';
 
 export interface UserData {
   preferences: PreferencesStore;
   recent: RecentStore;
   recovery: RecoveryStore;
+  searchIndex: SearchIndex;
 }
 
 export function createUserData(dir: string, instance?: string): UserData {
-  return { preferences: new PreferencesStore(dir), recent: new RecentStore(dir), recovery: new RecoveryStore(dir, instance) };
+  return { preferences: new PreferencesStore(dir), recent: new RecentStore(dir), recovery: new RecoveryStore(dir, instance), searchIndex: new SearchIndex(path.join(dir, 'search-index')) };
 }
 
 type Handler = (event: { senderFrame?: { url: string } | null }, ...args: unknown[]) => Promise<unknown>;

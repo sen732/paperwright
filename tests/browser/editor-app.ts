@@ -152,6 +152,7 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
       print: (request) => call('paperwright:print', [request]),
       listFonts: () => call('paperwright:list-fonts', []),
       readFont: (id) => call('paperwright:read-font', [id]),
+      searchIndex: (what, argument) => call('paperwright:search-index', [what, argument]),
     };
   })()`;
   await page.evaluate(shim);

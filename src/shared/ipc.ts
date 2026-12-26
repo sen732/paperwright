@@ -45,6 +45,7 @@ export const IPC_CHANNELS = {
   print: 'paperwright:print',
   listFonts: 'paperwright:list-fonts',
   readFont: 'paperwright:read-font',
+  searchIndex: 'paperwright:search-index',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -247,6 +248,8 @@ export interface PaperwrightApi {
   listFonts(): Promise<InstalledFontFamily[]>;
   /** The font file with an id from the list, or null when it can no longer be read. */
   readFont(id: string): Promise<Uint8Array | null>;
+  /** The text kept of the PDFs in folders the reader chose to index (see `IndexRequests`). */
+  searchIndex<K extends keyof IndexRequests>(what: K, argument: IndexRequests[K]['argument']): Promise<IndexRequests[K]['answer']>;
 }
 
 export type FontStyleKey = 'regular' | 'bold' | 'italic' | 'boldItalic';
@@ -519,4 +522,65 @@ export function isOpenPdfFilesResult(value: unknown): value is OpenPdfFilesResul
     }
     return file.ok === false && typeof file.code === 'string' && typeof file.message === 'string';
   });
+}
+
+export interface IndexStatus {
+  /** Folders by their last name only; `skipped` counts files whose text could not be read (encrypted or damaged). */
+  folders: Array<{ id: string; name: string; documents: number; skipped: number }>;
+  documents: number;
+}
+
+export interface IndexedDocument {
+  id: string;
+  name: string;
+  pageCount: number;
+  /** The id under which the file is open in the window, if it is. */
+  openAs: string | null;
+}
+
+/** What the window can ask of the search index. */
+export interface IndexRequests {
+  status: { argument: null; answer: IndexStatus };
+  /** Asks for a folder and adds it; null when the reader cancels. */
+  'add-folder': { argument: null; answer: IndexStatus | null };
+  /** Removes a folder, or all with null, and deletes the text kept for it. */
+  'remove-folder': { argument: string | null; answer: IndexStatus };
+  /** Finds files that are new, changed or gone. */
+  scan: { argument: null; answer: { work: Array<{ id: string; name: string }>; unreachable: string[] } };
+  /** The bytes of a file of the index. */
+  read: { argument: string; answer: Uint8Array | null };
+  store: { argument: { id: string; pages: string[]; reason: string | null }; answer: null };
+  list: { argument: null; answer: IndexedDocument[] };
+  /** The text of each page. */
+  text: { argument: string; answer: string[] | null };
+  open: { argument: string; answer: PdfFileResult | null };
+}
+
+const INDEX_ID = /^[df]\d{1,9}$/;
+/** 100,000 pages and 200 million characters: far beyond any real document. */
+export function validateIndexArgs(args: readonly unknown[]): args is { [K in keyof IndexRequests]: [K, IndexRequests[K]['argument']] }[keyof IndexRequests] {
+  if (args.length !== 2) return false;
+  const [what, a] = args;
+  switch (what) {
+    case 'status':
+    case 'add-folder':
+    case 'scan':
+    case 'list':
+      return a === null;
+    case 'remove-folder':
+      return a === null || (typeof a === 'string' && INDEX_ID.test(a));
+    case 'read':
+    case 'text':
+    case 'open':
+      return typeof a === 'string' && INDEX_ID.test(a);
+    case 'store': {
+      if (typeof a !== 'object' || a === null) return false;
+      const { id, pages, reason } = a as Record<string, unknown>;
+      if (typeof id !== 'string' || !INDEX_ID.test(id) || !Array.isArray(pages) || pages.length > 100_000 || !(reason === null || (typeof reason === 'string' && reason.length <= 300))) return false;
+      let size = 0;
+      return pages.every((p) => typeof p === 'string' && (size += p.length) <= 200_000_000);
+    }
+    default:
+      return false;
+  }
 }

@@ -28,6 +28,7 @@ import { ocrDocument } from '../ocr/run-ocr';
 import { ocrBridge } from '../ocr/bridge';
 import { BatchDialog } from './BatchDialog';
 import { SearchPanel } from './SearchPanel';
+import { indexSources, updateIndex } from './search-index';
 import { AddLinkDialog, ShapesPanel, colourOf, type ShapeStyle } from './ShapesPanel';
 import { selectedTextAreas, type LinkArea } from '../viewer/selected-areas';
 import { MeasurePanel, type MeasureConfig } from './MeasurePanel';
@@ -1482,7 +1483,16 @@ export function App() {
                     },
                   } as SearchSource & { prepare(): Promise<number> };
                 });
-              return searchSources([...open, ...files], request.query, { matchCase: request.matchCase, wholeWord: request.wholeWord, regex: request.regex, ...(request.filters ? { filters: request.filters } : {}), signal, onDocument });
+              const api = window.paperwright;
+              const isOpen = (fileId: string): boolean => store.getSnapshot().documents.some((d) => d.fileId === fileId) || searchFiles.some((f) => f.fileId === fileId);
+              const indexed = request.indexed && api ? await indexSources(api, engine, isOpen, factsOf, annotationPagesOf) : [];
+              return searchSources([...open, ...files, ...indexed], request.query, { matchCase: request.matchCase, wholeWord: request.wholeWord, regex: request.regex, ...(request.filters ? { filters: request.filters } : {}), signal, onDocument });
+            }}
+            index={{
+              status: async () => (await window.paperwright?.searchIndex('status', null)) ?? null,
+              addFolder: async () => (await window.paperwright?.searchIndex('add-folder', null)) ?? null,
+              removeFolder: async (id) => (await window.paperwright?.searchIndex('remove-folder', id)) ?? null,
+              update: async (signal, onProgress) => (window.paperwright ? updateIndex(window.paperwright, getBrowserPdfEngine(), signal, onProgress) : []),
             }}
             addFiles={async () => {
               const api = window.paperwright;
@@ -1508,7 +1518,12 @@ export function App() {
               void (async () => {
                 let docId = store.get(result.sourceId)?.id ?? null;
                 if (!docId) {
-                  const f = searchFiles.find((x) => x.key === result.sourceId);
+                  let f: { name: string; data: Uint8Array; fileId: string } | undefined = searchFiles.find((x) => x.key === result.sourceId);
+                  if (result.sourceId.startsWith('index:')) {
+                    const got = await window.paperwright?.searchIndex('open', result.sourceId.slice('index:'.length));
+                    if (!got?.ok) return store.setNotice(`${result.name} could not be opened${got ? `: ${got.message}` : '. It may have been moved; update the index.'}`);
+                    f = got;
+                  }
                   if (!f) return;
                   const failure = await openFileBytes(getBrowserPdfEngine(), store, { name: f.name, data: f.data, fileId: f.fileId });
                   if (failure) return;

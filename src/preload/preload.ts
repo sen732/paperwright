@@ -176,6 +176,11 @@ const api: PaperwrightApi = {
     if (r !== null && !(r instanceof Uint8Array)) throw new Error('The main process returned an invalid response.');
     return r;
   },
+  async searchIndex(what, argument) {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.searchIndex, what, argument);
+    if (typeof r !== 'object') throw new Error('The main process returned an invalid response.');
+    return r as never;
+  },
 };
 
 contextBridge.exposeInMainWorld('paperwright', api);

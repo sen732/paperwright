@@ -21,6 +21,7 @@ import {
   validateExportPartsArgs,
   validateDirtyCountArgs,
   validateFileIdArgs,
+  validateIndexArgs,
   validateOpenPdfFilesArgs,
   validateOcrCancelArgs,
   validateConvertRequestArgs,
@@ -228,6 +229,40 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
     ...userDataHandlers,
     ...createPrintHandlers(),
     ...createFontHandlers(),
+    [IPC_CHANNELS.searchIndex]: async (event, ...args) => {
+      if (!isTrustedSender(event.senderFrame?.url) || !validateIndexArgs(args)) throw makeError('invalid-request');
+      const index = userData.searchIndex;
+      const [what, argument] = args;
+      switch (what) {
+        case 'status':
+          return index.status();
+        case 'add-folder': {
+          const selection = await deps.dialog.showOpenDialog({ title: 'Choose a folder to index', properties: ['openDirectory'], filters: [] });
+          const folder = selection.canceled ? undefined : selection.filePaths[0];
+          return folder ? index.addFolder(folder) : null;
+        }
+        case 'remove-folder':
+          return index.removeFolder(argument);
+        case 'scan':
+          return index.scan();
+        case 'store':
+          await index.store(argument.id, argument.pages, argument.reason);
+          return null;
+        case 'list':
+          return (await index.list()).map(({ path: p, ...d }) => ({ ...d, openAs: registry.idOfPath(p, platform === 'win32') ?? null }));
+        case 'text':
+          return index.text(argument);
+        case 'read': {
+          const p = await index.pathOf(argument);
+          const r = p ? await readPdfFile(p, fileSystem) : null;
+          return r?.ok ? r.data : null;
+        }
+        case 'open': {
+          const p = await index.pathOf(argument);
+          return p ? openOne(p) : null;
+        }
+      }
+    },
     [IPC_CHANNELS.openPdfFiles]: async (event, ...args): Promise<OpenPdfFilesResult> => {
       if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
       if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');

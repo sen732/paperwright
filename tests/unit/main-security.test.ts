@@ -182,6 +182,7 @@ describe('IPC contract', () => {
       'paperwright:restore-session',
       'paperwright:save-file',
       'paperwright:save-file-as',
+      'paperwright:search-index',
       'paperwright:set-preferences',
     ]);
     for (const channel of ALL_IPC_CHANNELS) assert.match(channel, /^paperwright:/);
