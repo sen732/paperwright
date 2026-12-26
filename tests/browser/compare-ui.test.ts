@@ -14,6 +14,7 @@ import { PDFDocument } from 'pdf-lib';
 import { encryptDocument } from '../../src/engine/security/document';
 import { button, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
 import { startHarness, waitForPageRendered, type Harness } from './harness';
+import { extrasPair } from '../support/extras-fixtures';
 import { have } from '../support/ocr-fixtures';
 
 let harness: Harness;
@@ -142,6 +143,33 @@ describe('compare, in the application', () => {
       // the pictures of page 2 still differ
       await dialog.getByTestId('compare-pair-1').click();
       await dialog.getByTestId('compare-visual-count').getByText(/look different/).waitFor({ timeout: 30_000 });
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('lists differences in comments, fields, bookmarks and files apart from the pages, and goes to their page', async () => {
+    const two = await extrasPair();
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      await openOnDisk(page, bridge, [writeDoc('extras-a.pdf', two.a), writeDoc('extras-b.pdf', two.b)], 2);
+      await waitForPageRendered(page, 1);
+      await page.locator('.pw-tab').first().click();
+      await openBar(page);
+      await button(page, 'Compare…').click();
+      const dialog = page.getByTestId('compare-dialog');
+      await dialog.getByRole('button', { name: 'Compare', exact: true }).click();
+      const extras = dialog.getByTestId('compare-extras');
+      await extras.getByText('9 differences in comments, form fields, bookmarks, attached files and properties').waitFor({ timeout: 60_000 });
+      await extras.locator('summary').click();
+      assert.deepEqual(
+        await extras.getByTestId('compare-extra').evaluateAll((all) => all.map((e) => `${e.getAttribute('data-group')} ${e.getAttribute('data-change')}`)),
+        ['comment removed', 'comment added', 'comment changed', 'field removed', 'field changed', 'field changed', 'bookmark changed', 'file changed', 'property changed'],
+      );
+      assert.ok(!(await extras.innerText()).includes('hunter'));
+      await extras.getByTestId('compare-extra').filter({ hasText: 'Cebu' }).getByRole('button').click();
+      await dialog.getByTestId('compare-pair-label').getByText('page 2 → 3').waitFor();
       assert.deepEqual(app.problems, []);
     } finally {
       await app.close();

@@ -385,6 +385,8 @@ textarea.pw-formfield { resize: none; padding: 2px; }
 .pw-modal-wide { width: calc(96 * var(--vw)); max-width: 1600px; height: calc(92 * var(--vh)); }
 .pw-cmp-head { margin-bottom: 4px; }
 .pw-cmp-warn { margin: 2px 0; color: var(--text-dim); }
+.pw-cmp-extras { margin: 2px 0; }
+.pw-cmp-extras ul { max-height: 30vh; overflow-y: auto; margin: 4px 0; padding-left: 18px; }
 .pw-cmp { display: grid; grid-template-columns: 220px minmax(0, 1fr) 280px; gap: 10px; min-height: 0; flex: 1 1 auto; height: 100%; }
 .pw-cmp-side, .pw-cmp-changes { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
 .pw-cmp-main { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }

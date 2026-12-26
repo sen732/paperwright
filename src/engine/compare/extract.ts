@@ -9,6 +9,7 @@ import { loadForEdit } from '../edit/analyze';
 import { listPageObjects } from '../edit/object-edit';
 import { N, dictOf, resolve } from '../edit/pdf-objects';
 import { listPageText, type TextBlockInfo, type TextRunInfo } from '../edit/text-edit';
+import { readExtras } from './extras';
 import type { Box, DocumentExtract, PageExtract, PictureInfo, Word } from './types';
 
 const MAX_WORDS_PER_PAGE = 20000;
@@ -118,7 +119,7 @@ export async function extractDocument(bytes: Uint8Array, onProgress?: (done: num
     pages.push(extractPage(doc, i));
     if (onProgress && (i % 5 === 4 || i === total - 1)) await onProgress(i + 1, total);
   }
-  return { pages, title: doc.getTitle() ?? '' };
+  return { pages, title: doc.getTitle() ?? '', extras: await readExtras(doc) };
 }
 
 export function extractPage(doc: PDFDocument, index: number): PageExtract {

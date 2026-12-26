@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { KIND_LABEL, describePair, tone } from '../../engine/compare/report';
+import { EXTRA_WORD, GROUP_LABEL, KIND_LABEL, describePair, extraPlace, tone } from '../../engine/compare/report';
 import type { Box, Change, ChangeKind, CompareOptions } from '../../engine/compare/types';
 import type { Pixels } from '../../engine/compare/visual';
 import type { CompareSession, PairDrawing } from '../compare/run-compare';
@@ -63,7 +63,7 @@ function Pane(props: { label: string; testId: string; drawing: { pixels: Pixels;
   );
 }
 
-const OPTION_DEFAULTS: Required<Pick<CompareOptions, 'ignoreCase' | 'ignorePunctuation' | 'formatting' | 'graphics' | 'pairing' | 'positionTolerance'>> = { ignoreCase: false, ignorePunctuation: false, formatting: true, graphics: true, pairing: 'auto', positionTolerance: 1.5 };
+const OPTION_DEFAULTS: Required<Pick<CompareOptions, 'ignoreCase' | 'ignorePunctuation' | 'formatting' | 'graphics' | 'extras' | 'pairing' | 'positionTolerance'>> = { ignoreCase: false, ignorePunctuation: false, formatting: true, graphics: true, extras: true, pairing: 'auto', positionTolerance: 1.5 };
 
 /**
  * Compares the open document with another open document: a list of what changed (words, typefaces, sizes, positions, pictures,
@@ -287,6 +287,9 @@ export function CompareDialog(props: {
         <label className="pw-check">
           <input type="checkbox" checked={options.graphics} disabled={busy} onChange={(e) => setOptions({ ...options, graphics: e.target.checked })} /> Report pictures and drawn shapes
         </label>
+        <label className="pw-check">
+          <input type="checkbox" checked={options.extras} disabled={busy} onChange={(e) => setOptions({ ...options, extras: e.target.checked })} /> Report comments, form fields, bookmarks, attached files and document properties
+        </label>
         <label>
           Pair pages
           <select value={options.pairing} disabled={busy} onChange={(e) => setOptions({ ...options, pairing: e.target.value as 'auto' | 'number' })}>
@@ -383,6 +386,32 @@ export function CompareDialog(props: {
           {x}
         </p>
       ))}
+      {session.structural && options.extras && (
+        <details className="pw-cmp-extras" data-testid="compare-extras">
+          <summary>
+            {result!.extras.length === 0 ? 'No differences' : `${result!.extras.length} difference${result!.extras.length === 1 ? '' : 's'}`} in comments, form fields, bookmarks, attached files and properties
+          </summary>
+          <ul>
+            {result!.extras.slice(0, 1000).map((x) => {
+              const at = pairs.findIndex((p) => (x.pageA !== null && p.a === x.pageA - 1) || (x.pageA === null && x.pageB !== null && p.b === x.pageB - 1));
+              return (
+                <li key={x.id} data-testid="compare-extra" data-group={x.group} data-change={x.change}>
+                  <span className={`pw-cmp-tag pw-cmp-${x.change}`}>
+                    {GROUP_LABEL[x.group]}: {EXTRA_WORD[x.change].toLowerCase()}
+                  </span>{' '}
+                  {x.detail}{' '}
+                  {at >= 0 && (
+                    <button type="button" onClick={() => setPair(at)}>
+                      Show {extraPlace(x)}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+            {result!.extras.length > 1000 && <li>…and {result!.extras.length - 1000} more; a saved HTML or JSON report holds all of them.</li>}
+          </ul>
+        </details>
+      )}
       <div className="pw-cmp">
         <aside className="pw-cmp-side" aria-label="Pages">
           {session.structural && (

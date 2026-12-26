@@ -58,6 +58,17 @@ export interface PageExtract {
 export interface DocumentExtract {
   pages: PageExtract[];
   title: string;
+  /** Comments, form fields, bookmarks, attached files and properties. */
+  extras?: DocumentExtras;
+}
+
+export interface DocumentExtras {
+  comments: Array<{ page: number; type: string; text: string; author: string; colour: string; opacity: number; rect: Box }>;
+  fields: Array<{ name: string; type: string; value: string; /** A password field: its value is never shown. */ hidden: boolean; options: string[]; required: boolean; readOnly: boolean; page: number | null; rect: Box | null }>;
+  bookmarks: Array<{ title: string; /** Titles of the bookmarks it is under. */ path: string[]; page: number | null }>;
+  files: Array<{ name: string; size: number | null; hash: string | null; description: string }>;
+  properties: Record<string, string>;
+  problems: string[];
 }
 
 // ----- Results -----
@@ -98,6 +109,21 @@ export interface Change {
   fromOcr: boolean;
 }
 
+export type ExtraGroup = 'comment' | 'field' | 'bookmark' | 'file' | 'property';
+
+/** A difference in what the documents carry besides the content of their pages. */
+export interface ExtraChange {
+  id: number;
+  group: ExtraGroup;
+  change: 'added' | 'removed' | 'changed';
+  detail: string;
+  /** Page numbers (1-based), null when it is not on a page there. */
+  pageA: number | null;
+  pageB: number | null;
+  before: string;
+  after: string;
+}
+
 export type PagePairKind = 'same' | 'moved' | 'added' | 'removed';
 
 export interface PagePair {
@@ -121,6 +147,8 @@ export interface CompareOptions {
   formatting?: boolean;
   /** Report pictures and shapes. */
   graphics?: boolean;
+  /** Report comments, form fields, bookmarks, attached files and document properties. */
+  extras?: boolean;
   /** 'auto' pairs pages by content (finds inserted, removed and reordered pages); 'number' pairs page 1 with page 1 and so on. */
   pairing?: 'auto' | 'number';
   /** Smallest movement of text that is reported, points. */
@@ -153,6 +181,8 @@ export interface CompareSummary {
 export interface CompareResult {
   pairs: PagePair[];
   changes: Change[];
+  /** Differences in comments, form fields, bookmarks, attached files and properties; not part of `summary`. */
+  extras: ExtraChange[];
   summary: CompareSummary;
   /** Things the person should know about how far to trust the result. */
   warnings: string[];

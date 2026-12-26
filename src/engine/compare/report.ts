@@ -5,7 +5,7 @@
  */
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import type { Change, ChangeKind, CompareResult } from './types';
+import type { Change, ChangeKind, CompareResult, ExtraChange, ExtraGroup } from './types';
 import type { VisualRegion } from './visual';
 
 export interface ReportVisual {
@@ -52,6 +52,12 @@ export const KIND_LABEL: Record<ChangeKind, string> = {
   'page-size-changed': 'Page size changed',
 };
 
+export const GROUP_LABEL: Record<ExtraGroup, string> = { comment: 'Comments', field: 'Form fields', bookmark: 'Bookmarks', file: 'Attached files', property: 'Document properties' };
+export const EXTRA_WORD: Record<ExtraChange['change'], string> = { added: 'Added', removed: 'Removed', changed: 'Changed' };
+const extraGroups = (result: CompareResult): Array<[string, ExtraChange[]]> => (Object.keys(GROUP_LABEL) as ExtraGroup[]).map((g): [string, ExtraChange[]] => [GROUP_LABEL[g], result.extras.filter((x) => x.group === g)]).filter(([, list]) => list.length > 0);
+/** Where an extra difference is, or an empty text for one that is not on a page. */
+export const extraPlace = (x: ExtraChange): string => (x.pageA === null && x.pageB === null ? '' : pageText(x.pageA, x.pageB));
+
 const COLOUR: Record<string, [number, number, number]> = { added: [0.05, 0.5, 0.2], removed: [0.75, 0.1, 0.1], changed: [0.8, 0.5, 0], moved: [0.1, 0.3, 0.75] };
 export const tone = (kind: ChangeKind): 'added' | 'removed' | 'changed' | 'moved' => (/added/.test(kind) ? 'added' : /removed/.test(kind) ? 'removed' : /moved/.test(kind) ? 'moved' : 'changed');
 
@@ -85,6 +91,7 @@ export function reportJson(input: ReportInput): string {
         changes: p.changes,
       })),
       changes: result.changes.map((c) => ({ id: c.id, kind: c.kind, firstPage: c.pageA, secondPage: c.pageB, before: c.before, after: c.after, detail: c.detail, recognizedText: c.fromOcr })),
+      otherDifferences: result.extras.map((x) => ({ kind: x.group, change: x.change, firstPage: x.pageA, secondPage: x.pageB, before: x.before, after: x.after, detail: x.detail })),
     },
     null,
     2,
@@ -142,6 +149,12 @@ export function reportHtml(input: ReportInput): string {
     }
     out.push('</div>');
   });
+  if (result.options.extras) {
+    out.push('<h2>Comments, form fields, bookmarks, attached files and properties</h2>');
+    const groups = extraGroups(result);
+    if (groups.length === 0) out.push('<p>No differences.</p>');
+    for (const [label, list] of groups) out.push(`<h3>${esc(label)}</h3><table>${list.map((x) => `<tr><td class="tag ${x.change}">${EXTRA_WORD[x.change]}</td><td>${esc(extraPlace(x))}</td><td>${esc(x.detail)}</td></tr>`).join('')}</table>`);
+  }
   if (input.visualNote) out.push(`<p><i>${esc(input.visualNote)}</i></p>`);
   out.push('</body></html>');
   return out.join('\n');
@@ -269,6 +282,20 @@ export async function reportPdf(input: ReportInput): Promise<{ bytes: Uint8Array
     w.y -= 4;
   });
   if (shown >= LIMIT) w.line(`The list stops after ${LIMIT} differences; the HTML and JSON reports hold all of them.`, { bold: true });
+
+  if (result.options.extras) {
+    w.y -= 8;
+    w.line('Comments, form fields, bookmarks, attached files and properties', { size: 14, bold: true, gap: 3 });
+    const groups = extraGroups(result);
+    if (groups.length === 0) w.line('No differences.', { indent: 6 });
+    for (const [label, list] of groups) {
+      w.need(40);
+      w.line(`${label} (${list.length})`, { bold: true, gap: 1 });
+      for (const x of list.slice(0, 1000)) w.line(`${EXTRA_WORD[x.change]}${extraPlace(x) ? `, ${extraPlace(x)}` : ''}: ${x.detail}`, { indent: 10, size: 9, colour: COLOUR[x.change] as [number, number, number] });
+      if (list.length > 1000) w.line(`... and ${list.length - 1000} more; the HTML and JSON reports hold all of them.`, { indent: 10, bold: true });
+      w.y -= 4;
+    }
+  }
 
   // visual pages
   const withImages = [...(input.visuals?.entries() ?? [])].filter(([, v]) => v.a || v.b || v.overlay).sort((p, q) => p[0] - q[0]);

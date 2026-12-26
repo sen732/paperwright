@@ -150,7 +150,7 @@ export class CompareSession {
       );
       for (const p of pairs) p.identical = false;
       const empty = compareExtractsOptions(input.options);
-      result = { pairs, changes: [], summary: summarize(pairs, [], pairs.filter((p) => p.a !== null).length, pairs.filter((p) => p.b !== null).length), warnings: [blocked], options: empty };
+      result = { pairs, changes: [], extras: [], summary: summarize(pairs, [], pairs.filter((p) => p.a !== null).length, pairs.filter((p) => p.b !== null).length), warnings: [blocked], options: empty };
       return new CompareSession(result, false, blocked, input.nameA, input.nameB, ra, rb);
     } catch (error) {
       ra.close();
@@ -235,5 +235,5 @@ export class CompareSession {
 }
 
 function compareExtractsOptions(o: CompareOptions): CompareResult['options'] {
-  return { ignoreCase: o.ignoreCase ?? false, ignorePunctuation: o.ignorePunctuation ?? false, formatting: o.formatting ?? true, graphics: o.graphics ?? true, pairing: o.pairing ?? 'auto', positionTolerance: o.positionTolerance ?? 1.5, sizeTolerance: o.sizeTolerance ?? 0.3, pairThreshold: o.pairThreshold ?? 0.5 };
+  return { ignoreCase: o.ignoreCase ?? false, ignorePunctuation: o.ignorePunctuation ?? false, formatting: o.formatting ?? true, graphics: o.graphics ?? true, extras: o.extras ?? true, pairing: o.pairing ?? 'auto', positionTolerance: o.positionTolerance ?? 1.5, sizeTolerance: o.sizeTolerance ?? 0.3, pairThreshold: o.pairThreshold ?? 0.5 };
 }

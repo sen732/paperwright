@@ -6,7 +6,8 @@
 import { diffSequences } from './diff';
 import { extractDocument } from './extract';
 import { pairByNumber, pairPages } from './match';
-import type { Box, Change, ChangeKind, CompareOptions, CompareResult, CompareSummary, DocumentExtract, PageExtract, PagePair, PictureInfo, Word } from './types';
+import { compareExtras } from './extras';
+import type { Box, Change, ChangeKind, CompareOptions, CompareResult, CompareSummary, DocumentExtract, PageExtract, PagePair, PictureInfo, Word, ExtraChange } from './types';
 
 const KINDS: ChangeKind[] = ['text-added', 'text-removed', 'text-modified', 'text-moved', 'font-changed', 'size-changed', 'style-changed', 'position-changed', 'picture-added', 'picture-removed', 'picture-replaced', 'picture-moved', 'shape-added', 'shape-removed', 'shape-moved', 'page-size-changed'];
 
@@ -14,6 +15,7 @@ export const DEFAULTS: CompareResult['options'] = {
   ignoreCase: false,
   ignorePunctuation: false,
   formatting: true,
+  extras: true,
   graphics: true,
   pairing: 'auto',
   positionTolerance: 1.5,
@@ -423,8 +425,14 @@ export function compareExtracts(A: DocumentExtract, B: DocumentExtract, options:
   }
   findMoves(ctx, pairs);
   for (const x of [...A.pages, ...B.pages]) for (const n of x.notes) ctx.warnings.push(`Page ${x.index + 1}: ${n}.`);
+  let extras: ExtraChange[] = [];
+  if (o.extras && A.extras && B.extras) {
+    const pageInB = new Map(pairs.filter((p) => p.a !== null).map((p) => [p.a as number, p.b] as const));
+    extras = compareExtras(A.extras, B.extras, pageInB);
+    for (const [which, x] of [['first', A.extras], ['second', B.extras]] as const) for (const n of x.problems) ctx.warnings.push(`In the ${which} document, ${n}.`);
+  }
   const warnings = [...new Set(ctx.warnings)];
-  return { pairs, changes: ctx.changes, summary: summarize(pairs, ctx.changes, A.pages.length, B.pages.length), warnings, options: o };
+  return { pairs, changes: ctx.changes, extras, summary: summarize(pairs, ctx.changes, A.pages.length, B.pages.length), warnings, options: o };
 }
 
 export async function compareDocuments(a: Uint8Array, b: Uint8Array, options: CompareOptions = {}): Promise<CompareResult> {

@@ -14,7 +14,7 @@ The rows below replace what the older text says about the same items. Built on L
 | --- | --- | --- |
 | 2 | Move, resize, align, underline and delete existing text; typefaces installed on the computer; shapes in the page; links from selected text; crop and rotate existing pictures | A destructive picture crop; size and spacing apply to a whole paragraph |
 | 3 | Replace pages; drag pages to another tab; named destinations | |
-| 4, 14 | | Comparison leaves out comments, form fields, bookmarks and attachments |
+| 4, 14 | Comparison of comments, form fields, bookmarks, attached files and properties | |
 | 5, 6 | Watermark removal, redaction of words and text replacement in Batch | Marks that are part of a scanned picture are refused |
 | 7 | XFA investigated; level below | Form appearance stays limited to the property dialog |
 | 8 | Checking and correcting recognized words before they are added | |
