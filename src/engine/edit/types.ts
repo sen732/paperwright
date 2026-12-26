@@ -256,7 +256,7 @@ export type EditOperation =
   | { kind: 'attachment-add'; name: string; bytes: Uint8Array; description?: string; mime?: string; modified?: number | null; relationship?: string }
   | { kind: 'attachment-remove'; ids: string[] }
   | { kind: 'flatten-transparency'; pages: number[] | null; dpi: number; rasters: import('./transparency').FlattenRaster[] }
-  | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number };
+  | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number; quality?: number };
 
 export interface EditResult {
   bytes: Uint8Array;

@@ -2313,16 +2313,16 @@ export function App() {
       )}
       {modal?.kind === 'optimize' && activeId && (
         <OptimizeDialog
-          estimate={async (preset, dpi) => {
+          estimate={async (preset, dpi, quality) => {
             const bytes = activeDoc?.edit?.bytes;
             if (!bytes) throw new Error('The document is not ready.');
-            const result = await defaultEditRunner().apply(bytes, { kind: 'optimize', preset, imageDpi: dpi });
+            const result = await defaultEditRunner().apply(bytes, { kind: 'optimize', preset, imageDpi: dpi, quality });
             return { before: bytes.length, after: result.bytes.length, notes: result.warnings.filter((w) => w.code !== 'optimize-size').map((w) => w.message) };
           }}
           onCancel={() => setModal(null)}
-          onConfirm={(preset, dpi) => {
+          onConfirm={(preset, dpi, quality) => {
             setModal(null);
-            runEdit({ kind: 'optimize', preset, imageDpi: dpi });
+            runEdit({ kind: 'optimize', preset, imageDpi: dpi, quality });
           }}
         />
       )}

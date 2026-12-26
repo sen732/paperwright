@@ -46,19 +46,27 @@ function buildHuff(counts: Uint8Array, values: Uint8Array): Huff {
 const COS = new Float64Array(64);
 for (let x = 0; x < 8; x++) for (let u = 0; u < 8; u++) COS[x * 8 + u] = (u === 0 ? Math.SQRT1_2 : 1) * Math.cos(((2 * x + 1) * u * Math.PI) / 16) * 0.5;
 
+const TMP = new Float64Array(64);
+
 function idct(block: Float64Array, out: Float64Array): void {
-  const tmp = new Float64Array(64);
+  // most high frequencies are zero: only the part of the block that holds something is added up
+  const tmp = TMP.fill(0);
+  let rows = 0;
   for (let y = 0; y < 8; y++) {
+    let last = 7;
+    while (last >= 0 && block[y * 8 + last] === 0) last--;
+    if (last < 0) continue;
+    rows = y + 1;
     for (let x = 0; x < 8; x++) {
       let s = 0;
-      for (let u = 0; u < 8; u++) s += (COS[x * 8 + u] as number) * (block[y * 8 + u] as number);
+      for (let u = 0; u <= last; u++) s += (COS[x * 8 + u] as number) * (block[y * 8 + u] as number);
       tmp[y * 8 + x] = s;
     }
   }
   for (let x = 0; x < 8; x++) {
     for (let y = 0; y < 8; y++) {
       let s = 0;
-      for (let v = 0; v < 8; v++) s += (COS[y * 8 + v] as number) * (tmp[v * 8 + x] as number);
+      for (let v = 0; v < rows; v++) s += (COS[y * 8 + v] as number) * (tmp[v * 8 + x] as number);
       out[y * 8 + x] = s + 128;
     }
   }

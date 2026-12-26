@@ -31,7 +31,7 @@ import { permissionBits } from '../security/standard-handler';
 import { addFormField, editFormField, fillForm, flattenForm, listFormFields, removeFormField, setTabOrder } from './forms';
 import { parseFormData } from './forms-data';
 import { sanitizeDocument } from './sanitize';
-import { optimizeDocument, presetDpi } from './optimize';
+import { optimizeDocument, presetDpi, presetQuality } from './optimize';
 import { addMeasurement, validateMeasure } from './measure';
 import { applyOcrLayer, isTagged, removeOcrStreams } from './ocr-layer';
 import { applyAccessibilityFix } from './accessibility-fix';
@@ -707,14 +707,16 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
     }
     case 'optimize': {
       if (op.preset === 'custom' && presetDpi(op) === null) throw invalidSelection('choose a resolution between 36 and 1200 dpi');
+      if (op.preset === 'custom' && presetQuality(op) === null) throw invalidSelection('choose a picture quality between 1 and 100');
       const report = await optimizeDocument(doc, op);
       const parts: string[] = [];
       if (report.merged > 0) parts.push(`${report.merged} duplicate picture${report.merged === 1 ? '' : 's'} merged`);
       if (report.downsampled > 0) parts.push(`${report.downsampled} picture${report.downsampled === 1 ? '' : 's'} reduced to ${report.targetDpi} dpi`);
+      if (report.jpeg > 0) parts.push(`${report.jpeg} photo${report.jpeg === 1 ? '' : 's'} stored as JPEG at quality ${presetQuality(op)}`);
       if (report.recompressed > 0) parts.push(`${report.recompressed} stream${report.recompressed === 1 ? '' : 's'} recompressed`);
       warnings.push({ code: 'optimized', message: parts.length > 0 ? `${parts.join('; ')}.` : 'Nothing could be made smaller.' });
       for (const [why, n] of Object.entries(report.kept)) warnings.push({ code: 'optimize-kept', message: `Kept as they are: ${n} of ${why}.` });
-      return { leaves: refs, pageMap: identity, inPlace: true, changed: report.downsampled > 0 ? identity : [], warnings };
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: report.downsampled + report.jpeg > 0 ? identity : [], warnings };
     }
     case 'redact': {
       if (!Array.isArray(op.areas) || op.areas.length === 0 || op.areas.length > 5000) throw invalidSelection('mark at least one area to redact');

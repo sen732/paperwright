@@ -438,26 +438,27 @@ export interface OptimizeEstimate {
 
 const PRESETS: Array<{ id: 'lossless' | 'standard' | 'small' | 'custom'; label: string; hint: string }> = [
   { id: 'lossless', label: 'Lossless', hint: 'Merges identical pictures and recompresses. Nothing looks different.' },
-  { id: 'standard', label: 'Standard (150 dpi)', hint: 'Also reduces pictures above 225 dpi to 150 dpi.' },
-  { id: 'small', label: 'Smallest (96 dpi)', hint: 'Also reduces pictures above 144 dpi to 96 dpi. Fine detail in pictures is lost.' },
-  { id: 'custom', label: 'Custom resolution', hint: 'Reduces pictures above 1.5 times the resolution you choose.' },
+  { id: 'standard', label: 'Standard (150 dpi)', hint: 'Also stores photos as JPEG at quality 80 and reduces pictures above 225 dpi to 150 dpi. Good on screen and on most printers.' },
+  { id: 'small', label: 'Smallest (96 dpi)', hint: 'Also stores photos as JPEG at quality 60 and reduces pictures above 144 dpi to 96 dpi. Fine detail in pictures is lost.' },
+  { id: 'custom', label: 'Custom resolution', hint: 'Stores photos as JPEG at the quality you choose and reduces pictures above 1.5 times the resolution you choose.' },
 ];
 
 const sizeText = (n: number): string => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`);
 
 export function OptimizeDialog(props: {
-  estimate(preset: 'lossless' | 'standard' | 'small' | 'custom', dpi: number): Promise<OptimizeEstimate>;
-  onConfirm(preset: 'lossless' | 'standard' | 'small' | 'custom', dpi: number): void;
+  estimate(preset: 'lossless' | 'standard' | 'small' | 'custom', dpi: number, quality: number): Promise<OptimizeEstimate>;
+  onConfirm(preset: 'lossless' | 'standard' | 'small' | 'custom', dpi: number, quality: number): void;
   onCancel(): void;
 }) {
   const [preset, setPreset] = useState<'lossless' | 'standard' | 'small' | 'custom'>('lossless');
   const [dpi, setDpi] = useState(200);
+  const [quality, setQuality] = useState(80);
   const [state, setState] = useState<{ kind: 'working' } | { kind: 'ready'; result: OptimizeEstimate } | { kind: 'refused'; message: string }>({ kind: 'working' });
   useEffect(() => {
     let live = true;
     setState({ kind: 'working' });
     const timer = setTimeout(() => {
-      props.estimate(preset, dpi).then(
+      props.estimate(preset, dpi, quality).then(
         (result) => live && setState({ kind: 'ready', result }),
         (error: unknown) => live && setState({ kind: 'refused', message: error instanceof Error ? error.message : 'This setting cannot be applied.' }),
       );
@@ -467,7 +468,7 @@ export function OptimizeDialog(props: {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset, dpi]);
+  }, [preset, dpi, quality]);
   return (
     <Dialog
       title="Optimize file size"
@@ -476,7 +477,7 @@ export function OptimizeDialog(props: {
       actions={
         <>
           <button type="button" onClick={props.onCancel}>Cancel</button>
-          <button type="button" disabled={state.kind !== 'ready'} data-autofocus onClick={() => props.onConfirm(preset, dpi)}>
+          <button type="button" disabled={state.kind !== 'ready'} data-autofocus onClick={() => props.onConfirm(preset, dpi, quality)}>
             Optimize
           </button>
         </>
@@ -488,10 +489,16 @@ export function OptimizeDialog(props: {
         </label>
       ))}
       {preset === 'custom' && (
-        <label>
-          Resolution (dpi){' '}
-          <input type="number" min={36} max={1200} value={dpi} onChange={(e) => setDpi(Number(e.target.value))} />
-        </label>
+        <>
+          <label>
+            Resolution (dpi){' '}
+            <input type="number" min={36} max={1200} value={dpi} onChange={(e) => setDpi(Number(e.target.value))} />
+          </label>
+          <label>
+            Photo quality (1 to 100){' '}
+            <input type="number" min={1} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))} />
+          </label>
+        </>
       )}
       <p className="pw-hint">{PRESETS.find((p) => p.id === preset)!.hint}</p>
       <div data-testid="optimize-result" aria-live="polite">
@@ -508,7 +515,6 @@ export function OptimizeDialog(props: {
           </>
         )}
       </div>
-      <p className="pw-hint">JPEG pictures are never recompressed by this version; they are kept exactly as they are.</p>
     </Dialog>
   );
 }

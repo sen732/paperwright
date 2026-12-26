@@ -3,15 +3,18 @@
  *
  * What it does, in this order:
  *  1. merges pictures that are byte for byte the same (the same dictionary and the same data), so each is stored once;
- *  2. optionally downsamples pictures whose raw samples it can read (Flate or uncompressed, 8 bits, DeviceGray/RGB/CMYK) when they are
- *     placed at a resolution above what the preset wants. This is the only step that changes what a picture looks like;
+ *  2. optionally makes photos and scans smaller: 8-bit pictures (JPEG, Flate or uncompressed) placed at a resolution above what the
+ *     preset wants are reduced to it, and photos are stored as JPEG at the preset's quality when that saves a good part of their size.
+ *     This is the only step that changes what a picture looks like;
  *  3. recompresses Flate and uncompressed streams when that makes them smaller (decoded data identical).
- * What it never does: touch JPEG (DCT), JPEG 2000, JBIG2 or CCITT pictures (re-encoding them needs an image encoder this build does
- * not have; they are kept and counted), change text, fonts, annotations, forms, metadata or structure, or run without saying exactly
+ * What it never does: touch JPEG 2000, JBIG2 or CCITT pictures (they are kept and counted), turn drawings and screenshots into JPEG,
+ * change text, fonts, annotations, forms, metadata or structure, or run without saying exactly
  * what changed. The caller refuses a result that is not smaller.
  */
 
-import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFName, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
+import { decodeJpeg } from '../colour/jpeg';
+import { encodeJpeg, estimateJpegQuality } from '../image/jpeg-encode';
 import { parseContent } from '../content/tokenizer';
 import { multiply, type Matrix } from '../content/text-runs';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, resolve } from './pdf-objects';
@@ -22,13 +25,17 @@ export interface OptimizeOptions {
   preset: OptimizePreset;
   /** For `custom`: the resolution (dots per inch) pictures above 1.5 times this are reduced to. */
   imageDpi?: number;
+  /** For `custom`: the JPEG quality (1 to 100) photos are stored at. */
+  quality?: number;
 }
 
 export interface OptimizeReport {
   merged: number;
   recompressed: number;
   downsampled: number;
-  /** Pictures kept exactly as they are, by reason (for example JPEG pictures, which cannot be recompressed here). */
+  /** Pictures stored as JPEG anew (also counted in `downsampled` when they were reduced too). */
+  jpeg: number;
+  /** Pictures kept exactly as they are, by reason. */
   kept: Record<string, number>;
   /** The resolution pictures were reduced to, or null when none were. */
   targetDpi: number | null;
@@ -41,6 +48,15 @@ export function presetDpi(options: OptimizeOptions): number | null {
   if (options.preset === 'small') return 96;
   const dpi = options.imageDpi;
   return dpi !== undefined && Number.isFinite(dpi) && dpi >= 36 && dpi <= 1200 ? Math.round(dpi) : null;
+}
+
+/** The JPEG quality a preset stores photos at. */
+export function presetQuality(options: OptimizeOptions): number | null {
+  if (options.preset === 'lossless') return null;
+  if (options.preset === 'standard') return 80;
+  if (options.preset === 'small') return 60;
+  const q = options.quality ?? 80;
+  return Number.isFinite(q) && q >= 1 && q <= 100 ? Math.round(q) : null;
 }
 
 async function deflate(data: Uint8Array): Promise<Uint8Array> {
@@ -237,30 +253,44 @@ function unknownlyListed(ctx: PDFContext, looked: Set<PDFDict>): Set<string> {
 // Downsampling
 // ---------------------------------------------------------------------------------------------------------------------
 
-function colourComponents(ctx: PDFContext, dict: PDFDict): number | null {
+/** Components per pixel, for colour spaces whose numbers can be averaged and stored as JPEG as they are. */
+function colourComponents(ctx: PDFContext, dict: PDFDict): 1 | 3 | 4 | null {
   const cs = resolve(ctx, dict.get(N('ColorSpace')));
-  const name = cs instanceof PDFName ? cs.decodeText() : undefined;
-  return name === 'DeviceGray' ? 1 : name === 'DeviceRGB' ? 3 : name === 'DeviceCMYK' ? 4 : null;
+  const family = cs instanceof PDFName ? cs.decodeText() : cs instanceof PDFArray ? nameOf(ctx, cs.get(0))?.decodeText() : undefined;
+  if (family === 'DeviceGray' || family === 'CalGray') return 1;
+  if (family === 'DeviceRGB' || family === 'CalRGB') return 3;
+  if (family === 'DeviceCMYK') return 4;
+  if (family !== 'ICCBased' || !(cs instanceof PDFArray)) return null;
+  const profile = resolve(ctx, cs.get(1));
+  const n = isStream(profile) ? numberOf(ctx, profile.dict.get(N('N'))) : undefined;
+  return n === 1 || n === 3 || n === 4 ? n : null;
 }
 
-/** Why a picture cannot be downsampled here, or null when it can. */
+const isJpeg = (ctx: PDFContext, s: PDFRawStream): boolean => {
+  const f = resolve(ctx, s.dict.get(N('Filter')));
+  return nameOf(ctx, f instanceof PDFArray ? f.get(0) : f)?.decodeText() === 'DCTDecode';
+};
+
+/** Why a picture cannot be made smaller here, or null when it can. */
 function whyNot(ctx: PDFContext, s: PDFRawStream): string | null {
   const d = s.dict;
   const filter = resolve(ctx, d.get(N('Filter')));
   const names = filter instanceof PDFName ? [filter.decodeText()] : filter instanceof PDFArray ? items(filter).map((f) => nameOf(ctx, f)?.decodeText() ?? '?') : [];
   if (names.length > 1) return 'pictures with several filters';
-  if (names[0] === 'DCTDecode') return 'JPEG pictures (recompressing needs an image encoder this build does not have)';
   if (names[0] === 'JPXDecode') return 'JPEG 2000 pictures';
   if (names[0] === 'CCITTFaxDecode' || names[0] === 'JBIG2Decode') return 'black-and-white scan pictures';
-  if (names.length === 1 && names[0] !== 'FlateDecode') return 'pictures with an unusual filter';
+  const jpeg = names[0] === 'DCTDecode';
+  if (names.length === 1 && names[0] !== 'FlateDecode' && !jpeg) return 'pictures with an unusual filter';
   const parms = resolve(ctx, d.get(N('DecodeParms')));
   const parmDict = parms instanceof PDFArray ? dictOf(ctx, parms.get(0)) : dictOf(ctx, parms);
+  if (jpeg && parmDict?.has(N('ColorTransform'))) return 'JPEG pictures with their own colour instructions';
   if (parmDict && (numberOf(ctx, parmDict.get(N('Predictor'))) ?? 1) > 1) return 'pictures stored with a predictor';
   if (d.get(N('ImageMask')) !== undefined && String(resolve(ctx, d.get(N('ImageMask')))) === 'true') return 'stencil masks';
   if (d.has(N('Mask'))) return 'pictures with a colour-key or stencil mask';
-  if (d.has(N('Decode'))) return 'pictures with an inverted or remapped range';
+  // a JPEG keeps its samples in the range they had, so what /Decode says stays true
+  if (d.has(N('Decode')) && !jpeg) return 'pictures with an inverted or remapped range';
   if ((numberOf(ctx, d.get(N('BitsPerComponent'))) ?? 8) !== 8) return 'pictures that are not 8 bits per colour';
-  if (colourComponents(ctx, d) === null) return 'pictures in a colour space other than DeviceGray, DeviceRGB or DeviceCMYK';
+  if (colourComponents(ctx, d) === null) return 'pictures in a special colour space (indexed, spot colours, Lab)';
   return null;
 }
 
@@ -284,32 +314,75 @@ function reduce(src: Uint8Array, w: number, h: number, comps: number, nw: number
   return out;
 }
 
-async function downsample(ctx: PDFContext, ref: PDFRef, s: PDFRawStream, factor: number): Promise<boolean> {
+/** Photos and scans have very many colours; drawings and screenshots few, and JPEG would blur their edges for little gain. */
+function looksLikePhoto(samples: Uint8Array, comps: number): boolean {
+  const pixels = samples.length / comps;
+  const step = Math.max(1, Math.floor(pixels / 20000));
+  const seen = new Set<number>();
+  let looked = 0;
+  for (let i = 0; i < pixels; i += step, looked++) {
+    let v = 0;
+    for (let c = 0; c < comps; c++) v = v * 256 + samples[i * comps + c]!;
+    seen.add(v);
+  }
+  return comps === 1 ? seen.size > 100 : seen.size > Math.min(1000, looked / 4);
+}
+
+/** Only a saving worth the loss: stored anew at the same size in pixels, a photo must become at least this much smaller. */
+const WORTH = 0.8;
+
+type Shrunk = { stream: PDFRawStream; reduced: boolean; jpeg: boolean };
+
+/**
+ * A smaller copy of a picture, or why there is none. `factor` below 1 reduces its pixels; `quality` allows storing photos as JPEG
+ * (null: never, as for soft masks).
+ */
+async function shrink(ctx: PDFContext, s: PDFRawStream, factor: number, quality: number | null): Promise<Shrunk | string> {
+  const unreadable = 'pictures that could not be read';
   const w = numberOf(ctx, s.dict.get(N('Width'))) ?? 0;
   const h = numberOf(ctx, s.dict.get(N('Height'))) ?? 0;
   const comps = colourComponents(ctx, s.dict);
-  if (!comps || w < 2 || h < 2) return false;
+  if (!comps || w < 2 || h < 2) return unreadable;
+  const wasJpeg = isJpeg(ctx, s);
+  const nw = Math.min(w, Math.max(1, Math.round(w * factor)));
+  const nh = Math.min(h, Math.max(1, Math.round(h * factor)));
+  const reduced = nw < w || nh < h;
+  const small = 'JPEG pictures that are already this small';
+  if (wasJpeg && quality === null) return 'soft masks stored as JPEG';
+  // storing a photo again at a quality it does not exceed only makes it worse
+  if (wasJpeg && !reduced && (estimateJpegQuality(s.contents) ?? 100) <= quality! + 5) return small;
   let raw: Uint8Array;
-  try {
-    raw = decodePDFRawStream(s).decode();
-  } catch {
-    return false;
+  let adobe = -1;
+  if (wasJpeg) {
+    const decoded = decodeJpeg(s.contents);
+    if (!decoded || decoded.width !== w || decoded.height !== h || decoded.components !== comps) return 'JPEG pictures of a kind that cannot be read here';
+    if (comps === 4 && decoded.adobe === 2) return 'JPEG pictures of a kind that cannot be read here';
+    raw = decoded.data;
+    adobe = decoded.adobe;
+  } else {
+    try {
+      raw = decodePDFRawStream(s).decode();
+    } catch {
+      return unreadable;
+    }
+    if (raw.length !== w * h * comps) return unreadable;
   }
-  if (raw.length !== w * h * comps) return false;
-  const nw = Math.max(1, Math.round(w * factor));
-  const nh = Math.max(1, Math.round(h * factor));
-  if (nw >= w && nh >= h) return false;
-  const small = reduce(raw, w, h, comps, nw, nh);
-  const packed = await deflate(small);
-  if (packed.length >= s.contents.length) return false;
+  const next = reduced ? reduce(raw, w, h, comps, nw, nh) : raw;
+  // when nothing is reduced, plain streams are recompressed without loss later on
+  let best: { data: Uint8Array; filter: string } | null = reduced && !wasJpeg ? { data: await deflate(next), filter: 'FlateDecode' } : null;
+  if (quality !== null && (wasJpeg || looksLikePhoto(raw, comps))) {
+    const data = encodeJpeg(next, nw, nh, comps, quality, adobe >= 0);
+    const against = best?.data.length ?? s.contents.length;
+    if (data.length < against * (wasJpeg && reduced ? 1 : WORTH)) best = { data, filter: 'DCTDecode' };
+  }
+  if (!best || best.data.length >= s.contents.length) return wasJpeg ? small : '';
   const entries: Record<string, PDFObject> = {};
   for (const [k, v] of s.dict.entries()) {
     const key = k.decodeText();
     if (!['Length', 'Filter', 'DecodeParms', 'DL', 'Width', 'Height'].includes(key)) entries[key] = v;
   }
-  const next = PDFRawStream.of(ctx.obj({ ...entries, Width: nw, Height: nh, Filter: 'FlateDecode', Length: packed.length }) as PDFDict, packed);
-  ctx.assign(ref, next);
-  return true;
+  const dict = ctx.obj({ ...entries, Width: nw, Height: nh, Filter: best.filter, Length: best.data.length }) as PDFDict;
+  return { stream: PDFRawStream.of(dict, best.data), reduced, jpeg: best.filter === 'DCTDecode' };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -347,49 +420,66 @@ async function recompress(ctx: PDFContext): Promise<number> {
   return count;
 }
 
+/** A soft mask that says its picture was blended against a colour beforehand must keep the picture's size. */
+const isPreblended = (ctx: PDFContext, image: PDFDict): boolean => {
+  const mask = resolve(ctx, image.get(N('SMask')));
+  return isStream(mask) && mask.dict.has(N('Matte'));
+};
+
 export async function optimizeDocument(doc: PDFDocument, options: OptimizeOptions): Promise<OptimizeReport> {
   const ctx = doc.context;
-  const report: OptimizeReport = { merged: 0, recompressed: 0, downsampled: 0, kept: {}, targetDpi: presetDpi(options) };
+  const report: OptimizeReport = { merged: 0, recompressed: 0, downsampled: 0, jpeg: 0, kept: {}, targetDpi: presetDpi(options) };
   const keep = (why: string): void => {
     report.kept[why] = (report.kept[why] ?? 0) + 1;
   };
   report.merged = mergeDuplicatePictures(ctx);
 
-  if (report.targetDpi !== null) {
+  const quality = presetQuality(options);
+  if (report.targetDpi !== null && quality !== null) {
     const target = report.targetDpi;
     const { demand, looked } = placedPictures(doc);
     const unknown = unknownlyListed(ctx, looked);
-    const smasks = new Map<string, number>(); // soft-mask picture -> factor of the picture that owns it
-    const plan: Array<{ ref: PDFRef; stream: PDFRawStream; factor: number }> = [];
-    for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+    const masks = new Set<string>();
+    for (const [, obj] of ctx.enumerateIndirectObjects()) {
+      const sm = isStream(obj) ? obj.dict.get(N('SMask')) : undefined;
+      if (sm instanceof PDFRef) masks.add(refKey(sm));
+    }
+    const maskFactors = new Map<string, { ref: PDFRef; factor: number }>(); // a soft mask is reduced together with its picture
+    for (const [ref, obj] of [...ctx.enumerateIndirectObjects()]) {
       if (!isStream(obj) || subtypeOf(ctx, obj) !== 'Image') continue;
       const key = refKey(ref);
       const d = demand.get(key);
+      if (masks.has(key) && !d) continue; // looked at with its owner
       const why = whyNot(ctx, obj);
       if (why) {
         keep(why);
         continue;
       }
-      if (!d) continue; // never drawn directly: either a soft mask (handled with its owner) or unused
-      if (unknown.has(key)) {
-        keep('pictures that are also listed where their use cannot be followed');
+      // how large it is drawn must be known to reduce it; storing it anew at its own size is always possible
+      const known = d !== undefined && Number.isFinite(d.dpi) && !unknown.has(key);
+      const factor = known && d.dpi > target * 1.5 && !isPreblended(ctx, obj.dict) ? target / d.dpi : 1;
+      const result = await shrink(ctx, obj, factor, quality);
+      if (typeof result === 'string') {
+        if (result) keep(result);
+        else if (unknown.has(key)) keep('pictures that are also listed where their use cannot be followed');
         continue;
       }
-      if (!Number.isFinite(d.dpi) || d.dpi <= target * 1.5) continue;
-      const factor = target / d.dpi;
-      plan.push({ ref, stream: obj, factor });
+      ctx.assign(ref, result.stream);
+      if (result.jpeg) report.jpeg++;
+      if (!result.reduced) continue;
+      report.downsampled++;
       const sm = obj.dict.get(N('SMask'));
-      if (sm instanceof PDFRef) smasks.set(refKey(sm), Math.min(smasks.get(refKey(sm)) ?? 1, factor));
+      if (sm instanceof PDFRef) maskFactors.set(refKey(sm), { ref: sm, factor: Math.max(maskFactors.get(refKey(sm))?.factor ?? 0, factor) });
     }
-    for (const p of plan) if (await downsample(ctx, p.ref, p.stream, p.factor)) report.downsampled++;
-    for (const [key, factor] of smasks) {
-      const [num, gen] = key.split(' ').map(Number);
-      const ref = PDFRef.of(num!, gen ?? 0);
+    for (const [key, { ref, factor }] of maskFactors) {
       const s = ctx.lookup(ref);
-      if (isStream(s) && !whyNot(ctx, s) && !unknown.has(key) && !demand.has(key) && (await downsample(ctx, ref, s, factor))) report.downsampled++;
+      if (!isStream(s) || whyNot(ctx, s) || unknown.has(key) || demand.has(key)) continue;
+      const result = await shrink(ctx, s, factor, null);
+      if (typeof result === 'string') continue;
+      ctx.assign(ref, result.stream);
+      report.downsampled++;
     }
   }
   report.recompressed = await recompress(ctx);
-  void PDFNumber;
   return report;
 }
