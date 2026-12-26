@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const have = (cmd: string): boolean => spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8' }).status === 0;
 export const officeToolsAvailable = (): boolean => have('pandoc') && have('soffice');
@@ -26,7 +27,7 @@ export function officeTaggedPdf(): Uint8Array | null {
     `---\ntitle: Quarterly Review\nlang: en-GB\n---\n\n# Overview\n\nFirst paragraph of the review.\n\n![Red rectangle showing the target area](pic.png)\n\n![](pic.png)\n\n## Results\n\n| Quarter | Sales |\n|---------|-------|\n| Q1      | 100   |\n| Q2      | 120   |\n\n- first item\n- second item\n\n#### Deep heading\n`,
   );
   const a = spawnSync('pandoc', ['t.md', '-o', 't.docx'], { cwd: dir, encoding: 'utf8' });
-  const b = spawnSync('soffice', [`-env:UserInstallation=file://${dir}/profile`, '--headless', '--convert-to', 'pdf:writer_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"true"}}', 't.docx'], { cwd: dir, encoding: 'utf8', timeout: 120000 });
+  const b = spawnSync('soffice', [`-env:UserInstallation=${pathToFileURL(path.join(dir, 'profile')).href}`, '--headless', '--convert-to', 'pdf:writer_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"true"}}', 't.docx'], { cwd: dir, encoding: 'utf8', timeout: 120000 });
   const out = path.join(dir, 't.pdf');
   cached = a.status === 0 && b.status === 0 && fs.existsSync(out) ? new Uint8Array(fs.readFileSync(out)) : null;
   fs.rmSync(dir, { recursive: true, force: true });
@@ -45,7 +46,7 @@ export function officeMultilingualPdf(tagged: boolean): Uint8Array | null {
     `---\ntitle: Multilingual\nlang: en-GB\n---\n\n# Overview\n\nThis paragraph is written in English and says nothing special.\n\nЭто абзац на русском языке, и он не должен читаться по-английски.\n\nΑυτή η παράγραφος είναι γραμμένη στα ελληνικά.\n`,
   );
   const a = spawnSync('pandoc', ['t.md', '-o', 't.docx'], { cwd: dir, encoding: 'utf8' });
-  const b = spawnSync('soffice', [`-env:UserInstallation=file://${dir}/profile`, '--headless', '--convert-to', `pdf:writer_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"${tagged}"}}`, 't.docx'], { cwd: dir, encoding: 'utf8', timeout: 120000 });
+  const b = spawnSync('soffice', [`-env:UserInstallation=${pathToFileURL(path.join(dir, 'profile')).href}`, '--headless', '--convert-to', `pdf:writer_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"${tagged}"}}`, 't.docx'], { cwd: dir, encoding: 'utf8', timeout: 120000 });
   const out = path.join(dir, 't.pdf');
   const bytes = a.status === 0 && b.status === 0 && fs.existsSync(out) ? new Uint8Array(fs.readFileSync(out)) : null;
   fs.rmSync(dir, { recursive: true, force: true });
