@@ -586,3 +586,27 @@ app, recheck of the 12 earlier Windows defects on this version.
 - 2026-12-27, later: merged `dev/windows-acceptance` bf5fbcf and `claude/project-thread-0xyf40` 6acb490. Full suite on Linux: 1,634 of 1,637 pass; the
   rest are `colour-black-point` (Windows-only profile), one skipped OCR test, and one shapes-links-ui test that passes when run again. Real Electron on
   Linux: 16 of 16 (one Windows-only test skipped). Printing has not been tried with a real print dialog.
+
+## Checkpoint: every headless test runs on Windows; two product defects; offline fix (Windows, assistant, 2026-12-27)
+- The owner approved installing test tools ("allow all"). They are listed in WINDOWS-VERIFICATION.md section 1a: MSYS2 (pdfsig,
+  TeX Live, ImageMagick, xmllint, wkhtmltopdf), pandoc, Inter, and a Java runtime with pdftk-java. All are in a user folder, with
+  checksums checked against the publishers' (Inter 4.1 has no published digest; its SHA-256 is
+  9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e).
+- **Defect fixed (69767a7):** JPEG 2000 pictures were never converted to CMYK on a build from the lockfile (pdfjs-dist 6.5). The
+  engine imported `openjpeg_nowasm_fallback.js` as a complete module, which it no longer is. It now uses pdf.js's public `JpxImage`
+  decoder. Regressions that failed before: colour-coverage "JPEG 2000 pictures" (Node) and colour-ui (in the app's worker).
+- **Defect fixed (69767a7):** search marks were never cleared after an edit, because the code read `edit.revision`, which does not
+  exist. Found by `typecheck:react`. Its three other errors were fixed too, so all four typechecks are clean.
+- **Offline (f25ae7e):** Electron downloaded a spelling dictionary from a Google server at first start. The fix
+  (`setSpellCheckerEnabled(false)`) and `tests/electron/offline.electron.ts` come from the installer thread (3c3569b). The test is
+  adapted to open its document with the Open command.
+- Test fixes, none of them product changes:
+  - Windows portability: `/dev/null`; backslash paths inside Python string literals; UTF-8 output from Python and pdftotext.
+  - ImageMagick's `convert` is a disk tool on Windows. Because of that, the inverted-picture OCR check in `recovery.ts` never ran
+    there.
+  - pypdf 7 API; Linux-only font and profile paths; the LibreOffice profile URL.
+  - OpenSSL's text-mode standard output turned 0x0A into 0D 0A. public-key-encryption failed 2 of 40 runs before the fix and 0 of
+    60 after.
+  - batch-ui pressed Cancel after the batch had already finished.
+- Full headless suite at bf5fbcf: 1536 of 1540 (it was 1395 of 1522 at 6f07729). The 3 failures are listed in
+  WINDOWS-VERIFICATION.md 1a. optimize-ui is still an open intermittent with no cause found.

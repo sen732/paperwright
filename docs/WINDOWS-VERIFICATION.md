@@ -11,6 +11,33 @@ This file separates **automated verification** (run by the test suites) from
 | Manual acceptance on Windows | **The 8 mandatory gate checks passed (owner-reported, 2026-11-30).** Six checks stay open (section 5) |
 | Windows compatibility claim | **Not made.** One Windows PC and Node v26.13.1 passed the automated checks and the 8 gate checks; that is evidence, not a compatibility certificate |
 
+## 1a. Assistant-run results on the owner's Windows PC (latest; details in RESUME.md)
+
+These runs were made by the Windows Claude Code session on the owner's PC: Windows 10 Home 19045, Node 26.13.1, Electron 45.5.0.
+It saw the raw output.
+
+| Layer | Commit | Result |
+| --- | --- | --- |
+| Headless suite (`scripts/run-tests.ts`: unit, engine, browser in Chromium) | `bf5fbcf` | 1536 of 1540 passed. The 3 failures are fixed in `f25ae7e`, see below. The skip is POSIX file permissions, which don't apply on Windows |
+| Real Electron (`tests/electron/*.electron.ts`) | see RESUME.md | last complete run 60 of 60 (`6f07729`). New since then: toolbar, offline, OCR German/French (2 of 2) |
+| Manual | | no new manual checks by the owner since the Phase 1 gates |
+
+Of the 3 failures at `bf5fbcf`:
+- public-key-encryption failed intermittently: a test bug, OpenSSL's text-mode output on Windows. Fixed, and passed 60 of 60.
+- batch-ui's Cancel step: a test race. Fixed, and passed 3 of 3.
+- optimize-ui timed out 3 times in about 15 runs. The cause is **not found yet**. It passed 12 runs in a row alone afterwards.
+
+Test tools used. All are in `%USERPROFILE%\pw-test-tools` unless a path is given, and none ships with Paperwright:
+- poppler 26.09 (Windows build, no pdfsig)
+- MSYS2 2026-12-16, with poppler's pdfsig (NSS), TeX Live (pdflatex, xelatex, kpsewhich, colorprofiles, pdfx), ImageMagick 7
+  (`magick`), xmllint and wkhtmltopdf. Its `ucrt64\bin` goes **last** on PATH.
+- pandoc 3.15
+- Inter 4.1, found through `PAPERWRIGHT_TEST_FONT_DIRS` and an MSYS2 fontconfig entry
+- Temurin JRE 21.0.13.1 with pdftk-java 3.3.3, started through a small `pdftk.exe` launcher
+- Tesseract 5.4 in Program Files. deu and fra from tessdata_fast 4.1.0 are in `tessdata-fast-4.1.0`, set through TESSDATA_PREFIX.
+- qpdf 12.4.2 and LibreOffice in Program Files
+- Python with pikepdf, pypdf 7, reportlab, Pillow and fontTools
+
 ## 2. Automated verification results (owner-reported)
 
 The assistant could not run Windows and did **not see the raw output** of this

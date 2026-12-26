@@ -94,9 +94,10 @@ describe('certificate-based encryption', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-pk-'));
     try {
       fs.writeFileSync(path.join(dir, 'b.der'), blobs[1]!);
-      const r = spawnSync('openssl', ['cms', '-decrypt', '-inform', 'DER', '-in', path.join(dir, 'b.der'), '-inkey', bob.keyPem, '-recip', bob.certPem], { encoding: null });
+      // to a binary file: OpenSSL's standard output is in text mode on Windows (0x0A becomes 0D 0A)
+      const r = spawnSync('openssl', ['cms', '-decrypt', '-binary', '-inform', 'DER', '-in', path.join(dir, 'b.der'), '-inkey', bob.keyPem, '-recip', bob.certPem, '-out', path.join(dir, 'plain.bin')], { encoding: null });
       assert.equal(r.status, 0, String(r.stderr));
-      const plainBlob = new Uint8Array(r.stdout);
+      const plainBlob = new Uint8Array(fs.readFileSync(path.join(dir, 'plain.bin')));
       assert.equal(plainBlob.length, 24);
       const seed = plainBlob.slice(0, 20);
       const key = crypto.createHash('sha256').update(Buffer.concat([seed, ...blobs.map((b) => Buffer.from(b))])).digest();
@@ -195,9 +196,11 @@ describe('certificate protection: kinds, refusals and writing it again', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-pk-'));
     try {
       fs.writeFileSync(path.join(dir, 'b.der'), info.pub.recipients[0]!);
-      const r = spawnSync('openssl', ['cms', '-decrypt', '-inform', 'DER', '-in', path.join(dir, 'b.der'), '-inkey', alice.keyPem, '-recip', alice.certPem], { encoding: null });
+      // to a file, in binary: on Windows OpenSSL writes standard output in text mode and turns a 0x0A byte of the seed into 0D 0A
+      // (about one run in thirteen failed with "bad decrypt")
+      const r = spawnSync('openssl', ['cms', '-decrypt', '-binary', '-inform', 'DER', '-in', path.join(dir, 'b.der'), '-inkey', alice.keyPem, '-recip', alice.certPem, '-out', path.join(dir, 'seed.bin')], { encoding: null });
       assert.equal(r.status, 0, String(r.stderr));
-      const seed = new Uint8Array(r.stdout).slice(0, 20);
+      const seed = new Uint8Array(fs.readFileSync(path.join(dir, 'seed.bin'))).slice(0, 20);
       const fileKey = crypto.createHash('sha1').update(Buffer.concat([seed, ...info.pub.recipients.map((b) => Buffer.from(b))])).digest().subarray(0, 16);
       // Find the first content stream object with a Length and decrypt it with the per-object key (MD5(key + objnum[3] + gen[2] + "sAlT")).
       const text = Buffer.from(locked).toString('latin1');

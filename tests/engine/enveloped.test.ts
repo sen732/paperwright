@@ -59,9 +59,10 @@ describe('CMS enveloped data', () => {
     it(`written here (${cipher}), opened by OpenSSL with the recipient's key`, async () => {
       const blob = await buildEnvelopedData(content, a.certificate, cipher);
       fs.writeFileSync(path.join(a.dir, 'e.der'), blob);
-      const r = spawnSync('openssl', ['cms', '-decrypt', '-inform', 'DER', '-in', path.join(a.dir, 'e.der'), '-inkey', a.keyPem, '-recip', a.certPem]);
+      // to a binary file: OpenSSL's standard output is in text mode on Windows (0x0A becomes 0D 0A)
+      const r = spawnSync('openssl', ['cms', '-decrypt', '-binary', '-inform', 'DER', '-in', path.join(a.dir, 'e.der'), '-inkey', a.keyPem, '-recip', a.certPem, '-out', path.join(a.dir, `plain-${cipher}.bin`)]);
       assert.equal(r.status, 0, String(r.stderr));
-      assert.deepEqual(new Uint8Array(r.stdout), content);
+      assert.deepEqual(new Uint8Array(fs.readFileSync(path.join(a.dir, `plain-${cipher}.bin`))), content);
       // Another recipient's key does not open it.
       const wrong = spawnSync('openssl', ['cms', '-decrypt', '-inform', 'DER', '-in', path.join(a.dir, 'e.der'), '-inkey', b.keyPem, '-recip', b.certPem]);
       assert.notEqual(wrong.status, 0);
