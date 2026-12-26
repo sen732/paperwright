@@ -44,7 +44,7 @@ export type { ColourAction, ColourConvertReport, RemainingRgb } from './colour-c
 export type { PreflightReport, PreflightFinding, PreflightOptions, PreflightProfile, PageGeometry, FontInfo, IccInfo, IntentInfo } from './preflight';
 export { flattenJobs, flattenTransparency, inspectTransparency } from './transparency';
 export type { FlattenJob, FlattenRaster, FlattenRegion, PageTransparency, TransparencyReport } from './transparency';
-export { batesBatch, batesIndexCsv, runBatch, simpleBatch, verifyBates, SIMPLE_WORKFLOWS } from './batch';
-export type { BatchFile, BatchResult, BatchProgress, BatchOptions, BatesBatchParams, BatesIndexRow, BatesRange, SimpleWorkflow } from './batch';
+export { batesBatch, batesIndexCsv, runBatch, simpleBatch, stepsBatch, stepProblem, newStep, STEP_KINDS, verifyBates, SIMPLE_WORKFLOWS } from './batch';
+export type { BatchStep, StepKind, BatchFile, BatchResult, BatchProgress, BatchOptions, BatesBatchParams, BatesIndexRow, BatesRange, SimpleWorkflow } from './batch';
 export { addMeasurement, calibrate, computeMeasure, listMeasurements, measurementsCsv, paperScale, MEASURE_UNITS, UNITS_PER_INCH } from './measure';
 export type { MeasureKind, MeasureScale, MeasureSpec, MeasureUnit, MeasurementInfo, MeasureResult } from './measure';

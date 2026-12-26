@@ -31,7 +31,19 @@ export interface SavedWorkflow {
   mode: 'continuous' | 'restart';
   from: string;
   to: string;
+  /** The steps, for a workflow of several (`steps`) or one that needs words. */
+  steps?: SavedStep[];
 }
+
+export interface SavedStep {
+  kind: string;
+  text: string;
+  replacement: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+}
+
+export const MAX_STEPS = 20;
 
 export const MAX_SAVED_WORKFLOWS = 30;
 
@@ -101,7 +113,13 @@ function sanitizeWorkflows(input: unknown, fallback: SavedWorkflow[]): SavedWork
     const workflow = typeof o.workflow === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(o.workflow) ? o.workflow : '';
     if (name === '' || workflow === '' || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    out.push({ name, workflow, prefix: text(o.prefix, 40), suffix: text(o.suffix, 40), digits: text(o.digits, 3), start: text(o.start, 12), mode: o.mode === 'restart' ? 'restart' : 'continuous', from: text(o.from, 9), to: text(o.to, 9) });
+    const steps = Array.isArray(o.steps)
+      ? o.steps
+          .filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null && typeof (s as { kind?: unknown }).kind === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test((s as { kind: string }).kind))
+          .slice(0, MAX_STEPS)
+          .map((s) => ({ kind: s.kind as string, text: typeof s.text === 'string' ? s.text.replace(/[\u0000-\u0009\u000b-\u001f]/g, '').slice(0, 10_000) : '', replacement: text(s.replacement, 2000), matchCase: s.matchCase === true, wholeWord: s.wholeWord === true }))
+      : [];
+    out.push({ ...(steps.length > 0 ? { steps } : {}), name, workflow, prefix: text(o.prefix, 40), suffix: text(o.suffix, 40), digits: text(o.digits, 3), start: text(o.start, 12), mode: o.mode === 'restart' ? 'restart' : 'continuous', from: text(o.from, 9), to: text(o.to, 9) });
   }
   return out;
 }

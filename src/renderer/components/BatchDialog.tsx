@@ -1,9 +1,56 @@
 import { useRef, useState } from 'react';
-import { SIMPLE_WORKFLOWS, type BatchFile, type BatchProgress, type BatchResult, type BatesBatchParams, type BatesIndexRow, type SimpleWorkflow } from '../../engine/edit';
-import { MAX_SAVED_WORKFLOWS, type SavedWorkflow } from '../../shared/preferences';
+import { STEP_KINDS, newStep, stepProblem, type BatchFile, type BatchProgress, type BatchResult, type BatesBatchParams, type BatesIndexRow, type BatchStep, type StepKind } from '../../engine/edit';
+import { MAX_SAVED_WORKFLOWS, MAX_STEPS, type SavedWorkflow } from '../../shared/preferences';
 import { Dialog } from './Dialog';
 
-export type BatchChoice = { workflow: 'bates'; params: BatesBatchParams } | { workflow: SimpleWorkflow };
+export type BatchChoice = { workflow: 'bates'; params: BatesBatchParams } | { workflow: 'steps'; steps: BatchStep[] };
+
+type Workflow = 'bates' | 'steps' | StepKind;
+
+/** Files and what to do with them, waiting for their turn or done. */
+interface QueueJob {
+  id: number;
+  label: string;
+  files: BatchFile[];
+  choice: BatchChoice;
+  state: 'waiting' | 'working' | 'finished';
+  run: BatchRun | null;
+  error: string | null;
+}
+
+const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
+const tally = (results: BatchResult[]): string =>
+  `${results.filter((r) => r.outcome === 'done').length} of ${count(results.length, 'file')} done` + (['failed', 'cancelled', 'skipped'] as const).map((o) => [results.filter((r) => r.outcome === o).length, o] as const).filter(([n]) => n > 0).map(([n, o]) => `, ${n} ${o}`).join('');
+
+/** The boxes a step needs: its words, what replaces them, and how they are compared. */
+function StepFields(props: { step: BatchStep; label: string; set(next: Partial<BatchStep>): void }) {
+  const { step, set, label } = props;
+  const compare = (
+    <>
+      <label><input type="checkbox" checked={step.matchCase} onChange={(e) => set({ matchCase: e.target.checked })} /> Match case</label>{' '}
+      <label><input type="checkbox" checked={step.wholeWord} onChange={(e) => set({ wholeWord: e.target.checked })} /> Whole words</label>
+    </>
+  );
+  if (step.kind === 'redact-text')
+    return (
+      <div>
+        <textarea aria-label={`${label}: words to redact`} rows={3} style={{ width: '100%' }} placeholder="One word or phrase on each line" value={step.text} onChange={(e) => set({ text: e.target.value })} />
+        {compare}
+        <div className="pw-hint">Words inside pictures and scans are not found. Names in the file details stay unless a step removes hidden data. Look through the results before you share them.</div>
+      </div>
+    );
+  if (step.kind === 'replace-text')
+    return (
+      <div>
+        <input aria-label={`${label}: text to find`} placeholder="Find" value={step.text} onChange={(e) => set({ text: e.target.value })} />{' '}
+        <input aria-label={`${label}: replace with`} placeholder="Replace with" value={step.replacement} onChange={(e) => set({ replacement: e.target.value })} /> {compare}
+      </div>
+    );
+  if (step.kind === 'remove-watermarks')
+    return <input aria-label={`${label}: words in the watermark`} style={{ width: '100%' }} placeholder="Words in the watermark (leave empty to remove only what is certainly a watermark)" value={step.text} onChange={(e) => set({ text: e.target.value })} />;
+  if (step.kind === 'add-watermark') return <input aria-label={`${label}: watermark text`} style={{ width: '100%' }} placeholder="Watermark text, for example DRAFT" value={step.text} onChange={(e) => set({ text: e.target.value })} />;
+  return null;
+}
 
 export interface BatchRun {
   results: BatchResult[];
@@ -28,7 +75,10 @@ export function BatchDialog(props: {
   onClose(): void;
 }) {
   const [files, setFiles] = useState<BatchFile[]>([]);
-  const [workflow, setWorkflow] = useState<'bates' | SimpleWorkflow>('bates');
+  const [workflow, setWorkflow] = useState<Workflow>('bates');
+  const [steps, setSteps] = useState<BatchStep[]>([]);
+  const [queue, setQueue] = useState<QueueJob[]>([]);
+  const nextJob = useRef(1);
   const [prefix, setPrefix] = useState('DOC-');
   const [suffix, setSuffix] = useState('');
   const [digits, setDigits] = useState('6');
@@ -54,7 +104,13 @@ export function BatchDialog(props: {
     if (from.trim() !== '' && to.trim() !== '' && Number(from) > Number(to)) return 'The first page of the range is after the last.';
     return null;
   };
-  const problem = workflow === 'bates' ? batesError() : null;
+  const problem = workflow === 'bates' ? batesError() : steps.length === 0 ? 'Add at least one step.' : (steps.map(stepProblem).find((p) => p !== null) ?? null);
+  const choose = (w: Workflow): void => {
+    if (w === 'steps') setSteps((cur) => (workflow === 'bates' ? [] : cur));
+    else if (w !== 'bates') setSteps([newStep(w)]);
+    setWorkflow(w);
+  };
+  const setStep = (i: number, next: Partial<BatchStep>): void => setSteps((cur) => cur.map((s, j) => (j === i ? { ...s, ...next } : s)));
 
   const add = async (): Promise<void> => {
     setBusy(true);
@@ -81,14 +137,8 @@ export function BatchDialog(props: {
       return next;
     });
 
-  const start_ = async (): Promise<void> => {
-    const ac = new AbortController();
-    abort.current = ac;
-    setBusy(true);
-    setRun(null);
-    setNotes([]);
-    const choice: BatchChoice =
-      workflow === 'bates'
+  const currentChoice = (): BatchChoice =>
+    workflow === 'bates'
         ? {
             workflow: 'bates',
             params: {
@@ -103,9 +153,16 @@ export function BatchDialog(props: {
               nameSuffix: '_bates',
             },
           }
-        : { workflow };
+        : { workflow: 'steps', steps };
+
+  const start_ = async (): Promise<void> => {
+    const ac = new AbortController();
+    abort.current = ac;
+    setBusy(true);
+    setRun(null);
+    setNotes([]);
     try {
-      setRun(await props.run(files, choice, ac.signal, setProgress));
+      setRun(await props.run(files, currentChoice(), ac.signal, setProgress));
     } catch (e) {
       setNotes([e instanceof Error ? e.message : 'The batch could not run.']);
     } finally {
@@ -115,8 +172,35 @@ export function BatchDialog(props: {
     }
   };
 
-  const known = (id: string): boolean => id === 'bates' || id in SIMPLE_WORKFLOWS;
-  const snapshot = (name: string): SavedWorkflow => ({ name, workflow, prefix, suffix, digits, start, mode, from, to });
+  const label = (): string => (workflow === 'bates' ? 'Bates numbering' : steps.map((s) => STEP_KINDS[s.kind].label).join(', then '));
+  const enqueue = (): void => {
+    setQueue((cur) => [...cur, { id: nextJob.current++, label: label(), files, choice: currentChoice(), state: 'waiting', run: null, error: null }]);
+    setFiles([]);
+    setRun(null);
+    setNotes([]);
+  };
+  const runQueue = async (): Promise<void> => {
+    const ac = new AbortController();
+    abort.current = ac;
+    setBusy(true);
+    setNotes([]);
+    const change = (id: number, next: Partial<QueueJob>): void => setQueue((cur) => cur.map((j) => (j.id === id ? { ...j, ...next } : j)));
+    for (const job of queue.filter((j) => j.state === 'waiting')) {
+      if (ac.signal.aborted) break;
+      change(job.id, { state: 'working' });
+      try {
+        change(job.id, { state: 'finished', run: await props.run(job.files, job.choice, ac.signal, setProgress) });
+      } catch (e) {
+        change(job.id, { state: 'finished', error: e instanceof Error ? e.message : 'The batch could not run.' });
+      }
+    }
+    setBusy(false);
+    setProgress(null);
+    abort.current = null;
+  };
+
+  const known = (id: string): boolean => id === 'bates' || id === 'steps' || Object.hasOwn(STEP_KINDS, id);
+  const snapshot = (name: string): SavedWorkflow => ({ ...(workflow === 'bates' ? {} : { steps }), name, workflow, prefix, suffix, digits, start, mode, from, to });
   const saveCurrent = async (): Promise<void> => {
     const name = workflowName.trim();
     if (name === '' || problem !== null) return;
@@ -134,8 +218,10 @@ export function BatchDialog(props: {
     setChosenSaved(name);
     const w = props.saved.find((s) => s.name === name);
     if (!w) return;
-    if (!known(w.workflow)) return setNotes([`“${w.name}” uses a workflow this version of Paperwright does not have, so it cannot be run.`]);
-    setWorkflow(w.workflow as 'bates' | SimpleWorkflow);
+    const plan = w.steps ?? (w.workflow === 'bates' ? [] : [{ ...newStep('sanitize'), kind: w.workflow }]);
+    if (!known(w.workflow) || !plan.every((p) => Object.hasOwn(STEP_KINDS, p.kind))) return setNotes([`“${w.name}” uses a workflow this version of Paperwright does not have, so it cannot be run.`]);
+    setWorkflow(w.workflow as Workflow);
+    setSteps(plan as BatchStep[]);
     setPrefix(w.prefix);
     setSuffix(w.suffix);
     setDigits(w.digits);
@@ -159,12 +245,28 @@ export function BatchDialog(props: {
   };
 
   const done = run?.results.filter((r) => r.outcome === 'done') ?? [];
-  const save = async (): Promise<void> => {
-    if (!run) return;
+  const queued = queue.flatMap((j) => (j.run ? j.run.results.filter((r) => r.outcome === 'done') : []));
+  const waiting = queue.filter((j) => j.state === 'waiting').length;
+  const saveRuns = async (runs: BatchRun[]): Promise<void> => {
     setBusy(true);
     try {
-      const items = done.map((r) => ({ name: r.outputName, bytes: r.bytes as Uint8Array }));
-      setNotes(await props.save(items, run.csv ? run.index : null));
+      // two jobs may have made a result of the same name: each keeps its own file, and the index names the right one
+      const taken = new Set<string>();
+      const items: Array<{ name: string; bytes: Uint8Array }> = [];
+      const index: BatesIndexRow[] = [];
+      for (const one of runs) {
+        const names = new Map<string, string>();
+        for (const r of one.results) {
+          if (r.outcome !== 'done') continue;
+          let name = r.outputName;
+          for (let k = 2; taken.has(name.toLowerCase()); k++) name = r.outputName.replace(/(\.pdf)?$/i, ` (${k}).pdf`);
+          taken.add(name.toLowerCase());
+          names.set(r.outputName, name);
+          items.push({ name, bytes: r.bytes as Uint8Array });
+        }
+        if (one.csv) index.push(...one.index.map((row) => ({ ...row, output: names.get(row.output) ?? row.output })));
+      }
+      setNotes(await props.save(items, index.length > 0 ? index : null));
     } catch (e) {
       setNotes([e instanceof Error ? e.message : 'The files could not be saved.']);
     } finally {
@@ -188,7 +290,10 @@ export function BatchDialog(props: {
               <button type="button" data-testid="batch-run" disabled={busy || files.length === 0 || problem !== null} onClick={() => void start_()}>
                 Run on {files.length} file{files.length === 1 ? '' : 's'}
               </button>
-              <button type="button" data-testid="batch-save" disabled={busy || done.length === 0} onClick={() => void save()}>
+              <button type="button" data-testid="batch-enqueue" title="Keeps these files and settings, to run after others" disabled={busy || files.length === 0 || problem !== null} onClick={enqueue}>
+                Add to queue
+              </button>
+              <button type="button" data-testid="batch-save" disabled={busy || done.length === 0} onClick={() => void (run && saveRuns([run]))}>
                 Save {done.length} result{done.length === 1 ? '' : 's'} to a folder…
               </button>
               <button type="button" data-testid="batch-close" onClick={props.onClose}>
@@ -223,7 +328,7 @@ export function BatchDialog(props: {
                   <td>{f.name}</td>
                   <td>{size(f.bytes.length)}</td>
                   <td data-testid="batch-outcome">
-                    {r ? (r.outcome === 'done' ? `Done${r.bates ? ` — ${r.bates.first} to ${r.bates.last}` : ''}` : `${r.outcome[0]?.toUpperCase()}${r.outcome.slice(1)}: ${r.reason ?? ''}`) : ''}
+                    {r ? (r.outcome === 'done' ? `Done${r.bates ? ` — ${r.bates.first} to ${r.bates.last}` : ''}${r.messages.length > 0 && !r.bates ? `: ${r.messages.join(' ')}` : ''}` : `${r.outcome[0]?.toUpperCase()}${r.outcome.slice(1)}: ${r.reason ?? ''}`) : ''}
                   </td>
                   <td>
                     <button type="button" aria-label={`Move ${f.name} up`} disabled={busy || i === 0} onClick={() => move(i, -1)}>↑</button>
@@ -237,15 +342,42 @@ export function BatchDialog(props: {
         </table>
         <label>
           Workflow{' '}
-          <select data-testid="batch-workflow" value={workflow} disabled={busy} onChange={(e) => setWorkflow(e.target.value as 'bates' | SimpleWorkflow)}>
+          <select data-testid="batch-workflow" value={workflow} disabled={busy} onChange={(e) => choose(e.target.value as Workflow)}>
             <option value="bates">Bates numbering</option>
-            {(Object.keys(SIMPLE_WORKFLOWS) as SimpleWorkflow[]).map((k) => (
+            {(Object.keys(STEP_KINDS) as StepKind[]).map((k) => (
               <option key={k} value={k}>
-                {SIMPLE_WORKFLOWS[k].label}
+                {STEP_KINDS[k].label}
               </option>
             ))}
+            <option value="steps">Several steps…</option>
           </select>
         </label>
+        {workflow !== 'bates' && workflow !== 'steps' && steps[0] && (
+          <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}>
+            <StepFields step={steps[0]} label="Workflow" set={(next) => setStep(0, next)} />
+          </fieldset>
+        )}
+        {workflow === 'steps' && (
+          <fieldset disabled={busy} data-testid="batch-steps">
+            <legend>Steps, in order</legend>
+            <ol style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 6 }}>
+              {steps.map((s, i) => (
+                <li key={i} data-testid="batch-step">
+                  {STEP_KINDS[s.kind].label}{' '}
+                  <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => setSteps((cur) => cur.map((x, j) => (j === i - 1 ? (cur[i] as BatchStep) : j === i ? (cur[i - 1] as BatchStep) : x)))}>↑</button>
+                  <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => setSteps((cur) => cur.filter((_, j) => j !== i))}>✕</button>
+                  <StepFields step={s} label={`Step ${i + 1}`} set={(next) => setStep(i, next)} />
+                </li>
+              ))}
+            </ol>
+            <select aria-label="Add a step" data-testid="batch-add-step" value="" disabled={steps.length >= MAX_STEPS} onChange={(e) => setSteps((cur) => [...cur, newStep(e.target.value as StepKind)])}>
+              <option value="">Add a step…</option>
+              {(Object.keys(STEP_KINDS) as StepKind[]).map((k) => (
+                <option key={k} value={k}>{STEP_KINDS[k].label}</option>
+              ))}
+            </select>
+          </fieldset>
+        )}
         {workflow === 'bates' && (
           <fieldset disabled={busy} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, auto)', gap: 6, alignItems: 'center' }}>
             <label>Prefix <input data-testid="batch-prefix" value={prefix} onChange={(e) => setPrefix(e.target.value)} size={10} /></label>
@@ -274,7 +406,23 @@ export function BatchDialog(props: {
           <input aria-label="Name for this workflow" data-testid="batch-saved-name" value={workflowName} placeholder="Name" maxLength={60} onChange={(e) => setWorkflowName(e.target.value)} />
           <button type="button" data-testid="batch-saved-save" disabled={workflowName.trim() === '' || problem !== null} onClick={() => void saveCurrent()}>Save current settings</button>
         </fieldset>
-        {problem && <div role="alert" data-testid="batch-problem">{problem}</div>}
+        {queue.length > 0 && (
+          <fieldset data-testid="batch-queue">
+            <legend>Queue</legend>
+            <ol style={{ margin: 0, paddingLeft: 20 }}>
+              {queue.map((j) => (
+                <li key={j.id} data-testid="batch-job">
+                  {j.label}: {count(j.files.length, 'file')}. {j.state === 'waiting' ? 'Waiting' : j.state === 'working' ? 'Working…' : (j.error ?? (j.run ? `Finished: ${tally(j.run.results)}` : ''))}{' '}
+                  <button type="button" aria-label={`Remove job ${j.id} from the queue`} disabled={busy} onClick={() => setQueue((cur) => cur.filter((x) => x.id !== j.id))}>✕</button>
+                  {j.run?.results.filter((r) => r.outcome !== 'done').map((r) => <div key={r.index} className="pw-hint">{r.name}: {r.reason}</div>)}
+                </li>
+              ))}
+            </ol>
+            <button type="button" data-testid="batch-run-queue" disabled={busy || waiting === 0} onClick={() => void runQueue()}>Run the queue ({waiting} waiting)</button>{' '}
+            <button type="button" data-testid="batch-save-queue" disabled={busy || queued.length === 0} onClick={() => void saveRuns(queue.flatMap((j) => (j.run ? [j.run] : [])))}>Save {count(queued.length, 'result')} of the queue to a folder…</button>
+          </fieldset>
+        )}
+        {problem && files.length > 0 && <div role="alert" data-testid="batch-problem">{problem}</div>}
         {progress && (
           <div data-testid="batch-progress" aria-live="polite">
             {progress.current ? `Working on ${progress.current} (${progress.done + 1} of ${progress.total})…` : 'Finishing…'}
@@ -282,10 +430,7 @@ export function BatchDialog(props: {
         )}
         {run && (
           <div data-testid="batch-summary" aria-live="polite">
-            {done.length} of {run.results.length} file{run.results.length === 1 ? '' : 's'} done
-            {run.results.some((r) => r.outcome === 'failed') && `, ${run.results.filter((r) => r.outcome === 'failed').length} failed`}
-            {run.results.some((r) => r.outcome === 'cancelled') && `, ${run.results.filter((r) => r.outcome === 'cancelled').length} cancelled`}
-            {run.results.some((r) => r.outcome === 'skipped') && `, ${run.results.filter((r) => r.outcome === 'skipped').length} skipped`}. Your original files were not changed.
+            {tally(run.results)}. Your original files were not changed.
             {run.csv && ' A production index (bates-index.csv) is saved with the results; every numbered page was read back and checked.'}
           </div>
         )}

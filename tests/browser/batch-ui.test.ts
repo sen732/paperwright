@@ -144,4 +144,65 @@ describe('batch, in the application', () => {
       await app.close();
     }
   });
+
+  it('runs a queue of two jobs: redaction, and a saved workflow of several steps; the results go to one folder', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-batchq-'));
+    const a = writeDoc('queue-a.pdf', await make('Alpha', 2));
+    const b = writeDoc('queue-b.pdf', await make('Beta', 1));
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      await openOnDisk(page, bridge, [a], 1);
+      await waitForPageRendered(page, 1);
+      await openBar(page);
+      await button(page, 'Batch…').click();
+      const dialog = page.getByTestId('batch-dialog');
+      const add = async (files: string[]): Promise<void> => {
+        bridge.nextOpen = files;
+        await dialog.getByTestId('batch-add').click();
+        await page.waitForFunction((n) => document.querySelectorAll('[data-testid="batch-file"]').length === n, files.length);
+      };
+      await add([a, b]);
+      await dialog.getByTestId('batch-workflow').selectOption('redact-text');
+      assert.equal(await dialog.getByTestId('batch-enqueue').isDisabled(), true, 'words are needed');
+      await dialog.getByLabel('Workflow: words to redact').fill('Alpha');
+      await dialog.getByTestId('batch-enqueue').click();
+      await dialog.getByTestId('batch-empty').waitFor();
+
+      await dialog.getByTestId('batch-workflow').selectOption('steps');
+      await dialog.getByRole('button', { name: 'Remove step 1' }).click();
+      await dialog.getByTestId('batch-add-step').selectOption('page-numbers');
+      await dialog.getByTestId('batch-add-step').selectOption('replace-text');
+      await dialog.getByLabel('Step 2: text to find').fill('Beta');
+      await dialog.getByLabel('Step 2: replace with').fill('Gamma');
+      await dialog.getByRole('button', { name: 'Move step 2 up' }).click();
+      assert.match(await dialog.getByTestId('batch-step').first().innerText(), /^Replace text/);
+      await dialog.getByTestId('batch-saved-name').fill('Number and rename');
+      await dialog.getByTestId('batch-saved-save').click();
+      await dialog.getByTestId('batch-notes').getByText('Saved the workflow').waitFor();
+      await dialog.getByTestId('batch-workflow').selectOption('bates');
+      await dialog.getByTestId('batch-saved-list').selectOption('');
+      await dialog.getByTestId('batch-saved-list').selectOption('Number and rename');
+      assert.equal(await dialog.getByLabel('Step 1: replace with').inputValue(), 'Gamma');
+      await add([b]);
+      await dialog.getByTestId('batch-enqueue').click();
+
+      await dialog.getByTestId('batch-run-queue').click();
+      const jobs = dialog.getByTestId('batch-job');
+      await jobs.nth(1).getByText(/Finished: 1 of 1 file done/).waitFor();
+      assert.match(await jobs.first().innerText(), /Finished: 1 of 2 files done, 1 skipped[^]*queue-b\.pdf: Not found: “Alpha”/);
+      const folder = path.join(dir, 'out');
+      fs.mkdirSync(folder);
+      bridge.nextFolder = folder;
+      await dialog.getByTestId('batch-save-queue').click();
+      await dialog.getByTestId('batch-notes').getByText(/Saved 2 files/).waitFor();
+      assert.deepEqual(fs.readdirSync(folder).sort(), ['queue-a_redacted.pdf', 'queue-b_processed.pdf']);
+      assert.doesNotMatch(texts(path.join(folder, 'queue-a_redacted.pdf')).join(' '), /Alpha/);
+      const numbered = texts(path.join(folder, 'queue-b_processed.pdf')).join(' ');
+      assert.match(numbered, /Gamma[^]*Page 1 of 1/);
+      assert.doesNotMatch(numbered, /Beta/);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
 });

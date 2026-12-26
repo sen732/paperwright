@@ -12,6 +12,9 @@ import { PaperwrightError } from '../../shared/errors';
 import { pageContentStreams, readPageText } from '../content/text-runs';
 import { batesLabel } from './stamp';
 import { applyOperation } from './operations';
+import { findTextBoxes } from './text-find';
+import { findWatermarks, type WatermarkListing } from './watermark';
+import type { DisplayRect } from './redact';
 import type { EditOperation, StampSpec } from './types';
 
 export interface BatchFile {
@@ -61,15 +64,21 @@ export interface BatchOptions {
   apply?(bytes: Uint8Array, op: EditOperation, signal?: AbortSignal): Promise<{ bytes: Uint8Array; pageCount: number; warnings: Array<{ message: string }> }>;
   /** The number of pages of a file (and a check that it opens); default: read here. */
   pageCount?(bytes: Uint8Array, signal?: AbortSignal): Promise<number>;
+  /** Where a text is on every page, and which watermarks a file has; default: worked out here. */
+  findText?(bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }, signal?: AbortSignal): Promise<Array<{ page: number; rects: DisplayRect[] }>>;
+  findWatermarks?(bytes: Uint8Array, signal?: AbortSignal): Promise<WatermarkListing>;
   onProgress?(p: BatchProgress): void;
 }
+
+/** A piece of work that looks at the file first: the edit to make (if any), what to tell the reader, and a check of the outcome that throws. */
+export type BatchWork = (bytes: Uint8Array, pageCount: number) => Promise<{ op?: EditOperation; note?: string; check?(after: Uint8Array): Promise<void> }>;
 
 const stem = (name: string): string => name.replace(/\.pdf$/i, '');
 
 /** Runs `plan` for each file; `plan` returns what to do to it, or a reason to skip it. Never throws for one file's problem. */
 export async function runBatch(
   files: BatchFile[],
-  plan: (file: { index: number; name: string; pageCount: number }) => { ops: EditOperation[]; after?: (result: BatchResult) => void } | { skip: string },
+  plan: (file: { index: number; name: string; pageCount: number }) => { ops: Array<EditOperation | BatchWork>; after?: (result: BatchResult) => void } | { skip: string },
   suffix: string,
   options: BatchOptions = {},
 ): Promise<BatchResult[]> {
@@ -98,11 +107,22 @@ export async function runBatch(
       }
       let bytes = file.bytes;
       const messages: string[] = [];
-      for (const op of decided.ops) {
+      let edits = 0;
+      for (const item of decided.ops) {
+        const work = typeof item === 'function' ? await item(bytes, base.pagesOut ?? base.pagesIn) : { op: item };
+        if (work.note) messages.push(work.note);
+        const op = work.op;
+        if (!op) continue;
+        edits++;
         const r = options.apply ? await options.apply(bytes, op, options.signal) : await applyOperation(bytes, op);
         bytes = r.bytes;
         messages.push(...r.warnings.map((w) => w.message));
         base.pagesOut = r.pageCount;
+        await work.check?.(bytes);
+      }
+      if (edits === 0) {
+        results.push({ ...base, outcome: 'skipped', reason: messages.join(' ') || 'There was nothing to change.', ms: performance.now() - t0 });
+        continue;
       }
       const done: BatchResult = { ...base, outcome: 'done', bytes, messages, ms: performance.now() - t0 };
       decided.after?.(done);
@@ -278,4 +298,151 @@ export const SIMPLE_WORKFLOWS: Record<SimpleWorkflow, { label: string; suffix: s
 export function simpleBatch(files: BatchFile[], workflow: SimpleWorkflow, options: BatchOptions = {}): Promise<BatchResult[]> {
   const w = SIMPLE_WORKFLOWS[workflow];
   return runBatch(files, ({ pageCount }) => ({ ops: w.ops(pageCount) }), w.suffix, options);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Workflows of several steps
+// ---------------------------------------------------------------------------------------------------------------
+
+export type StepKind = SimpleWorkflow | 'redact-text' | 'replace-text' | 'remove-watermarks' | 'add-watermark' | 'page-numbers';
+
+/** One step of a workflow. Which of the fields count depends on the kind. */
+export interface BatchStep {
+  kind: StepKind;
+  /** The words to redact (one phrase on each line), to replace, to write as a watermark, or that a watermark to remove contains. */
+  text: string;
+  /** What replaced words become. */
+  replacement: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+}
+
+export const STEP_KINDS: Record<StepKind, { label: string; suffix: string }> = {
+  ...SIMPLE_WORKFLOWS,
+  'redact-text': { label: 'Redact words or phrases (removed for good)', suffix: '_redacted' },
+  'replace-text': { label: 'Replace text', suffix: '_replaced' },
+  'remove-watermarks': { label: 'Remove watermarks', suffix: '_no_watermark' },
+  'add-watermark': { label: 'Add a text watermark', suffix: '_watermark' },
+  'page-numbers': { label: 'Add page numbers (bottom centre)', suffix: '_numbered' },
+};
+
+export const newStep = (kind: StepKind): BatchStep => ({ kind, text: '', replacement: '', matchCase: false, wholeWord: false });
+
+const phrases = (step: BatchStep): string[] => [...new Set(step.text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== ''))];
+
+/** What is missing before the step can run, or null. */
+export function stepProblem(step: BatchStep): string | null {
+  switch (step.kind) {
+    case 'redact-text':
+      return phrases(step).length === 0 ? 'Type the words to redact, each phrase on its own line.' : phrases(step).some((p) => p.length > 200) ? 'A phrase to redact is longer than 200 characters.' : phrases(step).length > 50 ? 'At most 50 phrases can be redacted at once.' : null;
+    case 'replace-text':
+      return step.text === '' ? 'Type the text to replace.' : step.text.length > 200 || step.replacement.length > 2000 ? 'The text to replace is too long.' : null;
+    case 'add-watermark':
+      return step.text.trim() === '' ? 'Type the words of the watermark.' : step.text.length > 500 ? 'The watermark is longer than 500 characters.' : null;
+    default:
+      return null;
+  }
+}
+
+const line = (text: string, more: Partial<StampSpec>): StampSpec => ({
+  text,
+  font: 'Helvetica',
+  bold: false,
+  italic: false,
+  size: 10,
+  color: { r: 0, g: 0, b: 0 },
+  opacity: 1,
+  anchor: 'bottom-center',
+  marginX: 36,
+  marginY: 24,
+  rotation: 0,
+  layer: 'over',
+  pageNumberStart: 1,
+  date: '',
+  batesPrefix: '',
+  batesSuffix: '',
+  batesStart: 1,
+  batesDigits: 6,
+  ...more,
+});
+const everyPage = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
+
+async function findHere(bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }): Promise<Array<{ page: number; rects: DisplayRect[] }>> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  return doc.getPages().map((p, page) => ({ page, rects: findTextBoxes(doc, page, p.getRotation().angle, find) }));
+}
+
+function workOf(step: BatchStep, options: BatchOptions): Array<EditOperation | BatchWork> {
+  const find = (bytes: Uint8Array, text: string): Promise<Array<{ page: number; rects: DisplayRect[] }>> => {
+    const request = { find: text, matchCase: step.matchCase, wholeWord: step.wholeWord };
+    return options.findText ? options.findText(bytes, request, options.signal) : findHere(bytes, request);
+  };
+  switch (step.kind) {
+    case 'redact-text':
+      return [
+        async (bytes) => {
+          const areas = new Map<number, DisplayRect[]>();
+          let places = 0;
+          const missing: string[] = [];
+          for (const phrase of phrases(step)) {
+            let here = 0;
+            for (const { page, rects } of await find(bytes, phrase)) {
+              if (rects.length === 0) continue;
+              here += rects.length;
+              areas.set(page, [...(areas.get(page) ?? []), ...rects]);
+            }
+            places += here;
+            if (here === 0) missing.push(`“${phrase}”`);
+          }
+          const absent = missing.length > 0 ? `Not found: ${missing.join(', ')} (words inside pictures and scans are not searched).` : '';
+          if (places === 0) return { note: absent };
+          return {
+            op: { kind: 'redact', areas: [...areas].sort((a, b) => a[0] - b[0]).map(([page, rects]) => ({ page, rects })) },
+            note: `Redacted ${places} place${places === 1 ? '' : 's'}.${absent ? ` ${absent}` : ''}`,
+            check: async (after) => {
+              for (const phrase of phrases(step)) if ((await find(after, phrase)).some((f) => f.rects.length > 0)) throw new PaperwrightError('edit-failed', `“${phrase}” could still be found after redacting, so nothing was produced for this file.`);
+            },
+          };
+        },
+      ];
+    case 'replace-text':
+      return [
+        async (bytes) => {
+          if ((await find(bytes, step.text)).every((f) => f.rects.length === 0)) return { note: `“${step.text}” was not found.` };
+          return { op: { kind: 'replace-text', find: step.text, replace: step.replacement, matchCase: step.matchCase, wholeWord: step.wholeWord } };
+        },
+      ];
+    case 'remove-watermarks':
+      return [
+        async (bytes) => {
+          const { candidates } = options.findWatermarks ? await options.findWatermarks(bytes, options.signal) : findWatermarks(await PDFDocument.load(bytes, { updateMetadata: false }));
+          const words = step.text.trim().toLowerCase();
+          // without words only what is certainly a watermark goes; words name it, so a likely one goes as well
+          const wanted = candidates.filter((c) => (words === '' ? c.confidence === 'certain' : c.label.toLowerCase().includes(words)));
+          const removable = wanted.filter((c) => c.removable);
+          const kept = wanted.filter((c) => !c.removable).map((c) => `“${c.label}” was kept: ${c.reason ?? 'it cannot be removed safely'}.`);
+          const unsure = words === '' ? candidates.filter((c) => c.confidence !== 'certain').length : 0;
+          const notes = [...kept, ...(unsure > 0 ? [`${unsure} other thing${unsure === 1 ? '' : 's'} may be a watermark; look at the file in the editor, or type its words here.`] : [])];
+          if (removable.length === 0) return { note: [wanted.length === 0 ? 'No watermark was found.' : '', ...notes].filter(Boolean).join(' ') };
+          return { op: { kind: 'remove-watermarks', ids: removable.map((c) => c.id) }, note: [`Removed ${removable.map((c) => `“${c.label}”`).join(', ')}.`, ...notes].join(' ') };
+        },
+      ];
+    case 'add-watermark':
+      return [async (_b, n) => ({ op: { kind: 'stamp', pages: everyPage(n), specs: [line(step.text.trim(), { bold: true, size: 72, color: { r: 0.8, g: 0, b: 0 }, opacity: 0.3, anchor: 'center', marginX: 0, marginY: 0, rotation: 45 })] } })];
+    case 'page-numbers':
+      return [async (_b, n) => ({ op: { kind: 'stamp', pages: everyPage(n), specs: [line('Page {page} of {pages}', {})] } })];
+    default:
+      return [async (_b, n) => ({ op: SIMPLE_WORKFLOWS[step.kind as SimpleWorkflow].ops(n)[0] as EditOperation })];
+  }
+}
+
+/** Carries out the steps in order on every file. A file on which no step found anything to do is skipped, with the reasons. */
+export async function stepsBatch(files: BatchFile[], steps: readonly BatchStep[], options: BatchOptions = {}): Promise<BatchResult[]> {
+  if (steps.length === 0) throw new PaperwrightError('edit-invalid-selection', 'The workflow has no steps.');
+  for (const s of steps) {
+    const problem = stepProblem(s);
+    if (problem) throw new PaperwrightError('edit-invalid-selection', problem);
+  }
+  const suffix = steps.length === 1 ? STEP_KINDS[(steps[0] as BatchStep).kind].suffix : '_processed';
+  return runBatch(files, () => ({ ops: steps.flatMap((s) => workOf(s, options)) }), suffix, options);
 }

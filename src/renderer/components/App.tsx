@@ -46,7 +46,7 @@ import { AutosaveService, describeRecovery } from '../state/autosave';
 import { PreferencesDialog, RecentDialog, RecentList, RecoveryDialog } from './DesktopDialogs';
 import { Splitter } from './Splitter';
 import type { RecentDocument, RecoverableDocument } from '../../shared/ipc';
-import { batesBatch, batesIndexCsv, simpleBatch, type EditOperation } from '../../engine/edit';
+import { batesBatch, batesIndexCsv, stepsBatch, type EditOperation } from '../../engine/edit';
 import { PdfaDialog } from './PdfaDialog';
 import { ColourDialog } from './ColourDialog';
 import { TransparencyDialog } from './TransparencyDialog';
@@ -2056,13 +2056,15 @@ export function App() {
               signal,
               onProgress,
               apply: (bytes: Uint8Array, op: EditOperation, s?: AbortSignal) => runner.apply(bytes, op, { signal: s }),
+              findText: (bytes: Uint8Array, find: { find: string; matchCase: boolean; wholeWord: boolean }, s?: AbortSignal) => runner.findText(bytes, find, undefined, { signal: s }),
+              findWatermarks: (bytes: Uint8Array, s?: AbortSignal) => runner.findWatermarks(bytes, { signal: s }),
               pageCount: async (bytes: Uint8Array, s?: AbortSignal) => (await runner.analyze(bytes, { signal: s })).pageCount,
             };
             if (choice.workflow === 'bates') {
               const r = await batesBatch(files, choice.params, where);
               return { results: r.results, index: r.index, csv: r.index.length > 0 ? batesIndexCsv(r.index) : null };
             }
-            return { results: await simpleBatch(files, choice.workflow, where), index: [], csv: null };
+            return { results: await stepsBatch(files, choice.steps, where), index: [], csv: null };
           }}
           save={async (items, index) => {
             const api = window.paperwright;

@@ -23,4 +23,11 @@ describe('saved workflows in the preferences', () => {
     assert.deepEqual(mergePreferences(base, { theme: 'dark' }).workflows.map((w) => w.name), ['Keep'], 'other changes leave them alone');
     assert.deepEqual(mergePreferences(base, { workflows: [] }).workflows, []);
   });
+
+  it('keeps the steps of a workflow, without damaged ones or control characters', () => {
+    const [w, plain] = sanitizePreferences({ workflows: [wf('Steps', { workflow: 'steps', steps: [{ kind: 'redact-text', text: 'one\ntwo\u0000', replacement: 5, matchCase: true, wholeWord: 'yes' }, { kind: 'NOT OK' }, null, 'x', ...Array.from({ length: 40 }, () => ({ kind: 'page-numbers' }))] }), wf('Plain', { steps: 'none' })] }).workflows;
+    assert.equal(w!.steps!.length, 20);
+    assert.deepEqual(w!.steps![0], { kind: 'redact-text', text: 'one\ntwo', replacement: '', matchCase: true, wholeWord: false });
+    assert.equal('steps' in plain!, false);
+  });
 });
