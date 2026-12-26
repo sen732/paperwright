@@ -340,9 +340,9 @@ w,h=64,48
 y,x=np.mgrid[0:h,0:w]
 a=np.stack([(x*4)%256,(y*5)%256,((x+y)*3)%256],-1).astype('uint8')
 im=Image.fromarray(a)
-im.save('${jpg}',quality=92,subsampling=2)
-im.save('${prog}',quality=92,progressive=True)
-Image.open('${jpg}').convert('RGB').save('${jpg}.png')
+im.save(r'${jpg}',quality=92,subsampling=2)
+im.save(r'${prog}',quality=92,progressive=True)
+Image.open(r'${jpg}').convert('RGB').save(r'${jpg}.png')
 `]);
   it('a baseline JPEG in RGB is decoded and stored as lossless CMYK; samples match LittleCMS applied to PIL\'s decode', async () => {
     assert.equal(mk.status, 0, String(mk.stderr));
@@ -354,7 +354,7 @@ Image.open('${jpg}').convert('RGB').save('${jpg}.png')
     assert.equal(img.cs, '/DeviceCMYK');
     assert.equal(img.f, '/FlateDecode');
     assert.equal(img.d.length, 64 * 48 * 4);
-    const png = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open('${jpg}.png').tobytes())`], { maxBuffer: 1e8 }).stdout;
+    const png = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open(r'${jpg}.png').tobytes())`], { maxBuffer: 1e8 }).stdout;
     const px: number[][] = [];
     for (const i of [0, 100, 1000, 2000, 3071]) px.push([png[i * 3] as number, png[i * 3 + 1] as number, png[i * 3 + 2] as number]);
     const want = lcmsCmyk(px, { profile, intent: 'relative', bpc: true, optimise: false });
@@ -388,8 +388,8 @@ import numpy as np
 w,h=40,30
 y,x=np.mgrid[0:h,0:w]
 a=np.stack([(x*6)%256,(y*8)%256,((x+y)*3)%256],-1).astype('uint8')
-Image.fromarray(a).save('${jp2}',irreversible=False)
-Image.open('${jp2}').convert('RGB').save('${jp2}.png')
+Image.fromarray(a).save(r'${jp2}',irreversible=False)
+Image.open(r'${jp2}').convert('RGB').save(r'${jp2}.png')
 `]);
   const pdfWith = async (bytes: Uint8Array, colourSpace: string | null): Promise<Uint8Array> => {
     const doc = await PDFDocument.create({ updateMetadata: false });
@@ -412,7 +412,7 @@ Image.open('${jp2}').convert('RGB').save('${jp2}.png')
     assert.equal(img.cs, '/DeviceCMYK');
     assert.equal(img.f, '/FlateDecode');
     assert.equal(img.d.length, 40 * 30 * 4);
-    const png = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open('${jp2}.png').tobytes())`], { maxBuffer: 1e8 }).stdout;
+    const png = spawnSync('python3', ['-I', '-c', `from PIL import Image;import sys;sys.stdout.buffer.write(Image.open(r'${jp2}.png').tobytes())`], { maxBuffer: 1e8 }).stdout;
     const idx = [0, 77, 500, 900, 1199];
     const want = lcmsCmyk(idx.map((i) => [png[i * 3] as number, png[i * 3 + 1] as number, png[i * 3 + 2] as number]), { profile, intent: 'relative', bpc: true, optimise: false });
     idx.forEach((i, k) => close(img.d.slice(i * 4, i * 4 + 4), want[k] as number[], 3));

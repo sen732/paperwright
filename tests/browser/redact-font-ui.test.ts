@@ -9,6 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import { extractedText } from '../support/recovery';
 import { button, expectDirty, onDisk, openEditorApp, openOnDisk, useHarness, writeDoc } from './editor-app';
 import { startHarness, waitForPageRendered, type Harness } from './harness';
+import { testFont } from '../support/font-files';
 
 let h: Harness;
 before(async () => {
@@ -24,7 +25,7 @@ from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 import sys
-pdfmetrics.registerFont(TTFont('DV', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'))
+pdfmetrics.registerFont(TTFont('DV', r'${testFont('DejaVuSans.ttf')}'))
 c = canvas.Canvas(sys.argv[1], pagesize=(612, 792)); c.setFont('DV', 14)
 c.drawString(72, 700, 'Public line about nothing')
 c.drawString(72, 650, 'Secret \\u0554\\u0555\\u03a9 code')

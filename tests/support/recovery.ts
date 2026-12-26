@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { PDFDocument } from 'pdf-lib';
+import { imageMagick } from './image-convert';
 
 function inTemp<T>(bytes: Uint8Array, work: (file: string, dir: string) => T): T {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-rec-'));
@@ -213,7 +214,7 @@ export function ocrImages(bytes: Uint8Array): string {
       texts.push(spawnSync('tesseract', [path.join(dir, f), '-', '--psm', '6'], { encoding: 'utf8' }).stdout);
       // Stencil masks and soft masks come out as separate images; also try the inverted picture.
       const inv = path.join(dir, `inv-${f}`);
-      spawnSync('convert', [path.join(dir, f), '-negate', inv]);
+      imageMagick([path.join(dir, f), '-negate', inv]);
       if (fs.existsSync(inv)) texts.push(spawnSync('tesseract', [inv, '-', '--psm', '6'], { encoding: 'utf8' }).stdout);
     }
     return texts.join('\n');

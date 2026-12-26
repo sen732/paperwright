@@ -23,7 +23,7 @@ const file = (bytes: Uint8Array | string, ext = 'pdf'): string => {
   fs.writeFileSync(f, bytes);
   return f;
 };
-const text = (f: string): string => spawnSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).stdout;
+const text = (f: string): string => spawnSync('pdftotext', ['-raw', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8' }).stdout;
 const info = (f: string, page = 1): string => spawnSync('pdfinfo', ['-box', '-f', String(page), '-l', String(page), f], { encoding: 'utf8' }).stdout;
 const py = (code: string, ...args: string[]): string => {
   const r = spawnSync('python3', ['-I', '-c', code, ...args], { encoding: 'utf8' });
