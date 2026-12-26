@@ -28,6 +28,10 @@ export function useHarness(harness: Harness): void {
 export interface Bridge {
   /** Paths the next open dialog will return. */
   nextOpen: string[];
+  /** Paths Windows asked to open, waiting for the page to take them. */
+  launch: string[];
+  /** The page-side bridge, for tests that install it before the page's own start-up code. */
+  shim: string;
   /** Path the next save/export dialog will return. */
   nextSave: string | null;
   nextFolder: string | null;
@@ -50,10 +54,11 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
   const app = await openApp(h, options);
   const { page } = app;
   const userDataDir = options.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pw-userdata-'));
-  const bridge: Bridge = { nextOpen: [], nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry(), userData: createUserData(userDataDir, options.instance), userDataDir };
+  const bridge: Bridge = { nextOpen: [], launch: [], shim: '', nextSave: null, nextFolder: null, nextPick: null, saves: 0, helperProblem: null, dirty: -1, registry: new DocumentRegistry(), userData: createUserData(userDataDir, options.instance), userDataDir };
   const handlers = createIpcHandlers({
     registry: bridge.registry,
     userData: bridge.userData,
+    takeLaunchFiles: () => bridge.launch.splice(0),
     platform: process.platform,
     commit: async (target, bytes, options) => {
       bridge.saves++;
@@ -128,6 +133,11 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
       locateRecent: (id) => call('paperwright:locate-recent', [id]),
       reportOpenDocuments: (ids) => call('paperwright:report-open-documents', [ids]),
       restoreSession: () => call('paperwright:restore-session', []),
+      takeLaunchFiles: () => call('paperwright:take-launch-files', []),
+      onLaunchFiles: (listener) => {
+        window.addEventListener('pw-launch-files', listener);
+        return () => window.removeEventListener('pw-launch-files', listener);
+      },
       recoveryWrite: (info, bytes) => call('paperwright:recovery-write', [info, bytes]),
       recoveryDiscard: (key) => call('paperwright:recovery-discard', [key]),
       recoveryList: () => call('paperwright:recovery-list', []),
@@ -135,6 +145,7 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
       recoveryForget: (id) => call('paperwright:recovery-forget', [id]),
     };
   })()`;
+  bridge.shim = shim;
   await page.evaluate(shim);
   if (options.startup) {
     // The bridge exists before the page's own startup code runs (preferences, recovery, restored session).

@@ -37,12 +37,16 @@ export const IPC_CHANNELS = {
   locateRecent: 'paperwright:locate-recent',
   reportOpenDocuments: 'paperwright:report-open-documents',
   restoreSession: 'paperwright:restore-session',
+  takeLaunchFiles: 'paperwright:take-launch-files',
   recoveryWrite: 'paperwright:recovery-write',
   recoveryDiscard: 'paperwright:recovery-discard',
   recoveryList: 'paperwright:recovery-list',
   recoveryOpen: 'paperwright:recovery-open',
   recoveryForget: 'paperwright:recovery-forget',
 } as const;
+
+/** Sent by the main process (never by the page): a file was opened from Windows and waits for `takeLaunchFiles`. */
+export const LAUNCH_FILES_WAITING = 'paperwright:launch-files-waiting';
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 
@@ -156,6 +160,22 @@ export interface RecoveryWriteInfo {
 }
 
 /** The API surface the preload script exposes as `window.paperwright`. */
+/** One PDF opened from Windows. `sameFileIds`: handles that already stand for this file, so an open tab can be shown instead of a second one. */
+export interface LaunchFile {
+  file: PdfFileResult;
+  sameFileIds: string[];
+}
+
+export function isLaunchFiles(value: unknown): value is LaunchFile[] {
+  return (
+    Array.isArray(value) &&
+    value.every((v) => {
+      const r = v as Partial<LaunchFile> | null;
+      return typeof r === 'object' && r !== null && isPdfFileResult(r.file) && Array.isArray(r.sameFileIds) && r.sameFileIds.every((id) => typeof id === 'string');
+    })
+  );
+}
+
 export interface PaperwrightApi {
   /** Shows a native open dialog and returns the chosen PDFs' bytes. */
   openPdfFiles(): Promise<OpenPdfFilesResult>;
@@ -214,6 +234,10 @@ export interface PaperwrightApi {
   reportOpenDocuments(fileIds: string[]): Promise<void>;
   /** Opens the documents that were open when Paperwright was last closed. */
   restoreSession(): Promise<OpenPdfFilesResult>;
+  /** The PDFs Windows asked Paperwright to open (double-click, "Open with") since the last call. Each is handed over once. */
+  takeLaunchFiles(): Promise<LaunchFile[]>;
+  /** Calls `listener` when such a file arrives while Paperwright is running. Returns a function that stops it. */
+  onLaunchFiles(listener: () => void): () => void;
   /** Stores the unsaved state of one document for recovery. Never overwrites the original. */
   recoveryWrite(info: RecoveryWriteInfo, bytes: Uint8Array): Promise<void>;
   /** Removes the recovery copy of one document (saved, closed, or its changes discarded). */

@@ -180,6 +180,7 @@ describe('IPC contract', () => {
       'paperwright:save-file',
       'paperwright:save-file-as',
       'paperwright:set-preferences',
+      'paperwright:take-launch-files',
     ]);
     for (const channel of ALL_IPC_CHANNELS) assert.match(channel, /^paperwright:/);
   });
