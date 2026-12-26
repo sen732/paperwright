@@ -606,6 +606,15 @@ app, recheck of the 12 earlier Windows defects on this version.
 - Not tested: Windows 11, a physical printer. Not repeated on the de049e4 build: printing to PDF, uninstall, starting the portable copy
   (all passed on f3b586b).
 
+## Checkpoint: full headless suite on the finished version, Linux only (assistant, 2026-12-27)
+- cb7d5c5 (main ec79722, the features at dc572b0 and the installer work): all four typechecks clean; 1,683 of 1,684 headless tests pass.
+  **This suite ran on Linux only.** The run on Windows stopped when the owner's PC went offline and did not finish. The last full
+  headless run on Windows is the one at 98bca9c (below), which is before the features and the installer were merged in.
+- The one failure was a mistake in `tests/engine/signature-sign.test.ts`, not in the program: the helper that hands a signature to
+  OpenSSL cut every zero byte at its end, and about one signature in 256 ends in a zero byte. It now uses the signature's own DER length.
+  A new test signs until a signature ends in zero; it fails with the old helper. No program code changed, so the rest was not run again.
+- Next: `npm test` on Windows at this version.
+
 ## Checkpoint: every headless test runs on Windows; two product defects; offline fix (Windows, assistant, 2026-12-27)
 - The owner approved installing test tools ("allow all"). They are listed in WINDOWS-VERIFICATION.md section 1a: MSYS2 (pdfsig,
   TeX Live, ImageMagick, xmllint, wkhtmltopdf), pandoc, Inter, and a Java runtime with pdftk-java. All are in a user folder, with

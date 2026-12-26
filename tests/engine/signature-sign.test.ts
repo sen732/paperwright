@@ -46,6 +46,19 @@ const pdfsig = (bytes: Uint8Array): string => {
 };
 const trusted = (): { trusted: Uint8Array[] } => ({ trusted: [pki.caCertDer] });
 
+/**
+ * The signature without the zeros that fill its reserved space. Its own DER length says where it ends: one signature in
+ * 256 ends in a zero byte itself, so cutting every zero at the end would damage it.
+ */
+function withoutPadding(padded: Buffer): Buffer {
+  const first = padded[1] as number;
+  if (first < 0x80) return padded.subarray(0, 2 + first);
+  const count = first & 0x7f;
+  const end = 2 + count + padded.readUIntBE(2, count);
+  assert.ok(padded.subarray(end).every((b) => b === 0), 'only zeros follow the signature');
+  return padded.subarray(0, end);
+}
+
 /** OpenSSL's own check of the CMS inside the signature against the signed bytes. */
 function opensslVerifies(bytes: Uint8Array, caPem: string): string {
   return withFile(bytes, (file, dir) => {
@@ -54,7 +67,7 @@ function opensslVerifies(bytes: Uint8Array, caPem: string): string {
     const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number];
     const signed = Buffer.concat([Buffer.from(bytes.subarray(a, a + b)), Buffer.from(bytes.subarray(c, c + d))]);
     const hex = /<([0-9a-fA-F]+)>/.exec(text.slice(a + b, c)) as RegExpExecArray;
-    fs.writeFileSync(path.join(dir, 'sig.der'), Buffer.from((hex[1] as string).replace(/(00)+$/, ''), 'hex'));
+    fs.writeFileSync(path.join(dir, 'sig.der'), withoutPadding(Buffer.from(hex[1] as string, 'hex')));
     fs.writeFileSync(path.join(dir, 'signed.bin'), signed);
     fs.writeFileSync(path.join(dir, 'ca.pem'), caPem);
     void file;
@@ -109,6 +122,20 @@ describe('signing with Paperwright', () => {
       if (opts && 'cades' in opts) assert.equal(r.subFilter, 'ETSI.CAdES.detached');
     });
   }
+
+  it('a signature whose own last byte is zero is written whole', async () => {
+    const credentials = await creds(pki.alice);
+    const original = await base();
+    for (let i = 0; i < 5000; i++) {
+      const { bytes } = await signPdf(original, { credentials, reason: `try ${i}` });
+      const hex = /\/Contents\s*<([0-9a-fA-F]+)>/.exec(new TextDecoder('latin1').decode(bytes)) as RegExpExecArray;
+      if (withoutPadding(Buffer.from(hex[1] as string, 'hex')).at(-1) !== 0) continue;
+      assert.equal(opensslVerifies(bytes, pki.caCertPem).split(':')[0], '0', opensslVerifies(bytes, pki.caCertPem));
+      assert.match(pdfsig(bytes), /Signature is Valid/);
+      return;
+    }
+    assert.fail('no signature ended in a zero byte in 5000 tries');
+  });
 
   it('an invisible signature adds no visible mark; a visible one does (pages rendered by poppler differ)', async () => {
     const original = await base();
