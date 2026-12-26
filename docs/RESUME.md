@@ -29,7 +29,7 @@ Bugs found on the way and fixed: a search result in a file that was not open yet
 
 Licence papers: `THIRD-PARTY-LICENSES.txt` (`npm run licenses`), `docs/LEGAL-COMPLIANCE.md` with the checks left for the finished package.
 
-Full suite on Linux at 86fe7ef: 1,681 of 1,681 pass; later commits add only tests, licence papers and notes. Real Electron on Linux: app, offline, editing, opening from Windows, preflight and the new functions (`tests/electron/new-functions.electron.ts`) pass; the tests that drive Windows dialogs cannot run there.
+Full suite on Linux at 86fe7ef: 1,681 of 1,681 pass; later commits add only tests, licence papers and notes. Real Electron on Linux: app, offline, editing, opening from Windows and the new functions (`tests/electron/new-functions.electron.ts`) pass; the tests that drive Windows dialogs cannot run there.
 
 Memory: `tests/browser/memory.test.ts` opens, edits and closes two 40-page files 11 times; the window's heap grows by about 50 KB a round and no page elements or listeners stay. The memory of the worker processes is not measured.
 
