@@ -58,7 +58,7 @@ function opensslVerifies(bytes: Uint8Array, caPem: string): string {
     fs.writeFileSync(path.join(dir, 'signed.bin'), signed);
     fs.writeFileSync(path.join(dir, 'ca.pem'), caPem);
     void file;
-    const r = spawnSync('openssl', ['cms', '-verify', '-inform', 'DER', '-in', 'sig.der', '-content', 'signed.bin', '-binary', '-CAfile', 'ca.pem', '-purpose', 'any', '-out', '/dev/null'], { cwd: dir, encoding: 'utf8' });
+    const r = spawnSync('openssl', ['cms', '-verify', '-inform', 'DER', '-in', 'sig.der', '-content', 'signed.bin', '-binary', '-CAfile', 'ca.pem', '-purpose', 'any', '-out', 'verified.bin'], { cwd: dir, encoding: 'utf8' });
     return `${r.status}:${r.stderr}`;
   });
 }

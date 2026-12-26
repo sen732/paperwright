@@ -62,7 +62,7 @@ import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialo
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
 import { scanSignatures } from '../state/open-files';
-import { protectionDenial, textCopyDenial } from '../../engine/security/permissions';
+import { protectionDenial } from '../../engine/security/permissions';
 import type { OutputChoice } from '../state/document-controller';
 import { setCertificateAsker, setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
@@ -656,7 +656,7 @@ export function App() {
           return;
         }
         const { activeId: id } = textCtx.current;
-        const key = `${id}:${textCtx.current.activeDoc?.edit?.revision ?? 0}`;
+        const key = `${id}:${textCtx.current.activeDoc?.edit?.getSnapshot().revision ?? 0}`;
         setMarks((m) => ({ key, list: [...(m.key === key ? m.list : []), { page, rect }] }));
       },
       note: (message) => store.setNotice(message),

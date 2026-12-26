@@ -14,6 +14,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createNodePdfEngine } from '../../src/engine/node/node-engine';
 import { searchSources, type SearchSource } from '../../src/engine/search/multi-search';
 import { findMatches, regexProblem, snippet } from '../../src/engine/search/text-match';
+import { convertImage } from '../support/image-convert';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-search-t-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -120,7 +121,7 @@ describe('searching documents', () => {
     assert.match(spawnSync('pdftotext', [`${base}.pdf`, '-'], { encoding: 'utf8' }).stdout, /Northwind/i);
     // the same image placed into a PDF with no text layer
     const imgOnly = path.join(dir, 'img.pdf');
-    assert.equal(spawnSync('convert', [`${png}.png`, imgOnly]).status, 0);
+    assert.equal(convertImage(`${png}.png`, imgOnly), 0);
     const o = await source('scan-ocr.pdf', ocr);
     const n = await source('scan-plain.pdf', new Uint8Array(fs.readFileSync(imgOnly)));
     try {

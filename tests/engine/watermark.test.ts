@@ -259,8 +259,7 @@ c = canvas.Canvas(d + '/mark.pdf', pagesize=(300, 400)); c.saveState(); c.setFil
 mark = PdfReader(d + '/mark.pdf').pages[0]
 w = PdfWriter()
 for p in PdfReader(d + '/base.pdf').pages:
-    p.merge_page(mark)
-    w.add_page(p)
+    w.add_page(p).merge_page(mark)  # merged on the writer's copy: pypdf 7 no longer merges into a page read from a file
 w.write(d + '/marked.pdf')
 `;
       const r = runPython(script, dir);

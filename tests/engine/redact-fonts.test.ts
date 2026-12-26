@@ -15,6 +15,7 @@ import { applyOperation } from '../../src/engine/edit/operations';
 import { withVariant } from '../support/font-variants';
 import { differingPixels, runPython } from '../support/page-render';
 import { extractedText } from '../support/recovery';
+import { testFont } from '../support/font-files';
 
 let original: Uint8Array;
 /** An Identity-H composite TrueType subset built with fontTools and pikepdf. */
@@ -22,7 +23,7 @@ const TYPE0 = String.raw`import sys, io, pikepdf
 from fontTools import subset
 from fontTools.ttLib import TTFont
 opts = subset.Options(); opts.glyph_names=False; opts.notdef_outline=True; opts.layout_features=[]; opts.drop_tables+=['DSIG']
-f = TTFont('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+f = TTFont(r'${testFont('DejaVuSans.ttf')}')
 text1='Public line about nothing'; text2='Secret ՔՕΩ code'
 ss = subset.Subsetter(opts); ss.populate(text=text1+text2); ss.subset(f)
 order = f.getGlyphOrder(); cmap = f.getBestCmap()
@@ -51,7 +52,7 @@ from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 import sys
-pdfmetrics.registerFont(TTFont('DV', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'))
+pdfmetrics.registerFont(TTFont('DV', r'${testFont('DejaVuSans.ttf')}'))
 c = canvas.Canvas(sys.argv[1]); c.setFont('DV', 14)
 c.drawString(72, 700, 'Public line about nothing')
 c.drawString(72, 650, 'Secret \\u0554\\u0555\\u03a9 code')
