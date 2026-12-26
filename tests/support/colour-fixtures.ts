@@ -1,5 +1,6 @@
 /** Files with RGB content of every kind the colour conversion handles or reports, and an independent LittleCMS reference. */
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +32,10 @@ function jpeg(): Uint8Array | null {
 
 /** A real, separate RGB profile (the TeX Live sRGB, table-based curves), different from the generated one. */
 export function texSrgbProfile(): Uint8Array | null {
-  const p = '/usr/share/texlive/texmf-dist/tex/generic/colorprofiles/sRGB.icc';
+  // TeX Live's own lookup first (any installation, also on Windows), then the Debian path
+  const r = spawnSync('kpsewhich', ['sRGB.icc'], { encoding: 'utf8' });
+  const found = r.status === 0 ? (r.stdout ?? '').trim() : '';
+  const p = found && fs.existsSync(found) ? found : '/usr/share/texlive/texmf-dist/tex/generic/colorprofiles/sRGB.icc';
   return fs.existsSync(p) ? new Uint8Array(fs.readFileSync(p)) : null;
 }
 
