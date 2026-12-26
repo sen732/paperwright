@@ -153,4 +153,69 @@ describe('OCR, in the application', () => {
       await app.close();
     }
   });
+
+  it('shows the words over the page first: one is corrected, one left out, and only then the text is added', async (t) => {
+    if (!(await haveTesseract)) return t.skip('Tesseract is not installed here');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-ocrui3-'));
+    const src = path.join(dir, 'src.pdf');
+    fs.writeFileSync(src, await textPage());
+    const png = new Uint8Array(fs.readFileSync(rasterize(src, 150, path.join(dir, 'scan'))));
+    const file = writeDoc('ocr-check.pdf', await scanPdf(png, 612, 792));
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await openBar(page);
+      await button(page, 'Recognize text…').click();
+      const dialog = page.getByTestId('ocr-dialog');
+      await dialog.getByLabel('Resolution').fill('150');
+      await dialog.getByLabel('Let me check the words before they are added').check();
+      await dialog.getByRole('button', { name: 'Recognize this document' }).click();
+      await dialog.getByTestId('ocr-preview').locator('img').waitFor({ timeout: 120_000 });
+      await expectDirty(page, false);
+      // the box of a word lies on that word: in the picture of the page there is ink inside it
+      const word = dialog.getByRole('button', { name: 'Word Northwind', exact: true }).first();
+      const [inside, all] = await word.evaluate(async (el) => {
+        const img = el.parentElement!.querySelector('img')!;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const a = img.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        const k = img.naturalWidth / a.width;
+        const share = (x: number, y: number, w: number, h: number): number => {
+          const d = ctx.getImageData(x, y, w, h).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i]! < 128) n++;
+          return n / (d.length / 4);
+        };
+        return [share((b.left - a.left) * k, (b.top - a.top) * k, b.width * k, b.height * k), share(0, 0, c.width, c.height)] as const;
+      });
+      assert.ok(inside > 0.1 && inside > all * 3, `ink in the word's box ${inside}, on the page ${all}`);
+      await word.click();
+      await dialog.getByLabel('Recognized word').fill('Southwind');
+      const before = await dialog.getByRole('button', { name: /^Word / }).count();
+      await dialog.getByRole('button', { name: 'Word Wingtip', exact: true }).first().click();
+      await dialog.getByRole('button', { name: 'Leave this word out' }).click();
+      assert.equal(await dialog.getByRole('button', { name: /^Word / }).count(), before - 1);
+      await dialog.getByRole('button', { name: 'Add the text' }).click();
+      await dialog.getByTestId('ocr-message').getByText(/Text added to 1 page\./).waitFor();
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expectDirty(page, true);
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const got = text(file);
+      const count = (w: string): number => got.split(w).length - 1;
+      const had = (w: string): number => LINES.join(' ').split(w).length - 1;
+      assert.equal(count('Southwind'), 1);
+      assert.equal(count('Northwind'), had('Northwind') - 1);
+      assert.equal(count('Wingtip'), had('Wingtip') - 1);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
 });

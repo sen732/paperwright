@@ -4,6 +4,7 @@ import type { OcrRunOptions, OcrRunResult, PageReport } from '../ocr/run-ocr';
 import { DEFAULT_RUN } from '../ocr/run-ocr';
 import type { OcrStatus } from '../../shared/ipc';
 import { Dialog } from './Dialog';
+import { OcrPreview } from './OcrPreview';
 
 export interface BatchOcrFile {
   name: string;
@@ -40,6 +41,8 @@ export function OcrDialog(props: {
   hasTags: boolean;
   recognize(options: OcrRunOptions, signal: AbortSignal, onProgress: (done: number, total: number) => void): Promise<OcrRunResult>;
   apply(result: OcrRunResult): Promise<boolean>;
+  /** A picture of a page (0-based), with its size in points. */
+  picture(page: number): Promise<{ url: string; width: number; height: number }>;
   removeLayer(pages: number[]): Promise<boolean>;
   batchPick(): Promise<{ files: BatchOcrFile[]; problems: string[] }>;
   batchRun(files: BatchOcrFile[], options: OcrRunOptions, signal: AbortSignal, onProgress: (file: number, total: number, name: string) => void): Promise<BatchOcrOutcome[]>;
@@ -61,6 +64,9 @@ export function OcrDialog(props: {
   const [message, setMessage] = useState('');
   const [files, setFiles] = useState<BatchOcrFile[]>([]);
   const [outcomes, setOutcomes] = useState<BatchOcrOutcome[]>([]);
+  /** Look at the words before they go into the document, and the words being looked at. */
+  const [check, setCheck] = useState(false);
+  const [pending, setPending] = useState<OcrRunResult | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => {
     let live = true;
@@ -122,9 +128,17 @@ export function OcrDialog(props: {
         setMessage('No text was added. See the list for each page.');
         return;
       }
-      const ok = await props.apply(result);
-      setMessage(ok ? `Text added to ${result.payload.length} page${result.payload.length === 1 ? '' : 's'}. Undo takes it back.` : 'The text could not be added.');
+      if (check) setPending(result);
+      else await add(result);
     });
+  const add = async (result: OcrRunResult): Promise<void> => {
+    // a word whose letters were all taken away is left out
+    const payload = result.payload.map((p) => ({ ...p, words: p.words.filter((w) => w.text !== '') })).filter((p) => p.words.length > 0);
+    setPending(null);
+    if (payload.length === 0) return setMessage('No text was added: every word was left out.');
+    const ok = await props.apply({ ...result, payload });
+    setMessage(ok ? `Text added to ${payload.length} page${payload.length === 1 ? '' : 's'}. Undo takes it back.` : 'The text could not be added.');
+  };
   const runBatch = (): Promise<void> =>
     guard(async () => {
       setOutcomes([]);
@@ -133,6 +147,22 @@ export function OcrDialog(props: {
     });
 
   const ready = engine?.available === true;
+  if (pending)
+    return (
+      <Dialog
+        title="Check the recognized words"
+        testId="ocr-dialog"
+        onCancel={() => setPending(null)}
+        actions={
+          <>
+            <button type="button" disabled={busy} onClick={() => setPending(null)}>Discard</button>
+            <button type="button" data-autofocus disabled={busy || pending.payload.length === 0} onClick={() => void guard(() => add(pending))}>Add the text</button>
+          </>
+        }
+      >
+        <OcrPreview result={pending} picture={props.picture} change={setPending} />
+      </Dialog>
+    );
   return (
     <Dialog
       title="Recognize text (OCR)"
@@ -194,6 +224,9 @@ export function OcrDialog(props: {
               </label>
               <label>
                 <input type="checkbox" checked={includeText} onChange={(e) => setIncludeText(e.target.checked)} /> Also read pages that already have text
+              </label>
+              <label>
+                <input type="checkbox" checked={check} onChange={(e) => setCheck(e.target.checked)} /> Let me check the words before they are added
               </label>
             </fieldset>
             <fieldset className="pw-fieldset" disabled={busy}>

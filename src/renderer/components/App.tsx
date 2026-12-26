@@ -2243,6 +2243,12 @@ export function App() {
             if (!bytes || !api) throw new Error('The document is not ready.');
             return ocrDocument(getBrowserPdfEngine(), bytes, options, ocrBridge(api), { signal, onProgress: (done, total) => onProgress(done, total) });
           }}
+          picture={async (page) => {
+            const bytes = store.get(activeId)?.edit?.bytes;
+            if (!bytes) throw new Error('The document is not ready.');
+            const r = await renderPageImage(getBrowserPdfEngine(), bytes, page, 110, 'jpeg', 85);
+            return { url: URL.createObjectURL(new Blob([r.data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })), width: (r.width * 72) / r.dpi, height: (r.height * 72) / r.dpi };
+          }}
           apply={async (result) => {
             const current = viewerState?.currentPage ?? 1;
             return controller.edit(activeId, { kind: 'ocr-apply', pages: result.payload }, stayPut);
