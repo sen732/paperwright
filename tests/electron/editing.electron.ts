@@ -23,7 +23,6 @@ import { waitForTabCount } from '../browser/harness';
 import { assertValidPdf } from '../support/edit-assertions';
 import { makeFeatureDoc } from '../support/edit-fixtures';
 import { inspect, pageNumbers } from '../support/edit-inspect';
-import { toolbarControl } from '../support/toolbar';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mainEntry = path.join(root, 'dist', 'main', 'main.mjs');
