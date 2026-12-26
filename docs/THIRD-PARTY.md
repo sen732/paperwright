@@ -78,7 +78,7 @@ to be examined, not assumed).
 - The binary statically uses the MinGW-w64 runtime/headers; those are permissively licensed (ZPL/public-domain style header and CRT terms), but the exact terms for
   the shipped binary have **not been audited**. See `native/pw-replace/LICENSING.md` for the checklist (include the notices, record the toolchain version from `build.json`).
 - Imports only Windows system DLLs (checked by `build.ps1`: no networking DLLs). Fully offline.
-- Paperwright's own licence is still undecided, which also governs how this source is licensed.
+- Paperwright's own licence (GPL-3.0-only, chosen by the owner 2026-12-26, see `LICENSE`) also covers this source.
 
 ## Required before release (not done)
 
@@ -86,6 +86,6 @@ to be examined, not assumed).
   now exists; the audit has not been done).
 - Audit Electron/Chromium bundled licences from the actual installer.
 - Review fonts, icons, OCR language data (tessdata licence texts to be included with a bundled engine), and the data files above.
-- Produce `LICENSE`, `THIRD-PARTY-LICENSES.txt`, `NOTICE.txt` if required, and
+- Produce `THIRD-PARTY-LICENSES.txt`, `NOTICE.txt` if required, and
   `docs/LEGAL-COMPLIANCE.md`.
-- Paperwright's own licence has **not** been chosen; no `LICENSE` file exists.
+- Done 2026-12-26: the owner chose GPL version 3 for Paperwright (`LICENSE`, `"license": "GPL-3.0-only"` in package.json). Every released build must come with, or offer, its exact source.

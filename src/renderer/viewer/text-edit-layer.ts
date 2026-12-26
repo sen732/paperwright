@@ -25,6 +25,11 @@ export interface TextFormat {
   lineSpacing?: number;
   /** Space added after every character, points (the whole paragraph). */
   charSpacing?: number;
+  underline?: boolean;
+  /** How the paragraph lines up (the whole paragraph). */
+  align?: 'left' | 'center' | 'right' | 'justify';
+  /** The width to wrap the paragraph to, points. */
+  width?: number;
 }
 
 /** The colours offered by the editor's format bar. */
@@ -49,6 +54,10 @@ export interface TextEditLayerOptions {
   add(page: number, x: number, y: number, text: string): void;
   /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text, leaving the text as it is. */
   format(page: number, block: TextBlockInfo, from: number, to: number, change: TextFormat): void;
+  /** Moves the paragraph or line by a distance on the page as shown (points, y down). */
+  move(page: number, target: TextTarget, dx: number, dy: number): void;
+  /** Takes the paragraph or line off the page. */
+  remove(page: number, target: TextTarget): void;
   /** Tells the reader something (why a piece of text cannot be edited). */
   note(message: string): void;
 }
@@ -67,6 +76,8 @@ export class TextEditLayer {
   private on = false;
   private editor: HTMLTextAreaElement | null = null;
   private bar: HTMLElement | null = null;
+  /** The move, width and delete handles beside the editor. */
+  private placing: HTMLElement | null = null;
   /** The turned frame that holds the editor on a page shown turned. */
   private frame: HTMLElement | null = null;
   private generation = 0;
@@ -383,7 +394,7 @@ export class TextEditLayer {
     });
     // Moving to the format bar (its size box or typeface list) does not end the edit.
     area.addEventListener('blur', (event) => {
-      if (this.bar && event.relatedTarget instanceof Node && this.bar.contains(event.relatedTarget)) return;
+      if (event.relatedTarget instanceof Node && (this.bar?.contains(event.relatedTarget) || this.placing?.contains(event.relatedTarget))) return;
       finish(true);
     });
     area.addEventListener('paste', (event) => {
@@ -407,7 +418,7 @@ export class TextEditLayer {
           area.focus({ preventScroll: true });
           return;
         }
-        const whole = area.selectionStart === area.selectionEnd || change.size !== undefined || change.lineSpacing !== undefined || change.charSpacing !== undefined;
+        const whole = area.selectionStart === area.selectionEnd || change.size !== undefined || change.lineSpacing !== undefined || change.charSpacing !== undefined || change.align !== undefined || change.width !== undefined;
         const from = whole ? 0 : area.selectionStart;
         const to = whole ? text.length : area.selectionEnd;
         done = true;
@@ -420,6 +431,13 @@ export class TextEditLayer {
       bar.setAttribute('aria-label', 'Text formatting');
       const wholeBold = block.bold && !block.mixedStyles;
       const wholeItalic = block.italic && !block.mixedStyles;
+      /** Whether the selected characters (or the whole paragraph) are underlined on the page: then the button takes the line away. */
+      const underlinedHere = (): boolean => {
+        if (block.underline !== 'some' || area.selectionStart === area.selectionEnd) return block.underline === 'all';
+        const chosen = text.slice(area.selectionStart, area.selectionEnd).trim();
+        const under = listing.runs.filter((r) => r.underlined && block.lines.some((l) => l.runs.includes(r.id))).map((r) => r.text.trim());
+        return chosen !== '' && under.some((t) => t.includes(chosen));
+      };
       const make = (label: string, title: string, change: () => TextFormat, extra = ''): HTMLButtonElement => {
         const b = doc.createElement('button');
         b.type = 'button';
@@ -436,7 +454,7 @@ export class TextEditLayer {
         });
         return b;
       };
-      bar.append(make('B', 'Bold (Ctrl+B)', () => ({ bold: !wholeBold }), 'pw-fmt-bold'), make('I', 'Italic (Ctrl+I)', () => ({ italic: !wholeItalic }), 'pw-fmt-italic'));
+      bar.append(make('B', 'Bold (Ctrl+B)', () => ({ bold: !wholeBold }), 'pw-fmt-bold'), make('I', 'Italic (Ctrl+I)', () => ({ italic: !wholeItalic }), 'pw-fmt-italic'), make('U', 'Underline (Ctrl+U)', () => ({ underline: !underlinedHere() }), 'pw-fmt-underline'));
       for (const c of FORMAT_COLORS) {
         const b = make('', `Colour: ${c.name}`, () => ({ color: c.value }), 'pw-fmt-swatch');
         b.style.background = `rgb(${Math.round(c.value.r * 255)}, ${Math.round(c.value.g * 255)}, ${Math.round(c.value.b * 255)})`;
@@ -477,6 +495,20 @@ export class TextEditLayer {
       family.addEventListener('change', () => {
         if (family.value) apply({ family: family.value as NonNullable<TextFormat['family']> });
       });
+      const lineUp = doc.createElement('select');
+      lineUp.className = 'pw-fmt-align';
+      lineUp.title = 'Alignment (the whole paragraph)';
+      lineUp.setAttribute('aria-label', 'Alignment');
+      for (const [value, label] of [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justify']] as const) {
+        const o = doc.createElement('option');
+        o.value = value;
+        o.textContent = label;
+        lineUp.append(o);
+      }
+      lineUp.value = block.align;
+      lineUp.addEventListener('change', () => {
+        if (lineUp.value !== block.align) apply({ align: lineUp.value as NonNullable<TextFormat['align']> });
+      });
       const lines = doc.createElement('select');
       lines.className = 'pw-fmt-lines';
       lines.title = 'Line spacing: a multiple of the present spacing (the whole paragraph)';
@@ -507,10 +539,10 @@ export class TextEditLayer {
         const v = Number(track.value);
         if (track.value !== '' && Number.isFinite(v) && v >= -5 && v <= 50) apply({ charSpacing: v });
       });
-      bar.append(size, family, lines, track);
+      bar.append(size, family, lineUp, lines, track);
       bar.addEventListener('focusout', (event) => {
         const next = event.relatedTarget;
-        if (next instanceof Node && (bar.contains(next) || next === area)) return;
+        if (next instanceof Node && (bar.contains(next) || next === area || this.placing?.contains(next))) return;
         finish(true);
       });
       // The bar stays upright on the page as shown, above the editor (below it when there is no room).
@@ -526,12 +558,17 @@ export class TextEditLayer {
       layer.append(bar);
       this.bar = bar;
       area.addEventListener('keydown', (event) => {
-        if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'b' || event.key === 'i')) {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'b' || event.key === 'i' || event.key === 'u')) {
           event.preventDefault();
-          apply(event.key === 'b' ? { bold: !wholeBold } : { italic: !wholeItalic });
+          apply(event.key === 'b' ? { bold: !wholeBold } : event.key === 'i' ? { italic: !wholeItalic } : { underline: !underlinedHere() });
         }
       });
     }
+    this.addPlacing({ doc, layer, pageElement, page, listing, target, area, rotation, scale, text, isDone: () => done, end: () => ((done = true), this.closeEditor()), cancel: () => finish(false), apply: () => finish(true), width: block ? (width) => {
+      done = true;
+      this.closeEditor();
+      this.options.format(page, block, 0, text.length, { width });
+    } : null });
     fit();
     // The paragraph must break into the lines it has on the page, at the same words. The text is laid out in a hidden copy of the
     // editor at slightly different letter spacings, a measured step at a time within the same limit, and the spacing whose
@@ -603,6 +640,139 @@ export class TextEditLayer {
     area.focus({ preventScroll: true });
     area.setSelectionRange(caret, caret);
     void box;
+  }
+
+  /**
+   * The handles beside the open editor: drag "Move" (or use the arrow keys on it) to put the text somewhere else, drag the bar on
+   * its right edge to wrap it to another width, and Delete to take it off the page. They act on the text as it is on the page.
+   */
+  private addPlacing(o: {
+    doc: Document; layer: HTMLElement; pageElement: HTMLElement; page: number; listing: TextRunListing; target: TextTarget; area: HTMLTextAreaElement; rotation: number; scale: number; text: string;
+    isDone(): boolean; end(): void; cancel(): void; apply(): void; width: ((points: number) => void) | null;
+  }): void {
+    const { doc, layer, page, target, area, scale } = o;
+    const win = doc.defaultView as Window;
+    const holder = doc.createElement('div');
+    holder.className = 'pw-placing';
+    const unchanged = (): boolean => {
+      if (area.value === o.text) return true;
+      this.options.note('Press Enter to apply your text change first; then move or delete the text.');
+      area.focus({ preventScroll: true });
+      return false;
+    };
+    const rect = target.kind === 'block' ? target.block.rect : target.line.rect;
+    const at = { left: rect.x * scale, top: rect.y * scale, right: (rect.x + rect.width) * scale, bottom: (rect.y + rect.height) * scale };
+    const ghost = doc.createElement('div');
+    ghost.className = 'pw-placeghost';
+    const showGhost = (left: number, top: number, width: number): void => {
+      Object.assign(ghost.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${at.bottom - at.top}px` });
+      if (!ghost.isConnected) holder.append(ghost);
+    };
+    /** Follows the pointer from a press until it is released; `done` gets the distance, or null when it was called off. */
+    const follow = (event: PointerEvent, moved: (dx: number, dy: number) => void, done: (d: { dx: number; dy: number } | null) => void): void => {
+      const from = { x: event.clientX, y: event.clientY };
+      const step = (e: PointerEvent): void => moved(e.clientX - from.x, e.clientY - from.y);
+      const stop = (e: Event): void => {
+        win.removeEventListener('pointermove', step);
+        win.removeEventListener('pointerup', stop);
+        win.removeEventListener('pointercancel', stop);
+        win.removeEventListener('keydown', escape, true);
+        ghost.remove();
+        done(e.type === 'pointerup' ? { dx: (e as PointerEvent).clientX - from.x, dy: (e as PointerEvent).clientY - from.y } : null);
+      };
+      const escape = (e: KeyboardEvent): void => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        stop(e);
+      };
+      win.addEventListener('pointermove', step);
+      win.addEventListener('pointerup', stop);
+      win.addEventListener('pointercancel', stop);
+      win.addEventListener('keydown', escape, true);
+    };
+    const move = (dx: number, dy: number): void => {
+      if (o.isDone() || (dx === 0 && dy === 0)) return;
+      o.end();
+      this.options.move(page, target, dx, dy);
+    };
+    const button = (label: string, title: string, className: string): HTMLButtonElement => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = className;
+      b.textContent = label;
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      return b;
+    };
+    const grip = button('✥ Move', 'Move this text: drag, or press the arrow keys (Shift for bigger steps)', 'pw-movegrip');
+    grip.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !unchanged()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      follow(event, (dx, dy) => showGhost(at.left + dx, at.top + dy, at.right - at.left), (d) => d && Math.hypot(d.dx, d.dy) >= 3 && move(d.dx / scale, d.dy / scale));
+    });
+    // Arrow keys show where the text will go; Enter (or leaving the button) puts it there, Escape calls it off.
+    let nudge = { x: 0, y: 0 };
+    grip.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 10 : 1;
+      const by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+      if (by) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!unchanged()) return;
+        nudge = { x: nudge.x + (by[0] as number), y: nudge.y + (by[1] as number) };
+        showGhost(at.left + nudge.x * scale, at.top + nudge.y * scale, at.right - at.left);
+      } else if (event.key === 'Enter' && (nudge.x !== 0 || nudge.y !== 0)) {
+        event.preventDefault();
+        event.stopPropagation();
+        move(nudge.x, nudge.y);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        o.cancel();
+      }
+    });
+    const remove = button('Delete', 'Delete this text from the page', 'pw-deletetext');
+    remove.addEventListener('mousedown', (event) => event.preventDefault());
+    remove.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (o.isDone()) return;
+      o.end();
+      this.options.remove(page, target);
+    });
+    const tools = doc.createElement('div');
+    tools.className = 'pw-placetools';
+    tools.append(grip, remove);
+    tools.style.left = `${at.left}px`;
+    // Below the text; the format bar is above it, or below it too when there is no room above.
+    const barBelow = this.bar !== null && parseFloat(this.bar.style.top) > at.top;
+    tools.style.top = `${at.bottom + (barBelow ? 44 : 6)}px`;
+    holder.append(tools);
+    if (o.width && o.rotation === 0) {
+      const setWidth = o.width;
+      const edge = doc.createElement('div');
+      edge.className = 'pw-widthgrip';
+      edge.title = 'Drag to change the width the paragraph is wrapped to';
+      Object.assign(edge.style, { left: `${at.right + 2}px`, top: `${at.top}px`, height: `${at.bottom - at.top}px` });
+      edge.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || !unchanged()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const wide = (dx: number): number => Math.max(20, at.right - at.left + dx);
+        follow(event, (dx) => showGhost(at.left, at.top, wide(dx)), (d) => d && Math.abs(d.dx) >= 3 && !o.isDone() && setWidth(wide(d.dx) / scale));
+      });
+      holder.append(edge);
+    }
+    holder.addEventListener('focusout', (event) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && (holder.contains(next) || next === area || this.bar?.contains(next))) return;
+      if (nudge.x !== 0 || nudge.y !== 0) move(nudge.x, nudge.y);
+      else o.apply();
+    });
+    layer.append(holder);
+    this.placing = holder;
   }
 
   /** Everything needed to compare what the page says with what is drawn: PDF-space geometry, CSS pixels, scaling and computed styles. */
@@ -709,6 +879,8 @@ export class TextEditLayer {
     input?.remove();
     this.bar?.remove();
     this.bar = null;
+    this.placing?.remove();
+    this.placing = null;
     this.frame?.remove();
     this.frame = null;
   }

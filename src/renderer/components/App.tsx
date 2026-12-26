@@ -29,7 +29,7 @@ import { searchSources, type SearchSource } from '../../engine/search/multi-sear
 import type { SourceFacts } from '../../engine/search/filters';
 import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/search-highlight';
 import { isEncrypted } from '../../engine/security/document';
-import { denial, textCopyDenial } from '../../engine/security/permissions';
+import { denial } from '../../engine/security/permissions';
 import { openFileBytes } from '../state/open-files';
 import { DEFAULT_PREFERENCES, PANEL_MIN } from '../../shared/preferences';
 import { PreferencesClient } from '../state/preferences-client';
@@ -606,6 +606,16 @@ export function App() {
         if (!id) return;
         void controller.edit(id, { kind: 'format-block', page: page - 1, lines: block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), from, to, ...change }, () => undefined);
       },
+      move: (page, target, dx, dy) => {
+        const { activeId: id } = textCtx.current;
+        const lines = (target.kind === 'block' ? target.block.lines : [target.line]).map((l) => ({ runs: l.runs, texts: l.texts }));
+        if (id) void controller.edit(id, { kind: 'move-text', page: page - 1, lines, dx, dy }, () => undefined);
+      },
+      remove: (page, target) => {
+        const { activeId: id } = textCtx.current;
+        const lines = (target.kind === 'block' ? target.block.lines : [target.line]).map((l) => ({ runs: l.runs, texts: l.texts }));
+        if (id) void controller.edit(id, { kind: 'delete-text', page: page - 1, lines }, () => undefined);
+      },
       add: (page, x, y, text) => {
         const { activeId: id } = textCtx.current;
         if (!id) return;
@@ -656,7 +666,7 @@ export function App() {
           return;
         }
         const { activeId: id } = textCtx.current;
-        const key = `${id}:${textCtx.current.activeDoc?.edit?.getSnapshot().revision ?? 0}`;
+        const key = `${id}:${textCtx.current.activeDoc?.editState?.revision ?? 0}`;
         setMarks((m) => ({ key, list: [...(m.key === key ? m.list : []), { page, rect }] }));
       },
       note: (message) => store.setNotice(message),

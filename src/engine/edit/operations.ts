@@ -16,6 +16,7 @@ import { writeDestinations } from './destinations';
 import { writePageLabelRanges } from './page-labels';
 import { addBackground, addImage } from './images';
 import { editLineText, editRunText } from './text-edit';
+import { deleteBlock, placeBlock } from './text-place';
 import { editBlockText, formatBlockText } from './text-block';
 import { editObject } from './object-edit';
 import { loadStampFont, stampPage, validateStamp } from './stamp';
@@ -198,6 +199,10 @@ export function describeOperation(op: EditOperation): string {
       return 'Import comments';
     case 'format-block':
       return 'Format text';
+    case 'move-text':
+      return 'Move text';
+    case 'delete-text':
+      return 'Delete text';
     case 'object':
       return op.action.type === 'delete' ? 'Delete object' : op.action.type === 'replace-image' ? 'Replace image' : op.action.type === 'rotate' ? 'Rotate object' : op.action.type === 'crop' ? 'Crop picture' : 'Move or resize object';
     case 'stamp':
@@ -422,7 +427,17 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const i = selection[0] as number;
       const leaf = pages[i]?.node;
       if (!leaf) throw makeError('edit-failed');
-      const outcome = formatBlockText(doc, leaf, { lines: op.lines, from: op.from, to: op.to, ...(op.color ? { color: op.color } : {}), ...(op.bold !== undefined ? { bold: op.bold } : {}), ...(op.italic !== undefined ? { italic: op.italic } : {}), ...(op.size !== undefined ? { size: op.size } : {}), ...(op.family !== undefined ? { family: op.family } : {}), ...(op.lineSpacing !== undefined ? { lineSpacing: op.lineSpacing } : {}), ...(op.charSpacing !== undefined ? { charSpacing: op.charSpacing } : {}) });
+      const outcome = formatBlockText(doc, leaf, { lines: op.lines, from: op.from, to: op.to, ...(op.color ? { color: op.color } : {}), ...(op.bold !== undefined ? { bold: op.bold } : {}), ...(op.italic !== undefined ? { italic: op.italic } : {}), ...(op.size !== undefined ? { size: op.size } : {}), ...(op.family !== undefined ? { family: op.family } : {}), ...(op.lineSpacing !== undefined ? { lineSpacing: op.lineSpacing } : {}), ...(op.charSpacing !== undefined ? { charSpacing: op.charSpacing } : {}), ...(op.underline !== undefined ? { underline: op.underline } : {}), ...(op.align !== undefined ? { align: op.align } : {}), ...(op.width !== undefined ? { width: op.width } : {}) });
+      warnings.push(...outcome.warnings);
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
+    }
+    case 'move-text':
+    case 'delete-text': {
+      const selection = normalizeSelection([op.page], n);
+      const i = selection[0] as number;
+      const leaf = pages[i]?.node;
+      if (!leaf) throw makeError('edit-failed');
+      const outcome = op.kind === 'move-text' ? placeBlock(doc, leaf, normalizeAngle(before[i]?.rotation ?? 0), { lines: op.lines, dx: op.dx, dy: op.dy }) : deleteBlock(doc, leaf, { lines: op.lines });
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
