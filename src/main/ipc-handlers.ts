@@ -310,7 +310,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
       const selection = await deps.dialog.showOpenDialog({
         title: 'Choose pictures, text or office files to convert to PDF',
         properties: ['openFile', 'multiSelections'],
-        filters: [{ name: 'Pictures, text and office documents', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'txt', ...CONVERT_EXTENSIONS.filter((e) => e !== 'txt')] }, { name: 'All files', extensions: ['*'] }],
+        filters: [{ name: 'Pictures, text and office documents', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'tif', 'tiff', 'txt', ...CONVERT_EXTENSIONS.filter((e) => e !== 'txt')] }, { name: 'All files', extensions: ['*'] }],
       });
       if (selection.canceled || selection.filePaths.length === 0) return { canceled: true, files: [] };
       const files: Extract<PickedConvertFiles, { canceled: false }>['files'] = [];

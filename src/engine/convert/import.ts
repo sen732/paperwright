@@ -4,14 +4,12 @@
  * Western European set cannot be drawn in a standard typeface and are counted and reported rather than silently dropped).
  */
 
-import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
+import { PDFDocument, StandardFonts, concatTransformationMatrix, degrees, drawObject, popGraphicsState, pushGraphicsState, type PDFRef } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
+import { deflate } from '../image/deflate';
+import type { RawPicture } from '../image/tiff';
 
-export interface ImageInput {
-  name: string;
-  kind: 'png' | 'jpeg';
-  data: Uint8Array;
-}
+export type ImageInput = { name: string; kind: 'png' | 'jpeg'; data: Uint8Array } | { name: string; kind: 'raw'; picture: RawPicture };
 export type PageSize = 'fit' | 'a4' | 'letter';
 export const PAGE_SIZES: Record<Exclude<PageSize, 'fit'>, [number, number]> = { a4: [595.276, 841.89], letter: [612, 792] };
 
@@ -46,6 +44,31 @@ export function jpegOrientation(data: Uint8Array): number {
   return 1;
 }
 
+/** Bare pixels as a picture of the file, compressed without loss. */
+async function embedRaw(doc: PDFDocument, p: RawPicture): Promise<PDFRef> {
+  const rowBytes = p.bits === 1 ? (p.width + 7) >> 3 : p.width * p.components;
+  let data = p.data;
+  if (p.bits === 8) {
+    // differences between neighbours compress far better than the colours themselves
+    data = new Uint8Array(p.data.length);
+    for (let y = 0; y < p.height; y++) {
+      const s = y * rowBytes;
+      for (let i = 0; i < rowBytes; i++) data[s + i] = (p.data[s + i] as number) - (i >= p.components ? (p.data[s + i - p.components] as number) : 0);
+    }
+  }
+  const dict = {
+    Type: 'XObject',
+    Subtype: 'Image',
+    Width: p.width,
+    Height: p.height,
+    BitsPerComponent: p.bits,
+    ColorSpace: p.components === 1 ? 'DeviceGray' : p.components === 3 ? 'DeviceRGB' : 'DeviceCMYK',
+    Filter: 'FlateDecode',
+    ...(p.bits === 8 ? { DecodeParms: { Predictor: 2, Colors: p.components, BitsPerComponent: 8, Columns: p.width } } : {}),
+  };
+  return doc.context.register(doc.context.stream(await deflate(data), dict));
+}
+
 export interface ImagesToPdfOptions {
   pageSize: PageSize;
   /** Margin around the picture, points (ignored for `fit`). */
@@ -60,24 +83,34 @@ export async function imagesToPdf(images: ImageInput[], o: ImagesToPdfOptions): 
   if (o.title) doc.setTitle(o.title);
   for (const img of images) {
     let embedded;
-    try {
-      embedded = img.kind === 'png' ? await doc.embedPng(img.data) : await doc.embedJpg(img.data);
-    } catch (e) {
-      throw new PaperwrightError('edit-invalid-selection', `${img.name} could not be read as a ${img.kind.toUpperCase()} picture${e instanceof Error ? ` (${e.message.slice(0, 80)})` : ''}.`);
+    let raw: PDFRef | null = null;
+    // the size in points when shown at its own size: by its resolution when the file says it, else one point a pixel
+    let own: { width: number; height: number };
+    if (img.kind === 'raw') {
+      raw = await embedRaw(doc, img.picture);
+      const { width, height, dpi } = img.picture;
+      own = dpi ? { width: (width * 72) / dpi.x, height: (height * 72) / dpi.y } : { width, height };
+    } else {
+      try {
+        embedded = img.kind === 'png' ? await doc.embedPng(img.data) : await doc.embedJpg(img.data);
+      } catch (e) {
+        throw new PaperwrightError('edit-invalid-selection', `${img.name} could not be read as a ${img.kind.toUpperCase()} picture${e instanceof Error ? ` (${e.message.slice(0, 80)})` : ''}.`);
+      }
+      own = { width: embedded.width, height: embedded.height };
     }
-    const orientation = img.kind === 'jpeg' ? jpegOrientation(img.data) : 1;
-    if ([2, 4, 5, 7].includes(orientation)) warnings.push(`${img.name}: the camera flagged a mirrored picture, which is shown as stored.`);
+    const orientation = img.kind === 'jpeg' ? jpegOrientation(img.data) : img.kind === 'raw' ? img.picture.orientation : 1;
+    if ([2, 4, 5, 7].includes(orientation)) warnings.push(`${img.name}: the file says the picture is mirrored; it is shown as stored.`);
     const turn = orientation === 6 || orientation === 5 ? 90 : orientation === 3 || orientation === 4 ? 180 : orientation === 8 || orientation === 7 ? 270 : 0;
     // the picture as it should look: width/height swap when turned a quarter
     const sideways = turn === 90 || turn === 270;
-    const shownW = sideways ? embedded.height : embedded.width;
-    const shownH = sideways ? embedded.width : embedded.height;
+    const shownW = sideways ? own.height : own.width;
+    const shownH = sideways ? own.width : own.height;
     let pw: number;
     let ph: number;
     let drawW: number;
     let drawH: number;
     if (o.pageSize === 'fit') {
-      // one point per 1/72 inch at the picture's own pixel size, but never absurdly large
+      // never absurdly large
       const k = Math.min(1, 14400 / Math.max(shownW, shownH, 1));
       pw = Math.max(1, shownW * k);
       ph = Math.max(1, shownH * k);
@@ -99,7 +132,8 @@ export async function imagesToPdf(images: ImageInput[], o: ImagesToPdfOptions): 
     const h = sideways ? drawW : drawH;
     const cx = (sideways ? ph : pw) / 2;
     const cy = (sideways ? pw : ph) / 2;
-    page.drawImage(embedded, { x: cx - w / 2, y: cy - h / 2, width: w, height: h });
+    if (raw) page.pushOperators(pushGraphicsState(), concatTransformationMatrix(w, 0, 0, h, cx - w / 2, cy - h / 2), drawObject(page.node.newXObject('Im', raw)), popGraphicsState());
+    else if (embedded) page.drawImage(embedded, { x: cx - w / 2, y: cy - h / 2, width: w, height: h });
     if (turn !== 0) page.setRotation(degrees(turn));
   }
   return { bytes: new Uint8Array(await doc.save()), warnings };

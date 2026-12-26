@@ -3,7 +3,7 @@ import { parsePageRanges } from '../../engine/edit/operations';
 import type { ConvertStatus } from '../../shared/ipc';
 import { Dialog } from './Dialog';
 
-export type ExportKind = 'docx' | 'xlsx' | 'pptx' | 'txt' | 'png' | 'jpeg';
+export type ExportKind = 'docx' | 'xlsx' | 'pptx' | 'txt' | 'html' | 'csv' | 'png' | 'jpeg' | 'tiff';
 export interface ConvertedFile {
   name: string;
   bytes: Uint8Array;
@@ -27,8 +27,11 @@ const KINDS: Array<{ id: ExportKind; label: string }> = [
   { id: 'xlsx', label: 'Excel workbook (.xlsx)' },
   { id: 'pptx', label: 'PowerPoint presentation (.pptx)' },
   { id: 'txt', label: 'Plain text (.txt)' },
+  { id: 'html', label: 'Web page (.html)' },
+  { id: 'csv', label: 'Table data (.csv)' },
   { id: 'png', label: 'Pictures, one per page (PNG)' },
   { id: 'jpeg', label: 'Pictures, one per page (JPEG)' },
+  { id: 'tiff', label: 'One picture file with all pages (TIFF)' },
 ];
 
 /**
@@ -41,7 +44,7 @@ export function ConvertDialog(props: {
   currentPage: number;
   /** Why this document may not be converted (its permissions do not allow copying content out), or null. */
   blocked: string | null;
-  exportPdf(kind: ExportKind, pages: number[] | undefined, dpi: number, signal: AbortSignal): Promise<ConvertReport>;
+  exportPdf(kind: ExportKind, pages: number[] | undefined, options: { dpi: number; quality: number }, signal: AbortSignal, onProgress: (done: number, total: number) => void): Promise<ConvertReport>;
   saveFiles(files: ConvertedFile[]): Promise<string[]>;
   pick(): Promise<PickedForConvert>;
   importFiles(files: Array<{ name: string; data: Uint8Array }>, options: { pageSize: 'fit' | 'a4' | 'letter'; combine: boolean; fontSize: number; monospace: boolean }, signal: AbortSignal, onProgress: (done: number, total: number, name: string) => void): Promise<ImportReport>;
@@ -53,6 +56,7 @@ export function ConvertDialog(props: {
   const [scope, setScope] = useState<'all' | 'current' | 'range'>('all');
   const [range, setRange] = useState('');
   const [dpi, setDpi] = useState('150');
+  const [quality, setQuality] = useState('90');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [message, setMessage] = useState('');
@@ -100,9 +104,11 @@ export function ConvertDialog(props: {
       return e instanceof Error ? e.message : 'The page range is not valid.';
     }
   };
-  const dpiProblem = kind === 'png' || kind === 'jpeg' ? (Number.isInteger(Number(dpi)) && Number(dpi) >= 36 && Number(dpi) <= 600 ? null : 'The resolution must be 36 to 600 dpi.') : null;
+  const isPicture = kind === 'png' || kind === 'jpeg' || kind === 'tiff';
+  const dpiProblem = isPicture ? (Number.isInteger(Number(dpi)) && Number(dpi) >= 36 && Number(dpi) <= 600 ? null : 'The resolution must be 36 to 600 dpi.') : null;
   const fontProblem = Number.isFinite(Number(fontSize)) && Number(fontSize) >= 6 && Number(fontSize) <= 72 ? null : 'The text size must be 6 to 72 points.';
-  const problem = pagesProblem() ?? dpiProblem;
+  const qualityProblem = kind !== 'jpeg' || (Number.isInteger(Number(quality)) && Number(quality) >= 1 && Number(quality) <= 100) ? null : 'The quality must be 1 to 100.';
+  const problem = pagesProblem() ?? dpiProblem ?? qualityProblem;
   const pages = (): number[] | undefined => (scope === 'all' ? undefined : scope === 'current' ? [props.currentPage - 1] : parsePageRanges(range, props.pageCount));
 
   return (
@@ -145,12 +151,24 @@ export function ConvertDialog(props: {
           <label>
             <input type="radio" name="cv-scope" checked={scope === 'range'} onChange={() => setScope('range')} /> Pages <input type="text" aria-label="Page range" value={range} placeholder="1-3, 5" onChange={(e) => { setRange(e.target.value); setScope('range'); }} />
           </label>
-          {(kind === 'png' || kind === 'jpeg') && (
+          {isPicture && (
             <label>
               Resolution (dpi) <input type="text" aria-label="Picture resolution" value={dpi} onChange={(e) => setDpi(e.target.value)} />
             </label>
           )}
-          {kind !== 'png' && kind !== 'jpeg' && <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>Text is carried over with its typeface, size, weight and place; tables become table cells; pages with only pictures need text recognition (OCR) first.</span>}
+          {kind === 'jpeg' && (
+            <label>
+              Quality (1 to 100, higher is better and larger) <input type="text" aria-label="JPEG quality" value={quality} onChange={(e) => setQuality(e.target.value)} />
+            </label>
+          )}
+          {!isPicture && (
+            <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>
+              {kind === 'csv'
+                ? 'Tables found on the pages become rows and columns; all other text is a row with one cell, so nothing is left out.'
+                : 'Text is carried over with its typeface, size, weight and place; tables become table cells.'}{' '}
+              Pages with only pictures need text recognition (OCR) first.
+            </span>
+          )}
           {problem && <p role="alert">{problem}</p>}
           {props.blocked && (
             <p role="alert" data-testid="convert-blocked">
@@ -163,7 +181,7 @@ export function ConvertDialog(props: {
             onClick={() =>
               void guard(async () => {
                 setProgress('Converting…');
-                const r = await props.exportPdf(kind, pages(), Number(dpi), (abort.current as AbortController).signal);
+                const r = await props.exportPdf(kind, pages(), { dpi: Number(dpi), quality: Number(quality) }, (abort.current as AbortController).signal, (done, total) => setProgress(`Page ${done + 1} of ${total}`));
                 setWarnings(r.warnings);
                 setProgress('');
                 const names = await props.saveFiles(r.files);

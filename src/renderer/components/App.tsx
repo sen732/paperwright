@@ -22,6 +22,7 @@ import { drawSheet, prepareSheets } from '../print/print-sheets';
 import { CompareSession } from '../compare/run-compare';
 import { CompareDialog } from './CompareDialog';
 import { compareDenial } from '../../engine/security/permissions';
+import { TiffWriter } from '../../engine/image/tiff';
 import { convertPdfTo, importFiles as runImport, renderPageImage } from '../convert/run-convert';
 import { ocrDocument } from '../ocr/run-ocr';
 import { ocrBridge } from '../ocr/bridge';
@@ -2085,24 +2086,28 @@ export function App() {
           pageCount={activeDoc?.session?.numPages ?? 1}
           currentPage={viewerState?.currentPage ?? 1}
           blocked={activeId ? textCopyDenial(activeDoc?.access ?? null) : null}
-          exportPdf={async (kind, pages, dpi, signal) => {
+          exportPdf={async (kind, pages, { dpi, quality }, signal, onProgress) => {
             const bytes = activeId ? store.get(activeId)?.edit?.bytes : undefined;
             if (!bytes || !activeId) throw new Error('Open a PDF first.');
             const denied = textCopyDenial(store.get(activeId)?.access ?? null);
             if (denied) throw new Error(denied);
             const base = (store.get(activeId)?.name ?? 'document').replace(/\.pdf$/i, '') || 'document';
-            if (kind === 'png' || kind === 'jpeg') {
+            if (kind === 'png' || kind === 'jpeg' || kind === 'tiff') {
               const engine = getBrowserPdfEngine();
               const count = activeDoc?.session?.numPages ?? 1;
               const list = pages ?? Array.from({ length: count }, (_, i) => i);
               const out: Array<{ name: string; bytes: Uint8Array }> = [];
               const notes: string[] = [];
-              for (const p of list) {
+              const tiff = kind === 'tiff' ? new TiffWriter() : null;
+              for (const [i, p] of list.entries()) {
                 if (signal.aborted) throw new Error('The conversion was cancelled.');
-                const r = await renderPageImage(engine, bytes, p, dpi, kind);
+                onProgress(i, list.length);
+                const r = await renderPageImage(engine, bytes, p, dpi, kind === 'tiff' ? 'rgba' : kind, quality);
                 if (r.dpi !== dpi) notes.push(`Page ${p + 1} is very large, so it was drawn at ${r.dpi} dpi.`);
-                out.push({ name: `${base}-page-${String(p + 1).padStart(3, '0')}.${kind === 'png' ? 'png' : 'jpg'}`, bytes: r.data });
+                if (tiff) await tiff.addPage(r.data, r.width, r.height, r.dpi);
+                else out.push({ name: `${base}-page-${String(p + 1).padStart(3, '0')}.${kind === 'png' ? 'png' : 'jpg'}`, bytes: r.data as Uint8Array });
               }
+              if (tiff) return { files: [{ name: `${base}.tiff`, bytes: tiff.finish() }], summary: `${tiff.pages} page${tiff.pages === 1 ? '' : 's'}`, warnings: notes };
               return { files: out, summary: `${out.length} picture${out.length === 1 ? '' : 's'}`, warnings: notes };
             }
             if (signal.aborted) throw new Error('The conversion was cancelled.');

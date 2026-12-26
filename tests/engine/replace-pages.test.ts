@@ -49,7 +49,7 @@ describe('replace pages', () => {
     const page = out.getPage(1);
     const annots = page.node.Annots()!;
     for (let i = 0; i < annots.size(); i++) {
-      const p = (annots.lookup(i) as { get(n: PDFName): unknown }).get(PDFName.of('P'));
+      const p = (annots.lookup(i) as unknown as { get(n: PDFName): unknown }).get(PDFName.of('P'));
       if (p !== undefined) assert.equal(String(p), String(page.ref));
     }
     await assertNoGarbageObjects(r.bytes);

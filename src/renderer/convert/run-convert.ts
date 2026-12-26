@@ -8,6 +8,7 @@ import { imagesToPdf, jpegOrientation, textIsDrawable, textToPdf, type ImageInpu
 import { readModel, type DocumentModel } from '../../engine/convert/model';
 import type { PictureSet } from '../../engine/convert/office-common';
 import type { PdfEngine } from '../../engine/pdf/engine';
+import { decodeTiff, isTiff } from '../../engine/image/tiff';
 import type { ConvertResponse } from '../../shared/ipc';
 
 async function canvasBlob(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', quality?: number): Promise<Uint8Array> {
@@ -18,8 +19,8 @@ async function canvasBlob(canvas: HTMLCanvasElement, type: 'image/png' | 'image/
 
 const MAX_PIXELS = 60_000_000;
 
-/** One page as a picture (annotations drawn, white paper), at the given resolution. */
-export async function renderPageImage(engine: PdfEngine, bytes: Uint8Array, pageIndex: number, dpi: number, type: 'png' | 'jpeg'): Promise<{ data: Uint8Array; width: number; height: number; dpi: number }> {
+/** One page as a picture (annotations drawn, white paper), at the given resolution; as bare pixels (`rgba`), PNG, or JPEG of a quality from 1 to 100. */
+export async function renderPageImage(engine: PdfEngine, bytes: Uint8Array, pageIndex: number, dpi: number, type: 'png' | 'jpeg' | 'rgba', quality = 92): Promise<{ data: Uint8Array | Uint8ClampedArray; width: number; height: number; dpi: number }> {
   const session = await engine.open(bytes);
   try {
     const page = await session.getPage(pageIndex + 1);
@@ -32,7 +33,7 @@ export async function renderPageImage(engine: PdfEngine, bytes: Uint8Array, page
     canvas.width = Math.max(1, Math.floor(viewport.width));
     canvas.height = Math.max(1, Math.floor(viewport.height));
     await page.render({ canvas, viewport, background: 'rgb(255, 255, 255)', annotationMode: 1 }).promise;
-    const data = await canvasBlob(canvas, type === 'png' ? 'image/png' : 'image/jpeg', 0.92);
+    const data = type === 'rgba' ? (canvas.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, canvas.width, canvas.height).data : await canvasBlob(canvas, type === 'png' ? 'image/png' : 'image/jpeg', quality / 100);
     const out = { data, width: canvas.width, height: canvas.height, dpi: use };
     canvas.width = 0;
     return out;
@@ -97,7 +98,7 @@ export async function cutPictures(engine: PdfEngine, bytes: Uint8Array, model: D
 
 export async function convertPdfTo(engine: PdfEngine, bytes: Uint8Array, format: ExportFormat, pages?: number[]): Promise<ExportResult> {
   const model = await readModel(bytes, pages);
-  if (format === 'docx' || format === 'pptx') {
+  if (format === 'docx' || format === 'pptx' || format === 'html') {
     const { set, skipped } = await cutPictures(engine, bytes, model);
     const r = await exportPdf(bytes, format, { model, pictures: set });
     return { ...r, warnings: [...r.warnings, ...skipped] };
@@ -127,7 +128,7 @@ export async function normalizePicture(name: string, data: Uint8Array): Promise<
     canvas.width = 0;
     return { name, kind: 'png', data: png };
   } catch {
-    throw new Error(`${name} is not a picture this application can read (PNG, JPEG, GIF, BMP and WebP are supported).`);
+    throw new Error(`${name} is not a picture this application can read (PNG, JPEG, TIFF, GIF, BMP and WebP are supported).`);
   }
 }
 
@@ -151,7 +152,7 @@ export interface ImportOutput {
 
 const stem = (n: string): string => n.replace(/\.[^.]+$/, '') || 'document';
 const extOf = (n: string): string => (/\.([A-Za-z0-9]+)$/.exec(n)?.[1] ?? '').toLowerCase();
-const PICTURE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp']);
+const PICTURE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'tif', 'tiff']);
 
 export async function importFiles(
   files: ImportFile[],
@@ -161,7 +162,8 @@ export async function importFiles(
 ): Promise<{ outputs: ImportOutput[]; failures: Array<{ name: string; message: string }> }> {
   const outputs: ImportOutput[] = [];
   const failures: Array<{ name: string; message: string }> = [];
-  const pictures: ImageInput[] = [];
+  /** The pictures of each file: one, or a TIFF's pages. */
+  const pictures: Array<{ name: string; images: ImageInput[]; warnings: string[] }> = [];
   let done = 0;
   for (const f of files) {
     if (hooks.signal?.aborted) {
@@ -172,7 +174,11 @@ export async function importFiles(
     const ext = extOf(f.name);
     try {
       if (PICTURE_EXT.has(ext)) {
-        pictures.push(await normalizePicture(f.name, f.data));
+        if (isTiff(f.data)) {
+          const { pages, problems } = await decodeTiff(f.data);
+          if (pages.length === 0) throw new Error(problems[0] ?? 'The file has no pages.');
+          pictures.push({ name: f.name, images: pages.map((picture) => ({ name: f.name, kind: 'raw', picture })), warnings: problems });
+        } else pictures.push({ name: f.name, images: [await normalizePicture(f.name, f.data)], warnings: [] });
       } else if (ext === 'txt') {
         const text = new TextDecoder('utf-8').decode(f.data).replace(/^﻿/, '');
         if (!(await textIsDrawable(text)) && office.available) {
@@ -195,12 +201,15 @@ export async function importFiles(
   }
   if (pictures.length > 0) {
     if (options.combine) {
-      const r = await imagesToPdf(pictures, { pageSize: options.pageSize, margin: 36, title: stem(pictures[0]?.name ?? 'pictures') });
-      outputs.push({ name: `${stem(pictures[0]?.name ?? 'pictures')}${pictures.length > 1 ? '-and-more' : ''}.pdf`, bytes: r.bytes, warnings: r.warnings, route: 'picture' });
+      const r = await imagesToPdf(
+        pictures.flatMap((p) => p.images),
+        { pageSize: options.pageSize, margin: 36, title: stem(pictures[0]?.name ?? 'pictures') },
+      );
+      outputs.push({ name: `${stem(pictures[0]?.name ?? 'pictures')}${pictures.length > 1 ? '-and-more' : ''}.pdf`, bytes: r.bytes, warnings: [...pictures.flatMap((p) => p.warnings.map((w) => `${p.name}: ${w}`)), ...r.warnings], route: 'picture' });
     } else {
       for (const p of pictures) {
-        const r = await imagesToPdf([p], { pageSize: options.pageSize, margin: 36, title: stem(p.name) });
-        outputs.push({ name: `${stem(p.name)}.pdf`, bytes: r.bytes, warnings: r.warnings, route: 'picture' });
+        const r = await imagesToPdf(p.images, { pageSize: options.pageSize, margin: 36, title: stem(p.name) });
+        outputs.push({ name: `${stem(p.name)}.pdf`, bytes: r.bytes, warnings: [...p.warnings, ...r.warnings], route: 'picture' });
       }
     }
   }
