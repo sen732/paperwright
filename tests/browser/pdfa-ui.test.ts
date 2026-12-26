@@ -58,10 +58,10 @@ describe('PDF/A, in the application', () => {
       await dialog.getByRole('button', { name: 'Close' }).click();
       await expectDirty(page, true);
 
-      // each step is one undo
-      for (let i = 0; i < 6; i++) await button(page, 'Undo').click();
+      // each step is one undo, five in all (a sixth click only passed when it landed before the button was switched off)
+      for (let i = 0; i < 5; i++) await button(page, 'Undo').click();
       await expectDirty(page, false);
-      for (let i = 0; i < 6; i++) await button(page, 'Redo').click();
+      for (let i = 0; i < 5; i++) await button(page, 'Redo').click();
       await expectDirty(page, true);
       await button(page, 'Save').click();
       await expectDirty(page, false);

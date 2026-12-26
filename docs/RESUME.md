@@ -552,3 +552,7 @@ app, recheck of the 12 earlier Windows defects on this version.
 - Verified on **Linux/Wine only** so far: the script compiles with Inno Setup 7.1.0; silent install, upgrade (old files removed, settings kept),
   refusal while the program file is in use, uninstall (registry and shortcuts gone, settings kept). Real Electron 45.5.0 on Linux: opening
   and offline tests. **Not yet run on Windows.**
+- Full suite on Linux at the merged code: every unit, engine and browser file passes except `colour-black-point.test.ts` (one test needs a
+  LUT-based CMYK profile that only Windows ships) and one OCR test that is skipped. Files that failed only because a checking tool was missing
+  were re-run after installing it, not the whole suite. `pdfa-ui.test.ts` was unreliable: it clicked Undo six times for five edits. It now
+  clicks five times and passed 5 of 5.
