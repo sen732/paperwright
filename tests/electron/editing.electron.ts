@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { toolbarControl } from '../support/toolbar';
 import { appUnderTest } from './app-under-test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import { waitForTabCount } from '../browser/harness';
@@ -69,7 +70,8 @@ const answerSave = (app: ElectronApplication, filePath: string) =>
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: p })) as typeof dialog.showSaveDialog;
   }, filePath);
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** Goes through "More…" when the toolbar has no room for the button. */
+const button = (page: Page, name: string) => toolbarControl(page, page.getByRole('button', { name, exact: true }));
 const pick = (page: Page, n: number, modifiers: Array<'Control' | 'Shift'> = []) =>
   page.locator(`.pw-thumb-host:not([hidden]) .pw-thumb[data-page="${n}"]`).click({ modifiers });
 const thumbs = (page: Page) => page.locator('.pw-thumb-host:not([hidden]) .pw-thumb').count();

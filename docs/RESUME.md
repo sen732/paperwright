@@ -575,3 +575,6 @@ app, recheck of the 12 earlier Windows defects on this version.
   LUT-based CMYK profile that only Windows ships) and one OCR test that is skipped. Files that failed only because a checking tool was missing
   were re-run after installing it, not the whole suite. `pdfa-ui.test.ts` was unreliable: it clicked Undo six times for five edits. It now
   clicks five times and passed 5 of 5.
+- 2026-12-27, later: merged `dev/windows-acceptance` bf5fbcf and `claude/project-thread-0xyf40` 6acb490. Full suite on Linux: 1,634 of 1,637 pass; the
+  rest are `colour-black-point` (Windows-only profile), one skipped OCR test, and one shapes-links-ui test that passes when run again. Real Electron on
+  Linux: 16 of 16 (one Windows-only test skipped). Printing has not been tried with a real print dialog.
