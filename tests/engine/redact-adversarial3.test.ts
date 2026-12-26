@@ -11,7 +11,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +22,7 @@ import type { EditOperation } from '../../src/engine/edit/types';
 import { assertUnrecoverable, carvedText, containsBytes, extractedText, fileText, ocrImages, ocrPage } from '../support/recovery';
 import { appendRevision } from '../support/incremental';
 import { buildPdf, helvetica, latin1 } from '../support/text-edit-fixtures';
+import { imageMagick } from '../support/image-convert';
 
 const SECRET = 'QUOKKAHAT73';
 const N = PDFName.of;
@@ -46,9 +46,9 @@ const H = 80;
 before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-ocr-'));
   const png = path.join(dir, 't.png');
-  spawnSync('convert', ['-size', `${W}x${H}`, 'xc:white', '-font', 'DejaVu-Sans', '-pointsize', '44', '-fill', 'black', '-annotate', '+10+58', SECRET, png]);
-  rgb = spawnSync('convert', [png, '-depth', '8', 'rgb:-'], { maxBuffer: 1 << 26 }).stdout;
-  const pbm = spawnSync('convert', [png, '-monochrome', 'pbm:-'], { maxBuffer: 1 << 26 }).stdout;
+  imageMagick(['-size', `${W}x${H}`, 'xc:white', '-font', 'DejaVu-Sans', '-pointsize', '44', '-fill', 'black', '-annotate', '+10+58', SECRET, png]);
+  rgb = imageMagick([png, '-depth', '8', 'rgb:-'], { maxBuffer: 1 << 26 }).stdout;
+  const pbm = imageMagick([png, '-monochrome', 'pbm:-'], { maxBuffer: 1 << 26 }).stdout;
   // PBM 1 = black; a stencil paints where the sample is 0, so invert the bits. Skip the "P4\nW H\n" header.
   const header = pbm.indexOf(0x0a, pbm.indexOf(0x0a) + 1) + 1;
   stencil = Buffer.from(pbm.subarray(header).map((b) => ~b & 255));

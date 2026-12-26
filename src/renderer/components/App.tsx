@@ -38,7 +38,7 @@ import { searchSources, type SearchSource } from '../../engine/search/multi-sear
 import type { SourceFacts } from '../../engine/search/filters';
 import { clearHighlights, highlightPage, scrollToCurrent } from '../viewer/search-highlight';
 import { isEncrypted } from '../../engine/security/document';
-import { denial } from '../../engine/security/permissions';
+import { denial, textCopyDenial } from '../../engine/security/permissions';
 import { openFileBytes } from '../state/open-files';
 import { DEFAULT_PREFERENCES, PANEL_MIN } from '../../shared/preferences';
 import { PreferencesClient } from '../state/preferences-client';
@@ -72,7 +72,7 @@ import { CertificateDialog, ConfirmDialog, OutputProtectionDialog, PasswordDialo
 import { SignDialog, SignaturesDialog } from './SignatureDialogs';
 import { addTrustedFromFile, describeTrusted, removeTrusted, type TrustedInfo } from '../state/trust-store';
 import { scanSignatures } from '../state/open-files';
-import { printDenial, protectionDenial, textCopyDenial } from '../../engine/security/permissions';
+import { printDenial, protectionDenial } from '../../engine/security/permissions';
 import type { OutputChoice } from '../state/document-controller';
 import { setCertificateAsker, setPasswordAsker } from '../state/open-files';
 import { FieldsDialog, FormDataDialog, NewFieldDialog } from './FormDialogs';
@@ -318,6 +318,36 @@ export function App() {
     [store],
   );
 
+  // PDFs opened from Windows (double-click, "Open with"). One batch at a time, so a file that is still opening is recognized when it is asked for again.
+  const launchQueue = useRef<Promise<void>>(Promise.resolve());
+  const openLaunchFiles = useCallback((): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const api = window.paperwright;
+      if (!api) return;
+      const problems: string[] = [];
+      try {
+        for (const { file, sameFileIds } of await api.takeLaunchFiles()) {
+          if (!file.ok) {
+            problems.push(`${file.name}: ${file.message}`);
+            continue;
+          }
+          // Already open: show that tab. A second tab of the same file could overwrite the first one's changes.
+          const open = store.getSnapshot().documents.find((d) => d.fileId && sameFileIds.includes(d.fileId));
+          if (open) {
+            store.activate(open.id);
+            await api.closeFile(file.fileId);
+          } else await openInput([{ name: file.name, data: file.data, fileId: file.fileId }]);
+        }
+      } catch (error) {
+        problems.push(error instanceof Error ? error.message : String(error));
+      }
+      if (problems.length > 0) store.setNotice(problems.join('\n'));
+    };
+    launchQueue.current = launchQueue.current.then(run);
+    return launchQueue.current;
+  }, [store, openInput]);
+  useEffect(() => window.paperwright?.onLaunchFiles(() => void openLaunchFiles()), [openLaunchFiles]);
+
   const startedRef = useRef(false);
   useEffect(() => {
     if (startedRef.current) return;
@@ -338,6 +368,7 @@ export function App() {
             }
             if (notes.length > 0) store.setNotice(`Some documents from last time could not be opened.\n${notes.join('\n')}`);
           }
+          await openLaunchFiles();
           await refreshRecent();
         }
       } catch (error) {
@@ -346,7 +377,7 @@ export function App() {
         setStartupDone(true);
       }
     })();
-  }, [prefsClient, store, openInput, refreshRecent]);
+  }, [prefsClient, store, openInput, openLaunchFiles, refreshRecent]);
 
   // The main process keeps the list of open documents so they can be opened again at the next start.
   const openFileIds = snapshot.documents.flatMap((d) => (d.fileId && !d.saveAsOnly ? [d.fileId] : [])).join(',');

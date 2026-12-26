@@ -61,6 +61,12 @@ export class DocumentRegistry {
     return undefined;
   }
 
+  /** Every id registered for this path. */
+  idsOfPath(filePath: string, caseInsensitive: boolean): string[] {
+    const norm = (p: string): string => (caseInsensitive ? path.win32.normalize(p).toLowerCase() : p);
+    return [...this.paths].filter(([, p]) => norm(p) === norm(filePath)).map(([id]) => id);
+  }
+
   release(id: string): void {
     this.paths.delete(id);
     this.signatures.delete(id);

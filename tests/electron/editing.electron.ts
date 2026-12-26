@@ -16,6 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { toolbarControl } from '../support/toolbar';
+import { appUnderTest } from './app-under-test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import { waitForTabCount } from '../browser/harness';
 import { assertValidPdf } from '../support/edit-assertions';
@@ -45,10 +47,10 @@ if (skipReason) console.warn(`[electron editing tests] ${skipReason}`);
 const suite = skipReason ? { skip: skipReason } : {};
 
 async function launch(): Promise<{ app: ElectronApplication; window: Page; problems: string[] }> {
-  const args = [mainEntry];
+  const args = [...appUnderTest.entry];
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   if (process.env.PAPERWRIGHT_ELECTRON_NO_SANDBOX === '1' || asRoot) args.unshift('--no-sandbox');
-  const app = await electron.launch({ args, timeout: 60_000 });
+  const app = await electron.launch({ args, executablePath: appUnderTest.executablePath, timeout: 60_000 });
   const window = await app.firstWindow();
   const problems: string[] = [];
   window.on('console', (m) => {
@@ -68,7 +70,8 @@ const answerSave = (app: ElectronApplication, filePath: string) =>
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: p })) as typeof dialog.showSaveDialog;
   }, filePath);
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** Goes through "More…" when the toolbar has no room for the button. */
+const button = (page: Page, name: string) => toolbarControl(page, page.getByRole('button', { name, exact: true }));
 const pick = (page: Page, n: number, modifiers: Array<'Control' | 'Shift'> = []) =>
   page.locator(`.pw-thumb-host:not([hidden]) .pw-thumb[data-page="${n}"]`).click({ modifiers });
 const thumbs = (page: Page) => page.locator('.pw-thumb-host:not([hidden]) .pw-thumb').count();

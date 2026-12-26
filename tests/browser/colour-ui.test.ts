@@ -118,7 +118,7 @@ w,h=40,30
 y,x=np.mgrid[0:h,0:w]
 a=np.stack([(x*6)%256,(y*8)%256,((x+y)*3)%256],-1).astype('uint8')
 im=Image.fromarray(a)
-im.save('${dir}/a.jp2',irreversible=False); im.save('${dir}/p.jpg',progressive=True,quality=90)
+im.save(r'${dir}/a.jp2',irreversible=False); im.save(r'${dir}/p.jpg',progressive=True,quality=90)
 pdf=pikepdf.new()
 def add(name, path, filt):
     s=pikepdf.Stream(pdf, open(path,'rb').read())
@@ -127,9 +127,9 @@ def add(name, path, filt):
     return s
 page=pikepdf.Page(pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Page,MediaBox=[0,0,200,100])))
 pdf.pages.append(page)
-page.Resources=pikepdf.Dictionary(XObject=pikepdf.Dictionary(J=add('J','${dir}/a.jp2','/JPXDecode'),P=add('P','${dir}/p.jpg','/DCTDecode')))
+page.Resources=pikepdf.Dictionary(XObject=pikepdf.Dictionary(J=add('J',r'${dir}/a.jp2','/JPXDecode'),P=add('P',r'${dir}/p.jpg','/DCTDecode')))
 page.Contents=pdf.make_stream(b'q 80 0 0 60 10 10 cm /J Do Q q 80 0 0 60 110 10 cm /P Do Q')
-pdf.save('${dir}/in.pdf')
+pdf.save(r'${dir}/in.pdf')
 `]);
     assert.equal(mk.status, 0, String(mk.stderr));
     const file = path.join(dir, 'in.pdf');

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureNativeHelper } from './helper-build-lib';
 import { nodeHelperDeps } from './helper-build-node';
 import { assemblePackage } from './package-win-lib';
+import { packageSources } from './package-win-sources';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] ?? path.join(root, 'release', 'Paperwright-win32-x64'));
@@ -21,6 +22,7 @@ try {
     distDir: path.join(root, 'dist'),
     helperDir: path.join(root, 'dist', 'native'),
     outDir: out,
+    ...packageSources(root),
   });
   console.log(`Packaged: ${result.outDir}\nRun: ${result.executable}\nHelper SHA-256: ${result.helperSha256}`);
 } catch (error) {

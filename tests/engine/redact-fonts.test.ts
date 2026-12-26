@@ -15,6 +15,7 @@ import { applyOperation } from '../../src/engine/edit/operations';
 import { withVariant } from '../support/font-variants';
 import { differingPixels, runPython } from '../support/page-render';
 import { extractedText } from '../support/recovery';
+import { testFont } from '../support/font-files';
 
 let original: Uint8Array;
 /** An Identity-H composite TrueType subset built with fontTools and pikepdf. */
@@ -22,7 +23,7 @@ const TYPE0 = String.raw`import sys, io, pikepdf
 from fontTools import subset
 from fontTools.ttLib import TTFont
 opts = subset.Options(); opts.glyph_names=False; opts.notdef_outline=True; opts.layout_features=[]; opts.drop_tables+=['DSIG']
-f = TTFont('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+f = TTFont(r'${testFont('DejaVuSans.ttf')}')
 text1='Public line about nothing'; text2='Secret ՔՕΩ code'
 ss = subset.Subsetter(opts); ss.populate(text=text1+text2); ss.subset(f)
 order = f.getGlyphOrder(); cmap = f.getBestCmap()
@@ -51,7 +52,7 @@ from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 import sys
-pdfmetrics.registerFont(TTFont('DV', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'))
+pdfmetrics.registerFont(TTFont('DV', r'${testFont('DejaVuSans.ttf')}'))
 c = canvas.Canvas(sys.argv[1]); c.setFont('DV', 14)
 c.drawString(72, 700, 'Public line about nothing')
 c.drawString(72, 650, 'Secret \\u0554\\u0555\\u03a9 code')
@@ -81,7 +82,7 @@ for o in pdf.objects:
                 if u: mapped += chr(u)
 print(outlines); print(mapped)
 `;
-    const r = spawnSync('python3', ['-I', '-c', script, path.join(dir, 'a.pdf')], { encoding: 'utf8' });
+    const r = spawnSync('python3', ['-I', '-X', 'utf8', '-c', script, path.join(dir, 'a.pdf')], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const [outlines, mapped] = r.stdout.split('\n');
     return { mapped: mapped ?? '', outlines: Number(outlines) };
@@ -94,7 +95,7 @@ describe('redaction and embedded subset fonts', () => {
   before(() => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-font-'));
     try {
-      const r = spawnSync('python3', ['-I', '-c', LINES, path.join(dir, 'f.pdf')], { encoding: 'utf8' });
+      const r = spawnSync('python3', ['-I', '-X', 'utf8', '-c', LINES, path.join(dir, 'f.pdf')], { encoding: 'utf8' });
       assert.equal(r.status, 0, r.stderr);
       original = fs.readFileSync(path.join(dir, 'f.pdf'));
     } finally {
@@ -181,7 +182,7 @@ pdf.save(sys.argv[2])
     try {
       const script = LINES.replace("'Public line about nothing'", "'alpha beta'").replace("'Secret \\u0554\\u0555\\u03a9 code'", "'alpha beta gamma'");
       assert.notEqual(script, LINES);
-      const r = spawnSync('python3', ['-I', '-c', script, path.join(dir, 'g.pdf')], { encoding: 'utf8' });
+      const r = spawnSync('python3', ['-I', '-X', 'utf8', '-c', script, path.join(dir, 'g.pdf')], { encoding: 'utf8' });
       assert.equal(r.status, 0, r.stderr);
       const bytes = fs.readFileSync(path.join(dir, 'g.pdf'));
       // the first line (y = 700) goes; every one of its characters is also in the second line
@@ -198,7 +199,7 @@ pdf.save(sys.argv[2])
   it('scrubs an Identity-H composite TrueType font too (glyph ids from CIDToGIDMap Identity, widths from /W)', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-font-'));
     try {
-      const mk = spawnSync('python3', ['-I', '-c', TYPE0, path.join(dir, 't0.pdf')], { encoding: 'utf8' });
+      const mk = spawnSync('python3', ['-I', '-X', 'utf8', '-c', TYPE0, path.join(dir, 't0.pdf')], { encoding: 'utf8' });
       assert.equal(mk.status, 0, mk.stderr);
       const bytes = fs.readFileSync(path.join(dir, 't0.pdf'));
       assert.match(extractedText(bytes), /ՔՕΩ/, 'precondition');

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import { toolbarControl } from '../support/toolbar';
+import { appUnderTest } from './app-under-test';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const mainEntry = path.join(root, 'dist', 'main', 'main.mjs');
@@ -105,9 +106,9 @@ export interface Running {
   problems: string[];
 }
 
-/** `profile`: a profile folder the caller owns and keeps between launches (restarts, recovery after a crash); not deleted on close. */
-export async function launch(scale = 1, options: { profile?: string } = {}): Promise<Running> {
-  const args = [mainEntry];
+/** `profile`: a profile folder the caller owns and keeps between launches (restarts, recovery after a crash); not deleted on close. `open`: files to start with. `switches`: extra Chromium switches. */
+export async function launch(scale = 1, options: { profile?: string; open?: string[]; switches?: string[] } = {}): Promise<Running> {
+  const args = [...appUnderTest.entry];
   if (scale !== 1) args.unshift(`--force-device-scale-factor=${scale}`);
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   if (process.env.PAPERWRIGHT_ELECTRON_NO_SANDBOX === '1' || asRoot) args.unshift('--no-sandbox');
@@ -116,7 +117,10 @@ export async function launch(scale = 1, options: { profile?: string } = {}): Pro
   const owned = options.profile === undefined;
   const profile = options.profile ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pw-electron-profile-'));
   args.unshift(`--user-data-dir=${profile}`);
-  const app = await electron.launch({ args, timeout: 60_000 });
+  // PDFs to start with, as Windows passes a double-clicked file.
+  args.unshift(...(options.switches ?? []));
+  args.push(...(options.open ?? []));
+  const app = await electron.launch({ args, executablePath: appUnderTest.executablePath, timeout: 60_000 });
   if (owned) app.once('close', () => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const window = await app.firstWindow();
   const problems: string[] = [];

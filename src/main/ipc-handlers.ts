@@ -37,6 +37,7 @@ import {
   type ExportPartsResult,
   type ExportResult,
   type IpcChannel,
+  type LaunchFile,
   type OpenPdfFilesResult,
   type PdfFileResult,
   type PickedPdf,
@@ -93,6 +94,8 @@ export interface IpcDependencies {
   ocr?: OcrPort;
   /** The local office converter (replaced in tests). */
   office?: OfficePort;
+  /** Hands over the PDFs Windows asked to open (see launch-files). */
+  takeLaunchFiles?(): string[];
   /** Preferences, recent documents and recovery copies. Without it they live in a throw-away folder. */
   userData?: UserData;
 }
@@ -290,6 +293,17 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
         });
       }
       return { canceled: false, files };
+    },
+
+    [IPC_CHANNELS.takeLaunchFiles]: async (event, ...args): Promise<LaunchFile[]> => {
+      if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
+      if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');
+      const files: LaunchFile[] = [];
+      for (const filePath of deps.takeLaunchFiles?.() ?? []) {
+        const sameFileIds = registry.idsOfPath(filePath, platform === 'win32');
+        files.push({ file: await openOne(filePath), sameFileIds });
+      }
+      return files;
     },
 
     [IPC_CHANNELS.pickPdfFile]: async (event, ...args): Promise<PickedPdf> => {

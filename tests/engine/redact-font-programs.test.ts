@@ -16,6 +16,7 @@ import { differingPixels, runPython } from '../support/page-render';
 import { withVariant } from '../support/font-variants';
 import { appendRevision } from '../support/incremental';
 import { assertUnrecoverable, extractedText } from '../support/recovery';
+import { testFont } from '../support/font-files';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-fontprog-'));
 const file = (n: string): string => path.join(dir, n);
@@ -40,7 +41,7 @@ const OTF = String.raw`import sys, io, pikepdf
 from fontTools import subset
 from fontTools.ttLib import TTFont
 opts = subset.Options(); opts.glyph_names=False; opts.notdef_outline=True; opts.layout_features=[]; opts.drop_tables+=['DSIG']
-f = TTFont('/usr/share/fonts/opentype/inter/Inter-Regular.otf')
+f = TTFont(r'${testFont('Inter-Regular.otf')}')
 text1='Public line about nothing'; text2='Secret XYZ-QW 789 code'
 ss = subset.Subsetter(opts); ss.populate(text=text1+text2); ss.subset(f)
 order = f.getGlyphOrder(); cmap = f.getBestCmap()

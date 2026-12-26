@@ -44,9 +44,9 @@ tree = pikepdf.NameTree(pdf.Root.Names.Dests) if '/Names' in pdf.Root and '/Dest
 print('|'.join(sorted(str(k) for k in tree.keys())))
 print('LEGACY' if '/Dests' in pdf.Root else 'NOLEGACY')
 `;
-    const r = spawnSync('python3', ['-I', '-c', script, file], { encoding: 'utf8' });
+    const r = spawnSync('python3', ['-I', '-X', 'utf8', '-c', script, file], { encoding: 'utf8' });
     if (r.status !== 0) return null;
-    const [names, legacy] = r.stdout.trim().split('\n');
+    const [names, legacy] = r.stdout.trim().split(/\r?\n/);
     return [...(names ? names.split('|').filter(Boolean) : []), `#${legacy}`];
   } finally {
     rmSync(dir, { recursive: true, force: true });

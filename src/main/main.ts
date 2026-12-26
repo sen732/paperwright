@@ -13,8 +13,9 @@ import fs from 'node:fs/promises';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALL_IPC_CHANNELS } from '../shared/ipc';
+import { ALL_IPC_CHANNELS, LAUNCH_FILES_WAITING } from '../shared/ipc';
 import { createIpcHandlers } from './ipc-handlers';
+import { LaunchFiles, pdfPathsFromArguments } from './launch-files';
 import { commitFile } from './save/file-committer';
 import { createProcessLauncher } from './save/helper-client';
 import { createHelperProvider } from './save/helper-provider';
@@ -57,6 +58,9 @@ function registerAppProtocol(): void {
   });
 }
 
+/** PDFs opened from Windows (double-click, "Open with") that the page has not taken yet. */
+const launchFiles = new LaunchFiles();
+
 let dirtyCount = 0;
 let userData: UserData | undefined;
 
@@ -97,6 +101,7 @@ function registerIpc(): void {
   void userData.recovery.sweep().catch(() => undefined);
   const handlers = createIpcHandlers({
     userData,
+    takeLaunchFiles: () => launchFiles.take(),
     onDirtyCount: (count) => {
       dirtyCount = count;
     },
@@ -135,6 +140,10 @@ function hardenWebContents(): void {
     callback(false),
   );
   session.defaultSession.setPermissionCheckHandler(() => false);
+  // Electron otherwise fetches a spelling dictionary from a Google server at every first start, even though no page uses the spelling
+  // checker (`spellcheck: false` in the window preferences does not stop it). Paperwright makes no network requests.
+  session.defaultSession.setSpellCheckerEnabled(false);
+  session.defaultSession.setSpellCheckerLanguages([]);
 }
 
 function createWindow(): void {
@@ -177,12 +186,18 @@ function createWindow(): void {
   void window.loadURL(APP_ENTRY_URL);
 }
 
+// The same name as the installer's shortcuts, so the task bar keeps one Paperwright button (and its icon) for both.
+if (process.platform === 'win32') app.setAppUserModelId('Paperwright.Paperwright');
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  launchFiles.add(pdfPathsFromArguments(process.argv.slice(1), process.cwd()));
+  app.on('second-instance', (_event, args, workingDirectory) => {
+    const added = launchFiles.add(pdfPathsFromArguments(args.slice(1), workingDirectory));
     const [window] = BrowserWindow.getAllWindows();
     if (window) {
+      if (added) window.webContents.send(LAUNCH_FILES_WAITING);
       if (window.isMinimized()) window.restore();
       window.focus();
     }

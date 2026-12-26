@@ -22,7 +22,7 @@ Started from `dev/windows-acceptance` de9b9b5 (which holds all of `dev/phase2-ed
 | Text recognition: "Let me check the words before they are added" shows the words on the page picture, to correct or leave out | `OcrPreview.tsx`, `OcrDialog.tsx`; `ocr-ui` |
 | Folder search index (opt-in): keeps the text of the PDFs in chosen folders under the user's Paperwright data, reads only new or changed files again, removed with the folder | `main/userdata/search-index.ts`, `components/search-index.tsx`, channel `searchIndex`; `search-index`, `search-index-ui` |
 
-Bugs found on the way and fixed: a search result in a file that was not open yet opened the file but could stay on page 1 (`document-viewer.ts` now remembers a page asked for before the pages are known); areas dragged for redaction after an earlier edit never showed (`App.tsx`); JPEG 2000 pictures were not converted to CMYK since `pdfjs-dist` 6.5 changed its decoder file (`colour/jpx.ts`; its one-letter export names belong to the pinned version, so check it when `pdfjs-dist` is updated); a perfectly level drag marked no text (`markupRects`); the Links and Add picture dialogs measured the wrong page.
+Bugs found on the way and fixed: a search result in a file that was not open yet opened the file but could stay on page 1 (`document-viewer.ts` now remembers a page asked for before the pages are known); areas dragged for redaction after an earlier edit never showed (`App.tsx`); JPEG 2000 pictures were not converted to CMYK since `pdfjs-dist` 6.5 changed its decoder file (`colour/jpx.ts`, which now uses the public decoder); a perfectly level drag marked no text (`markupRects`); the Links and Add picture dialogs measured the wrong page.
 
 Still to do, in order: PDF/X, XFA; release papers (third-party licence texts, compliance document, portable edition).
 
@@ -559,3 +559,27 @@ app, recheck of the 12 earlier Windows defects on this version.
 - Windows real-app test `tests/electron/toolbar-windows.electron.ts` (100% and 150%, three window sizes, forced colours on and off,
   mouse, keyboard, Ctrl+Z on a command in More): written. It has NOT run yet, because the desktop was in use for over 100 minutes
   and GUI tests wait for it to be idle.
+
+## Checkpoint: Windows installer (cloud, assistant, 2026-12-27)
+- Branch `claude/project-thread-hp7ux2`: contains `dev/windows-acceptance` (69767a7) and `claude/project-thread-0xyf40` (eb5c80d).
+- `npm run installer:win` makes the installer, a portable zip and the source archive (docs/WINDOWS-BUILD.md, "Make the installer").
+- **Opening from Windows:** a PDF given as an argument (double-click, "Open with") opens, also while Paperwright is running
+  (`src/main/launch-files.ts`, channel `take-launch-files`). A file that is already open shows its tab. Tests: `launch-files.test.ts`,
+  `desktop-experience.test.ts`, `tests/electron/open-from-windows.electron.ts`.
+- **Defect fixed: the program contacted a Google server.** On a first start Electron asked `redirector.gvt1.com` for a spelling dictionary,
+  although `spellcheck` is off for the window. The session's spelling checker is now off. Regression: `tests/electron/offline.electron.ts`
+  records every request through a proxy of its own; it fails without the fix.
+- **Packaging fixed:** `electron_wer.dll` is renamed with the program, source maps are left out, icon and version are set, licence texts are
+  collected (packaging fails when a shipped npm package has none).
+- `npm run typecheck:react` now passes and must be run: `App.tsx` is not covered by `npm run typecheck`. A merge had removed both of two duplicate
+  imports without a conflict, and only this check (and starting the app) shows it.
+- Verified on **Linux/Wine only** so far: the script compiles with Inno Setup 7.1.0; silent install, upgrade (old files removed, settings kept),
+  refusal while the program file is in use, uninstall (registry and shortcuts gone, settings kept). Real Electron 45.5.0 on Linux: opening
+  and offline tests. **Not yet run on Windows.**
+- Full suite on Linux at the merged code: every unit, engine and browser file passes except `colour-black-point.test.ts` (one test needs a
+  LUT-based CMYK profile that only Windows ships) and one OCR test that is skipped. Files that failed only because a checking tool was missing
+  were re-run after installing it, not the whole suite. `pdfa-ui.test.ts` was unreliable: it clicked Undo six times for five edits. It now
+  clicks five times and passed 5 of 5.
+- 2026-12-27, later: merged `dev/windows-acceptance` bf5fbcf and `claude/project-thread-0xyf40` 6acb490. Full suite on Linux: 1,634 of 1,637 pass; the
+  rest are `colour-black-point` (Windows-only profile), one skipped OCR test, and one shapes-links-ui test that passes when run again. Real Electron on
+  Linux: 16 of 16 (one Windows-only test skipped). Printing has not been tried with a real print dialog.

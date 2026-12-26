@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, isPreferences, isRecentList, isRecoverableList, isRecoveredFile, isPdfFileResult, isPrintResult, isInstalledFontList, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, LAUNCH_FILES_WAITING, isLaunchFiles, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, isPreferences, isRecentList, isRecoverableList, isRecoveredFile, isPdfFileResult, isPrintResult, isInstalledFontList, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -141,6 +141,17 @@ const api: PaperwrightApi = {
     const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.restoreSession);
     if (!isOpenPdfFilesResult(r)) throw new Error('The main process returned an invalid response.');
     return r;
+  },
+  async takeLaunchFiles() {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.takeLaunchFiles);
+    if (!isLaunchFiles(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  onLaunchFiles(listener) {
+    // The page's function is called with nothing: the event object would hand it more than it needs.
+    const heard = (): void => listener();
+    ipcRenderer.on(LAUNCH_FILES_WAITING, heard);
+    return () => ipcRenderer.removeListener(LAUNCH_FILES_WAITING, heard);
   },
   async recoveryWrite(info, bytes) {
     await ipcRenderer.invoke(IPC_CHANNELS.recoveryWrite, info, bytes);

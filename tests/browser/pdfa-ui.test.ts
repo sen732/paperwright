@@ -58,20 +58,10 @@ describe('PDF/A, in the application', () => {
       await dialog.getByRole('button', { name: 'Close' }).click();
       await expectDirty(page, true);
 
-      // each step is one undo
-      // (a click while the step before is still being shown does nothing, so what counts is the number of clicks until nothing is left)
-      const all = async (name: 'Undo' | 'Redo', back: 'Undo' | 'Redo'): Promise<number> => {
-        for (let clicks = 0; ; clicks++) {
-          await page.waitForFunction((names) => [...document.querySelectorAll('button')].some((b) => !b.disabled && names.includes(b.textContent ?? '')), [name, back]);
-          if (await button(page, name).isDisabled()) return clicks;
-          assert.ok(clicks < 20, `${name} never ends`);
-          await button(page, name).click();
-          await page.waitForTimeout(150);
-        }
-      };
-      assert.ok((await all('Undo', 'Redo')) >= 5, 'metadata, identifier, annotation flags, actions and output intent');
+      // each step is one undo, five in all (a sixth click only passed when it landed before the button was switched off)
+      for (let i = 0; i < 5; i++) await button(page, 'Undo').click();
       await expectDirty(page, false);
-      assert.ok((await all('Redo', 'Undo')) >= 5);
+      for (let i = 0; i < 5; i++) await button(page, 'Redo').click();
       await expectDirty(page, true);
       await button(page, 'Save').click();
       await expectDirty(page, false);

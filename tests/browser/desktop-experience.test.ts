@@ -415,6 +415,37 @@ describe('recent, moved and missing documents', () => {
     }
   });
 
+  it('opens PDFs that Windows hands over at the start and while running, shows an open one instead of a second tab, and names one it cannot read', async () => {
+    const a = writeDoc('launch-a.pdf', await makeFeatureDoc({ pages: 2 }));
+    const b = writeDoc('launch-b.pdf', await makeFeatureDoc({ pages: 3 }));
+    const { app, page, bridge } = await openEditorApp({ userDataDir: tmpUserData(), instance: 'a' });
+    const arrive = async (...files: string[]): Promise<void> => {
+      bridge.launch.push(...files);
+      await page.evaluate(() => void window.dispatchEvent(new Event('pw-launch-files')));
+    };
+    const selected = async (): Promise<string> => (await page.locator('.pw-tab [role="tab"][aria-selected="true"]').innerText()).trim();
+    try {
+      // Start with a file: it waits in the main process until the page has started.
+      bridge.launch.push(a);
+      await page.addInitScript(bridge.shim);
+      await page.reload();
+      await waitForTabCount2(page, 1);
+      assert.equal(await selected(), 'launch-a.pdf');
+      await arrive(b);
+      await waitForTabCount2(page, 2);
+      assert.equal(await selected(), 'launch-b.pdf');
+      // The same file twice, quickly: its tab is shown and none is added.
+      await arrive(a);
+      await arrive(a);
+      await until(page, async () => (await selected()) === 'launch-a.pdf', 'the open tab to be shown');
+      await arrive(path.join(path.dirname(a), 'launch-gone.pdf'));
+      await page.locator('.pw-notice').filter({ hasText: /launch-gone\.pdf/ }).waitFor();
+      assert.equal(await page.locator('.pw-tab').count(), 2);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('restores the open documents at the next start when asked to, follows what is open, skips ones that are gone, and does nothing otherwise', async () => {
     const dir = tmpUserData();
     const a = writeDoc('sess-a.pdf', await makeFeatureDoc({ pages: 2 }));

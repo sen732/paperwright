@@ -38,3 +38,4 @@ venv/
 /dist
 /test-results
 .scratch/
+/release

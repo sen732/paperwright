@@ -48,14 +48,42 @@ requires a restart.
 ```powershell
 npm run build
 npm run build:helper
-npm run package:win     # writes a new folder (default release\Paperwright-win-x64)
+npm run package:win     # writes a new folder (default release\Paperwright-win32-x64)
 ```
 
 The packager copies the Electron runtime from `node_modules\electron\dist`, renames `electron.exe` to
-`Paperwright.exe`, places the app in `resources\app`, the helper in `resources\native`, and the licence
-files in `LICENSES`. It refuses to run if the helper is missing or fails verification, and it refuses to
-write into an existing folder. This is a plain folder, not an installer; code signing and an installer are
-later work.
+`Paperwright.exe` (and `electron_wer.dll` to match), sets its icon and version, places the app in `resources\app`, the helper
+in `resources\native`, text recognition in `resources\ocr`, and the licence files in `LICENSES`. It refuses to run if the
+helper is missing or fails verification, and it refuses to write into an existing folder. This is a plain folder that runs
+without installing.
+
+Text recognition is copied from `C:\Program Files\Tesseract-OCR` (or `PAPERWRIGHT_TESSERACT_DIR`): only `tesseract.exe`, the
+libraries it loads, and the language data `eng`, `deu`, `fra` and `osd`, which are looked for in `TESSDATA_PREFIX` first.
+`PAPERWRIGHT_NO_OCR=1` leaves it out.
+
+## Make the installer
+
+```powershell
+npm run installer:win   # everything below into release\<version>\
+```
+
+Needs [Inno Setup 7](https://jrsoftware.org/isdl.php) and no uncommitted changes. It builds, packages, and writes the installer
+`Paperwright-Setup-<version>.exe`, a portable zip, the source code of exactly that commit (GPL-3.0 requires it to be available to
+whoever gets the program) and `SHA256SUMS.txt`. It publishes nothing. The installer (`packaging\windows\paperwright.iss`):
+
+* installs for the current user, without administrator rights, into `%LOCALAPPDATA%\Programs\Paperwright`;
+* offers Paperwright in "Open with" for PDFs and in Settings > Default apps, but does not make it the default;
+* replaces an older version and keeps settings and recovery copies; refuses while Paperwright is open, because it may hold unsaved work;
+* on uninstall, asks whether settings and recovery copies should go too (No is the default, and the answer when silent).
+
+It is not signed, so Windows SmartScreen warns about a downloaded copy, and Smart App Control, if on, blocks it.
+
+To run the real-app tests against an installed or portable copy instead of `dist\`:
+
+```powershell
+$env:PAPERWRIGHT_APP_EXE = "$env:LOCALAPPDATA\Programs\Paperwright\Paperwright.exe"
+npm run test:electron
+```
 
 ## Where the app looks for the helper
 

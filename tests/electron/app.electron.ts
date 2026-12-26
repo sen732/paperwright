@@ -35,6 +35,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { appUnderTest } from './app-under-test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import {
   makeMultiPagePdf,
@@ -84,13 +85,13 @@ interface Running {
 }
 
 async function launch(): Promise<Running> {
-  const args = [mainEntry];
+  const args = [...appUnderTest.entry];
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   if (process.env.PAPERWRIGHT_ELECTRON_NO_SANDBOX === '1' || asRoot) {
     console.warn('[electron tests] launching with --no-sandbox (test run only)');
     args.unshift('--no-sandbox');
   }
-  const app = await electron.launch({ args, timeout: 60_000 });
+  const app = await electron.launch({ args, executablePath: appUnderTest.executablePath, timeout: 60_000 });
   const window = await app.firstWindow();
   const problems: string[] = [];
   window.on('console', (m) => {
@@ -181,7 +182,7 @@ describe('real Electron: startup and security', suite, () => {
     }));
     assert.deepEqual(surface, {
       // one function per IPC channel (tests/unit/main-security.test.ts lists the channels)
-      keys: ['closeFile', 'convertCancel', 'convertOffice', 'convertStatus', 'exportFile', 'exportFiles', 'exportMoreFiles', 'exportPdf', 'exportPdfParts', 'forgetRecent', 'getPreferences', 'listRecent', 'locateRecent', 'ocrCancel', 'ocrRecognize', 'ocrStatus', 'openPdfFiles', 'openRecent', 'pickConvertFiles', 'pickDataFile', 'pickPdfFile', 'pickPdfFiles', 'recoveryDiscard', 'recoveryForget', 'recoveryList', 'recoveryOpen', 'recoveryWrite', 'reportDirtyCount', 'reportOpenDocuments', 'restoreSession', 'saveFile', 'saveFileAs', 'setPreferences'],
+      keys: ['closeFile', 'convertCancel', 'convertOffice', 'convertStatus', 'exportFile', 'exportFiles', 'exportMoreFiles', 'exportPdf', 'exportPdfParts', 'forgetRecent', 'getPreferences', 'listFonts', 'listRecent', 'locateRecent', 'ocrCancel', 'ocrRecognize', 'ocrStatus', 'onLaunchFiles', 'openPdfFiles', 'openRecent', 'pickConvertFiles', 'pickDataFile', 'pickPdfFile', 'pickPdfFiles', 'print', 'readFont', 'recoveryDiscard', 'recoveryForget', 'recoveryList', 'recoveryOpen', 'recoveryWrite', 'reportDirtyCount', 'reportOpenDocuments', 'restoreSession', 'saveFile', 'saveFileAs', 'searchIndex', 'setPreferences', 'takeLaunchFiles'],
       type: 'function',
       hasRequire: 'undefined',
       hasProcess: 'undefined',

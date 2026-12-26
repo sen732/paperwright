@@ -15,6 +15,7 @@ import { STANDARD_STAMPS, listAnnotations } from '../../src/engine/edit/annotati
 import { applyOperation } from '../../src/engine/edit/operations';
 import type { AnnotationSpec } from '../../src/engine/edit/types';
 import { quarters } from '../support/png';
+import { convertImage } from '../support/image-convert';
 import { inkBounds, near, render } from '../support/raster';
 import { buildPdf, helvetica } from '../support/text-edit-fixtures';
 
@@ -116,7 +117,7 @@ describe('stamps', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-jpg-'));
     try {
       fs.writeFileSync(path.join(dir, 'q.png'), quarters(16));
-      assert.equal(spawnSync('convert', [path.join(dir, 'q.png'), path.join(dir, 'q.jpg')]).status, 0);
+      assert.equal(convertImage(path.join(dir, 'q.png'), path.join(dir, 'q.jpg')), 0);
       const jpeg = new Uint8Array(fs.readFileSync(path.join(dir, 'q.jpg')));
       const square = { x: 150, y: 150, width: 80, height: 80 };
       const out = await add(await page(), stampSpec({ name: 'Jpeg', image: { format: 'jpeg', bytes: jpeg } }, { rects: [square] }));
