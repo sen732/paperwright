@@ -4,11 +4,12 @@
  * they are shown (/View: details, tiles or hidden), the file shown first (/D) and the sort order (/Sort). Each attached file may
  * carry values for those columns in a /CI dictionary.
  *
- * This reads all of that so the files can be listed with their columns and taken out one by one or all together. It does not
- * create portfolios and never runs or opens anything inside one.
+ * This reads all of that so the files can be listed with their columns and taken out one by one or all together, and turns a document
+ * with attached files into a portfolio (or back into an ordinary document). Nothing inside a portfolio is ever run or opened.
  */
 
 import type { PDFDict, PDFDocument } from 'pdf-lib';
+import { PaperwrightError } from '../../shared/errors';
 import { PDFHexString, PDFNumber, PDFString } from 'pdf-lib';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, textOf } from './pdf-objects';
 import { attachmentSpecs } from './attachments';
@@ -96,4 +97,41 @@ export function readPortfolio(doc: PDFDocument): PortfolioInfo {
     if (Object.keys(row).length > 0) values[id] = row;
   }
   return { isPortfolio: true, view, initial: textOf(ctx, collection.get(N('D'))) ?? null, fields, values, sort };
+}
+
+const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `The portfolio cannot be made: ${detail}.`);
+
+/**
+ * Makes the document a portfolio of the files attached to it, shown as a list or as tiles and sorted by name, with one of them opened
+ * first when given. A document that is a portfolio already keeps its own columns, values and order.
+ */
+export function makePortfolio(doc: PDFDocument, options: { view: 'details' | 'tile'; initial?: string | null }): void {
+  const ctx = doc.context;
+  // only files in the document's own list belong to a portfolio, not those of notes on pages
+  const files = attachmentSpecs(doc).filter((a) => a.source === 'document');
+  if (files.length === 0) throw refuse('no file is attached to the document itself');
+  let first: PDFString | PDFHexString | null = null;
+  if (options.initial) {
+    const chosen = files.find((f) => f.id === options.initial);
+    if (!chosen) throw refuse('the file to open first is not attached to the document itself');
+    first = /^[\x20-\x7e]*$/.test(chosen.key) && !/[()\\]/.test(chosen.key) ? PDFString.of(chosen.key) : PDFHexString.fromText(chosen.key);
+  }
+  const collection = dictOf(ctx, doc.catalog.get(N('Collection'))) ?? ctx.obj({ Type: 'Collection' });
+  collection.set(N('View'), N(options.view === 'tile' ? 'T' : 'D'));
+  if (first) collection.set(N('D'), first);
+  else collection.delete(N('D'));
+  if (!dictOf(ctx, collection.get(N('Schema')))) {
+    const field = (key: string, order: number): PDFDict => ctx.obj({ Type: 'CollectionField', Subtype: key, N: PDFString.of(BUILT_IN[key] as string), O: order, V: true, E: false }) as PDFDict;
+    collection.set(N('Schema'), ctx.obj({ Type: 'CollectionSchema', F: field('F', 1), Desc: field('Desc', 2), ModDate: field('ModDate', 3), Size: field('Size', 4) }));
+    collection.set(N('Sort'), ctx.obj({ Type: 'CollectionSort', S: 'F', A: true }));
+  }
+  if (!doc.catalog.has(N('Collection'))) doc.catalog.set(N('Collection'), ctx.register(collection));
+}
+
+/** Makes a portfolio an ordinary document again; the files stay attached. */
+export function endPortfolio(doc: PDFDocument): void {
+  if (!doc.catalog.has(N('Collection'))) throw refuse('the document is not a portfolio');
+  doc.catalog.delete(N('Collection'));
+  const ctx = doc.context;
+  for (const { spec } of attachmentSpecs(doc)) if (dictOf(ctx, spec.get(N('CI')))) spec.delete(N('CI'));
 }

@@ -165,8 +165,8 @@ function describe(doc: PDFDocument, e: Entry, index: number): AttachmentInfo {
 }
 
 /** The file specification of every attachment, by the same id `listAttachments` gives it. */
-export function attachmentSpecs(doc: PDFDocument): Array<{ id: string; key: string; spec: PDFDict }> {
-  return entries(doc).map((e, i) => ({ id: idOf(e, i), key: e.key, spec: e.specDict }));
+export function attachmentSpecs(doc: PDFDocument): Array<{ id: string; key: string; source: 'document' | 'annotation'; spec: PDFDict }> {
+  return entries(doc).map((e, i) => ({ id: idOf(e, i), key: e.key, source: e.source, spec: e.specDict }));
 }
 
 export function listAttachments(doc: PDFDocument): AttachmentInfo[] {
@@ -280,6 +280,11 @@ export function removeAttachments(doc: PDFDocument, ids: string[]): { removed: n
   if (docRemove.size > 0) {
     const kept = treeEntries(doc).filter((t) => !docRemove.has(refKeyOf(t.spec)));
     writeTree(doc, kept);
+    // a portfolio cannot open a file first that is gone, nor be one without files
+    const collection = dictOf(ctx, catalog(doc).get(N('Collection')));
+    const first = textOf(ctx, collection?.get(N('D')));
+    if (collection && kept.length === 0) catalog(doc).delete(N('Collection'));
+    else if (collection && first !== undefined && !kept.some((k) => k.key === first)) collection.delete(N('D'));
   }
   for (const h of hit.filter((x) => x.e.source === 'annotation')) {
     const page = doc.getPages()[h.e.pageIndex as number]?.node;

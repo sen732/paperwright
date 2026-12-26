@@ -52,6 +52,11 @@ describe('portfolio in the interface', () => {
       assert.deepEqual(cells.slice(-2), ['ACME', '3']);
       await dialog.getByTestId('attachments-select-all').click();
       assert.equal(await dialog.getByTestId('attachments-save').textContent(), 'Save 2 files…');
+      await dialog.getByTestId('portfolio-end').click();
+      await dialog.getByTestId('attachments-portfolio').waitFor({ state: 'detached' });
+      await dialog.getByText('no longer a portfolio').waitFor();
+      await dialog.getByTestId('portfolio-tile').click();
+      await dialog.getByTestId('attachments-portfolio').getByText(/shows them as tiles/).waitFor();
       assert.deepEqual(app.problems, []);
     } finally {
       await app.close();

@@ -273,6 +273,8 @@ export type EditOperation =
   | { kind: 'colour'; action: import('./colour-convert').ColourAction }
   | { kind: 'attachment-add'; name: string; bytes: Uint8Array; description?: string; mime?: string; modified?: number | null; relationship?: string }
   | { kind: 'attachment-remove'; ids: string[] }
+  /** Presents the attached files as a portfolio, or stops doing so. `initial` is the id of the attachment that opens first. */
+  | { kind: 'portfolio'; on: boolean; view?: 'details' | 'tile'; initial?: string | null }
   | { kind: 'flatten-transparency'; pages: number[] | null; dpi: number; rasters: import('./transparency').FlattenRaster[] }
   | { kind: 'optimize'; preset: 'lossless' | 'standard' | 'small' | 'custom'; imageDpi?: number; quality?: number };
 

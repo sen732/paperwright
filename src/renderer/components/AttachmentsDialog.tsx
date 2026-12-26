@@ -21,6 +21,8 @@ export function AttachmentsDialog(props: {
   add(): Promise<string[]>;
   extract(ids: string[]): Promise<string[]>;
   remove(ids: string[]): Promise<boolean>;
+  /** Presents the attached files as a portfolio (one of them first), or stops doing so. */
+  setPortfolio(on: boolean, view: 'details' | 'tile', initial: string | null): Promise<boolean>;
   onClose(): void;
 }) {
   const [items, setItems] = useState<AttachmentInfo[] | null>(null);
@@ -79,7 +81,7 @@ export function AttachmentsDialog(props: {
         {portfolio && (
           <p data-testid="attachments-portfolio" role="note">
             This PDF is a <strong>portfolio</strong>: its content is the files below{portfolio.view === 'tile' ? ' (a portfolio reader shows them as tiles)' : portfolio.view === 'hidden' ? ' (a portfolio reader hides the list)' : ''}.
-            {portfolio.initial ? ` A portfolio reader opens “${portfolio.initial}” first.` : ''} Paperwright lists the files with their columns and saves them; it does not create portfolios.
+            {portfolio.initial ? ` A portfolio reader opens “${portfolio.initial}” first.` : ''} Paperwright lists the files with their columns and saves them.
           </p>
         )}
         <p className="pw-hint">Files stored inside this PDF. Paperwright never opens or runs them; “Save…” writes the bytes to a place you choose.</p>
@@ -161,6 +163,22 @@ export function AttachmentsDialog(props: {
             </>
           )}
         </div>
+        {items && items.some((a) => a.source === 'document') && (
+          <fieldset disabled={busy} style={{ marginTop: '0.8em' }}>
+            <legend>Portfolio</legend>
+            <p className="pw-hint">A portfolio opens as a list of its files in programs that support it; other programs show the pages of this document. To have one file open first, select it alone before you choose.</p>
+            {(['details', 'tile'] as const).map((view) => (
+              <button key={view} type="button" data-testid={`portfolio-${view}`} onClick={() => void run(async () => ((await props.setPortfolio(true, view, chosen.length === 1 && chosen[0]?.source === 'document' ? chosen[0].id : null)) ? ['This document is now a portfolio of its attached files.'] : []))}>
+                {portfolio ? 'Show' : 'Make a portfolio, shown'} as {view === 'tile' ? 'tiles' : 'a list'}
+              </button>
+            ))}
+            {portfolio && (
+              <button type="button" data-testid="portfolio-end" onClick={() => void run(async () => ((await props.setPortfolio(false, 'details', null)) ? ['This document is no longer a portfolio. The files are still attached.'] : []))}>
+                Stop being a portfolio
+              </button>
+            )}
+          </fieldset>
+        )}
         {busy && <p className="pw-hint">Working…</p>}
         {messages.length > 0 && (
           <ul data-testid="attachments-messages" aria-live="polite" style={{ paddingLeft: 0 }}>

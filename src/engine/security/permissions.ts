@@ -63,6 +63,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   'flatten-transparency': { all: ['modify'] },
   'attachment-add': { any: ['modify', 'annotate'] },
   'attachment-remove': { any: ['modify', 'annotate'] },
+  portfolio: { any: ['modify'] },
   redact: { all: ['modify'] },
   'fill-form': { any: ['fillForms', 'annotate'] },
   'import-form-data': { any: ['fillForms', 'annotate'] },

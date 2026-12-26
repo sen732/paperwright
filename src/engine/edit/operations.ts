@@ -39,6 +39,7 @@ import { applyPrintAction } from './print';
 import { convertColours, decodeJpxPictures } from './colour-convert';
 import { flattenTransparency } from './transparency';
 import { addAttachment, removeAttachments } from './attachments';
+import { endPortfolio, makePortfolio } from './portfolio';
 import { applyPdfaAction, touchXmpModifyDate } from './pdfa-fix';
 import { parseCommentsXfdf, geometryOf } from './annotations-xfdf';
 import { addAnnotation, annotationNames, deleteAnnotations, flattenAnnotations, updateAnnotation, validateAnnotation } from './annotations';
@@ -176,6 +177,8 @@ export function describeOperation(op: EditOperation): string {
       return 'Attach file';
     case 'attachment-remove':
       return 'Remove attachments';
+    case 'portfolio':
+      return op.on ? 'Make a portfolio' : 'Stop being a portfolio';
     case 'accessibility':
       return op.action.type === 'metadata' ? 'Edit accessibility settings' : op.action.type === 'set-alt' ? 'Edit alternative text' : op.action.type === 'retag' ? 'Change tag' : op.action.type === 'reorder' ? 'Change reading order' : 'Repair tags';
     case 'optimize':
@@ -704,6 +707,11 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       if (typeof op.name !== 'string' || !(op.bytes instanceof Uint8Array)) throw invalidSelection('no file was given to attach');
       const done = addAttachment(doc, { name: op.name, bytes: op.bytes, description: op.description, mime: op.mime, modified: op.modified, relationship: op.relationship });
       for (const message of done.messages) warnings.push({ code: 'attachment', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'portfolio': {
+      if (op.on) makePortfolio(doc, { view: op.view === 'tile' ? 'tile' : 'details', initial: op.initial });
+      else endPortfolio(doc);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
     case 'attachment-remove': {

@@ -2337,6 +2337,7 @@ export function App() {
             const current = viewerState?.currentPage ?? 1;
             return controller.edit(activeId, { kind: 'attachment-remove', ids }, stayPut);
           }}
+          setPortfolio={(on, view, initial) => controller.edit(activeId, { kind: 'portfolio', on, view, initial }, stayPut)}
           onClose={() => setModal(null)}
         />
       )}
