@@ -13,6 +13,7 @@ import type { Page } from 'playwright';
 import { rgbDoc } from '../support/colour-fixtures';
 import { runPython } from '../support/page-render';
 import { answerDialog, button, capture, closeApp, launch, openFile, suite, type Running } from './windows-support';
+import { toolbarControl } from '../support/toolbar';
 
 const RSWOP = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'spool', 'drivers', 'color', 'RSWOP.icm');
 
@@ -107,7 +108,7 @@ describe('real Electron on Windows: file pickers by keyboard', suite, () => {
       await picture.waitFor({ state: 'detached', timeout: 15_000 });
 
       // Import comments in the Comments panel: reachable and opens the dialog (cancelled: nothing changes)
-      await r.window.locator('button[title="Show the list of comments"]').click();
+      await toolbarControl(r.window, r.window.locator('button[title="Show the list of comments"]')).click();
       await tabTo(r.window, /Import comments/);
       const cancelling = answerDialog(pid, 'Open', { button: 'Cancel', timeoutMs: 30_000 });
       await r.window.keyboard.press('Enter');
