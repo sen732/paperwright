@@ -91,6 +91,9 @@ async function launch(): Promise<Running> {
     console.warn('[electron tests] launching with --no-sandbox (test run only)');
     args.unshift('--no-sandbox');
   }
+  // a profile of its own each time: the default profile is shared, and a recovery copy left there by a test that was stopped
+  // shows the recovery dialog over the next run's window (Windows acceptance: every later test of both files then failed)
+  args.unshift(`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'pw-electron-profile-'))}`);
   const app = await electron.launch({ args, executablePath: appUnderTest.executablePath, timeout: 60_000 });
   const window = await app.firstWindow();
   const problems: string[] = [];

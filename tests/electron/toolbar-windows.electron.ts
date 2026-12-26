@@ -33,7 +33,7 @@ const layoutOf = (page: Running['window']) =>
   page.evaluate((sel): Layout => {
     const bar = document.querySelector(sel) as HTMLElement;
     const row = bar.querySelector('.pw-onerow-items') as HTMLElement;
-    const names = (root: Element | null) => (root ? Array.from(root.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim()) : []);
+    // (no named functions in here: the test runner's compiler would wrap them in a helper the page does not have)
     const visible = Array.from(bar.querySelectorAll<HTMLElement>('.pw-onerow-items .pw-bar-item, .pw-more-button'));
     const tops: number[] = [];
     for (const e of visible) {
@@ -51,8 +51,8 @@ const layoutOf = (page: Running['window']) =>
       rows: tops.length,
       height: bar.getBoundingClientRect().height,
       buttonHeight: firstButton.getBoundingClientRect().height,
-      inRow: names(row),
-      inMore: names(bar.querySelector('.pw-more-panel')),
+      inRow: Array.from(row.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim()),
+      inMore: Array.from(bar.querySelectorAll('.pw-more-panel button')).map((b) => (b.textContent ?? '').trim()),
       cut,
       pageTop: document.querySelector('.pw-scroller')?.getBoundingClientRect().top ?? -1,
       innerWidth: window.innerWidth,
@@ -83,17 +83,19 @@ describe('real Electron on Windows: one-row toolbar with "More…"', suite, () =
         const w = r.window;
         await openFile(r, file, 1);
         // window sizes in Windows' own units (DIPs): a 1280x800 screen, the same screen at this scale, a small window
-        const sizes: Array<[number, number]> = [[1280, 800], [Math.round(1280 / 1.5), Math.round(800 / 1.5)], [700, 520]];
+        const sizes: Array<[number, number]> = [[1280, 800], [Math.round(1280 / 1.5), Math.round(800 / 1.5)], [800, 560]];
+        // the last is the smallest window the app allows (minWidth 800, minHeight 560, outer size): the content area comes out a little smaller
         for (const [width, height] of sizes) {
           for (const forced of ['none', 'active'] as const) {
             const where = `${scale * 100}% ${width}x${height} forced colours ${forced}`;
-            await r.app.evaluate(({ BrowserWindow }, s) => {
+            const actual = await r.app.evaluate(({ BrowserWindow }, s) => {
               const win = BrowserWindow.getAllWindows()[0];
               win?.unmaximize();
               win?.setContentSize(s[0], s[1]);
+              return win?.getContentSize()[0] ?? s[0];
             }, [width, height] as [number, number]);
             await w.emulateMedia({ forcedColors: forced });
-            await w.waitForFunction(([cw, f]) => Math.abs(window.innerWidth - cw) <= 2 && document.documentElement.dataset.contrast === (f === 'active' ? 'high' : 'normal'), [width, forced] as const, { timeout: 10_000 });
+            await w.waitForFunction(([cw, f]) => Math.abs(window.innerWidth - cw) <= 2 && document.documentElement.dataset.contrast === (f === 'active' ? 'high' : 'normal'), [actual, forced] as const, { timeout: 10_000 });
             await w.waitForTimeout(300);
             const l = await layoutOf(w);
             console.log(`TOOLBAR ${where}: ${l.rows} row(s), bar ${Math.round(l.height)}px, ${l.inRow.length} in the row, ${l.inMore.length} in More, page area at ${Math.round(l.pageTop)}px`);

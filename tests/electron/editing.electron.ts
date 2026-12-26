@@ -23,6 +23,7 @@ import { waitForTabCount } from '../browser/harness';
 import { assertValidPdf } from '../support/edit-assertions';
 import { makeFeatureDoc } from '../support/edit-fixtures';
 import { inspect, pageNumbers } from '../support/edit-inspect';
+import { toolbarControl } from '../support/toolbar';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mainEntry = path.join(root, 'dist', 'main', 'main.mjs');
@@ -50,6 +51,9 @@ async function launch(): Promise<{ app: ElectronApplication; window: Page; probl
   const args = [...appUnderTest.entry];
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   if (process.env.PAPERWRIGHT_ELECTRON_NO_SANDBOX === '1' || asRoot) args.unshift('--no-sandbox');
+  // a profile of its own each time: the default profile is shared, and a recovery copy left there by a test that was stopped
+  // shows the recovery dialog over the next run's window (Windows acceptance: every later test of both files then failed)
+  args.unshift(`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'pw-electron-profile-'))}`);
   const app = await electron.launch({ args, executablePath: appUnderTest.executablePath, timeout: 60_000 });
   const window = await app.firstWindow();
   const problems: string[] = [];
