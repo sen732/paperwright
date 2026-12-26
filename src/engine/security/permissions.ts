@@ -37,6 +37,8 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   object: { all: ['modify'] },
   'edit-block': { all: ['modify'] },
   'format-block': { all: ['modify'] },
+  'move-text': { all: ['modify'] },
+  'delete-text': { all: ['modify'] },
   'edit-line': { all: ['modify'] },
   'edit-text': { all: ['modify'] },
   'replace-text': { all: ['modify'] },

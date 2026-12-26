@@ -74,6 +74,37 @@ describe('redaction tools', () => {
     }
   });
 
+  it('an area dragged after an earlier change is marked and applied too', async () => {
+    const { app, page, bridge } = await openEditorApp();
+    try {
+      const file = writeDoc('redact-twice.pdf', await buildPdf([{ content, fonts: [helvetica()] }]));
+      await openOnDisk(page, bridge, [file], 1);
+      await waitForPageRendered(page, 1);
+      await openBar(page);
+      for (const y of [92, 142]) {
+        if ((await button(page, 'Redact area').getAttribute('aria-pressed')) !== 'true') await button(page, 'Redact area').click();
+        await page.waitForSelector('.pw-page-host:not([hidden]) .pw-annotlayer:not(.is-busy)');
+        const rect = (await pageBox(page).boundingBox())!;
+        const s = rect.width / 612;
+        await page.mouse.move(rect.x + 70 * s, rect.y + (y - 14) * s);
+        await page.mouse.down();
+        await page.mouse.move(rect.x + 120 * s, rect.y + (y + 6) * s, { steps: 6 });
+        await page.mouse.up();
+        await page.waitForFunction(() => document.querySelectorAll('.pw-redact-mark').length === 1, undefined, { timeout: 10_000 });
+        await button(page, 'Apply redactions (1)').click();
+        await expectDirty(page, true);
+        await page.waitForFunction(() => document.querySelectorAll('.pw-redact-mark').length === 0);
+      }
+      await button(page, 'Save').click();
+      await expectDirty(page, false);
+      const text = textOf(await onDisk(file));
+      assert.ok(!/Highl|Secon/.test(text), text);
+      assert.deepEqual(app.problems, []);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('Mark text… marks every match, Clear marks drops them, applying removes every match', async () => {
     const { app, page, bridge } = await openEditorApp();
     try {

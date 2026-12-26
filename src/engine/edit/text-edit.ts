@@ -13,6 +13,7 @@ import { writeContentStreams } from './content-write';
 import { visibleBox } from './page-boxes';
 import { blockAlignment, blockIssue, continues, dominantKey, isSmallCap, styleKey, lineText, paragraphText, planBlocks, smallCapsOf, virtualSpaces, type Align } from './text-layout';
 import type { EditWarning } from './types';
+import { marksUnder, readUnderlines } from './underline';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
 
@@ -29,6 +30,8 @@ export interface TextRunInfo {
   quad: Array<[number, number]>;
   /** For each character of `text`, how far along the run (0..1) it ends, worked out from the font's widths; null when the characters do not match the codes one to one. */
   charEnds: number[] | null;
+  /** A line drawn by Paperwright lies under it. */
+  underlined?: boolean;
 }
 
 /**
@@ -76,6 +79,8 @@ export interface TextBlockInfo {
   bold: boolean;
   italic: boolean;
   color: string | null;
+  /** Whether a line drawn by Paperwright lies under all, some or none of the text. */
+  underline: 'none' | 'some' | 'all';
   /** True when the whole paragraph can be re-wrapped; otherwise `reason` says why and its lines are edited one by one. */
   reflowable: boolean;
   reason: string | null;
@@ -202,9 +207,11 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
   const pageHeight = landscape ? crop.x1 - crop.x0 : crop.y1 - crop.y0;
   const frame = { textRotation: ((rotation % 360) + 360) % 360, frameWidth: crop.x1 - crop.x0, frameHeight: crop.y1 - crop.y0 };
   try {
-    const text = readPageText(doc.context, leaf, pageContentStreams(doc.context, leaf));
+    const streams = pageContentStreams(doc.context, leaf);
+    const text = readPageText(doc.context, leaf, streams);
     markProtectedNeighbours(text.runs);
     const lineGroups = groupLines(text.runs);
+    const underlines = readUnderlines(doc.context, streams);
     const blocks = planBlocks(lineGroups);
     const lineInfo = (group: TextRun[], caps: ReturnType<typeof smallCapsOf> = null): TextLineInfo => {
       const rects = group.map((r) => displayRect(doc.context, leaf, rotation, r));
@@ -217,6 +224,12 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       const v0 = Math.min(...upright.map((r) => r.y));
       const frameRect = { x: u0, y: v0, width: Math.max(...upright.map((r) => r.x + r.width)) - u0, height: Math.max(...upright.map((r) => r.y + r.height)) - v0 };
       return { runs: group.map((r) => r.id), texts: group.map((r) => r.text), text: lineText(group, caps), fontSize: (group[0] as TextRun).fontSize, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, frameRect };
+    };
+    const underlineOf = (runs: TextRun[]): TextBlockInfo['underline'] => {
+      if (underlines.length === 0) return 'none';
+      const shown = runs.filter((r) => r.text.trim() !== '');
+      const n = shown.filter((r) => marksUnder(r, underlines).length > 0).length;
+      return n === 0 ? 'none' : n === shown.length ? 'all' : 'some';
     };
     const blockInfo = (block: TextRun[][]): TextBlockInfo => {
       const issue = blockIssue(block, text.runs);
@@ -262,6 +275,7 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
         color: ref.color,
         smallCaps: caps !== null,
         mixedStyles,
+        underline: underlineOf(block.flat()),
         reflowable: issue === null,
         reason: issue,
       };
@@ -271,7 +285,7 @@ export function listPageText(doc: PDFDocument, pageIndex: number, rotation: numb
       pageHeight,
       runs: text.runs
         .filter((r) => r.text.trim().length > 0)
-        .map((r) => ({ id: r.id, text: r.text, editable: r.editable, reason: r.reason, fontName: r.font?.baseFont || r.fontResource, fontSize: r.fontSize, rect: displayRect(doc.context, leaf, rotation, r), quad: r.quad.map(([x, y]) => toDisplay(visibleBox(doc.context, leaf).crop, rotation, x, y)), charEnds: charEndsOf(r) })),
+        .map((r) => ({ id: r.id, text: r.text, editable: r.editable, reason: r.reason, fontName: r.font?.baseFont || r.fontResource, fontSize: r.fontSize, rect: displayRect(doc.context, leaf, rotation, r), quad: r.quad.map(([x, y]) => toDisplay(visibleBox(doc.context, leaf).crop, rotation, x, y)), charEnds: charEndsOf(r), ...(underlines.length > 0 && marksUnder(r, underlines).length > 0 ? { underlined: true } : {}) })),
       lines: lineGroups.map((group) => lineInfo(group)),
       blocks: blocks.map((b) => blockInfo(b)),
       problem: null,
@@ -457,7 +471,7 @@ export class TextEditSession {
    * Makes all the changes, proves that the page reads back with exactly the new text in every changed run (and `added` more
    * text operations), then writes it. Returns the page as read back.
    */
-  commit(planned: PlannedRun[], edits: ByteEdit[], added = 0): PageText {
+  commit(planned: PlannedRun[], edits: ByteEdit[], added = 0, verify?: (check: PageText) => void): PageText {
     const byStream = new Map<number, ByteEdit[]>();
     for (const e of edits) byStream.set(e.streamIndex, [...(byStream.get(e.streamIndex) ?? []), e]);
     const changed = new Map<number, Uint8Array>();
@@ -478,6 +492,7 @@ export class TextEditSession {
       const after = check.runs.find((r) => r.streamIndex === p.run.streamIndex && r.opIndex === p.run.opIndex);
       if (!after || after.text !== p.text) throw refuse('the result did not read back as the new text, so it was not applied');
     }
+    verify?.(check);
     writeContentStreams(this.doc.context, this.leaf, this.streams, changed);
     return check;
   }

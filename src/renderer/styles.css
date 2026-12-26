@@ -295,8 +295,19 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, summary:
 .pw-formatbar button.pw-fmt-italic { font-style: italic; font-weight: 400; }
 .pw-formatbar .pw-fmt-size { width: 56px; height: 24px; border: 1px solid #c7cdd6; border-radius: 4px; font: 13px system-ui, sans-serif; }
 .pw-formatbar .pw-fmt-family { height: 26px; border: 1px solid #c7cdd6; border-radius: 4px; font: 13px system-ui, sans-serif; }
+.pw-formatbar button.pw-fmt-underline { text-decoration: underline; font-weight: 400; }
+.pw-formatbar .pw-fmt-align, .pw-formatbar .pw-fmt-lines { height: 26px; border: 1px solid #c7cdd6; border-radius: 4px; font: 13px system-ui, sans-serif; }
 .pw-formatbar button.pw-fmt-swatch { min-width: 20px; width: 20px; padding: 0; border-radius: 50%; }
 .pw-formatbar button:hover { border-color: #3b82f6; }
+
+/* Move, width and delete handles beside the paragraph editor */
+.pw-placing { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+.pw-placetools { position: absolute; display: flex; gap: 4px; }
+.pw-placetools button { pointer-events: auto; height: 24px; padding: 0 8px; border: 1px solid #c7cdd6; border-radius: 4px; background: #f6f7f9; color: #1f2937; font: 13px system-ui, sans-serif; cursor: pointer; }
+.pw-placetools button:hover { border-color: #3b82f6; }
+.pw-placetools .pw-movegrip { cursor: move; touch-action: none; }
+.pw-widthgrip { position: absolute; width: 8px; pointer-events: auto; cursor: ew-resize; touch-action: none; border-radius: 3px; background: #3b82f6; opacity: 0.7; }
+.pw-placeghost { position: absolute; box-sizing: border-box; border: 1px dashed #1d4ed8; background: rgba(59, 130, 246, 0.18); }
 
 /* Add text mode: empty page takes the click that places a new line of text */
 .pw-editlayer.is-adding { pointer-events: auto; cursor: text; }

@@ -14,7 +14,8 @@ import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
 import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
 import { editMixedBlock } from './text-mixed';
-import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, mixable, paragraphText, smallCapsOf, styleKey, wrapParagraph } from './text-layout';
+import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, mixable, paragraphText, smallCapsOf, styleKey, wrapParagraph, type Align } from './text-layout';
+import { marksUnder, readUnderlines } from './underline';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -46,6 +47,10 @@ export interface FormatRequest {
   family?: 'helvetica' | 'times' | 'courier';
   lineSpacing?: number;
   charSpacing?: number;
+  underline?: boolean;
+  align?: Align;
+  /** The width to wrap the paragraph to, points. */
+  width?: number;
 }
 
 /** Changes the colour, weight or slant of part of a paragraph, keeping its text and everything around it. */
@@ -69,8 +74,8 @@ export function formatBlockText(doc: PDFDocument, leaf: PDFDict, request: Format
   if (smallCapsOf(runs) !== null) throw refuse('small capitals cannot be restyled yet');
   if (!mixable(runs) && new Set(runs.map((r) => styleKey(r))).size > 1) throw refuse('the paragraph mixes sizes or colour kinds that cannot be restyled safely');
   if (!mixable(runs)) throw refuse('its text uses a font defined inside the page or a colour that is not a plain RGB, grey or CMYK colour, so it cannot be restyled safely');
-  const { from, to, color, bold, italic, size, family, lineSpacing, charSpacing } = request;
-  return editMixedBlock(doc, leaf, { text: '', format: { from, to, ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}), ...(size !== undefined ? { size } : {}), ...(family !== undefined ? { family } : {}), ...(lineSpacing !== undefined ? { lineSpacing } : {}), ...(charSpacing !== undefined ? { charSpacing } : {}) } }, session, block);
+  const { from, to, color, bold, italic, size, family, lineSpacing, charSpacing, underline, align, width } = request;
+  return editMixedBlock(doc, leaf, { text: '', format: { from, to, ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}), ...(size !== undefined ? { size } : {}), ...(family !== undefined ? { family } : {}), ...(lineSpacing !== undefined ? { lineSpacing } : {}), ...(charSpacing !== undefined ? { charSpacing } : {}), ...(underline !== undefined ? { underline } : {}), ...(align !== undefined ? { align } : {}), ...(width !== undefined ? { width } : {}) } }, session, block);
 }
 
 export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEditRequest): { warnings: EditWarning[] } {
@@ -98,7 +103,10 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
 
   const runs = block.flat();
   // Typefaces or colours that differ inside the paragraph (a bold word): every character keeps its own style.
-  if (new Set(runs.map((r) => styleKey(r))).size > 1 && smallCapsOf(runs) === null) {
+  // Underlined words too: the line under them is drawn again where they end up.
+  const marks = readUnderlines(ctx, streams);
+  const hasUnderline = marks.length > 0 && mixable(runs) && runs.some((r) => marksUnder(r, marks).length > 0);
+  if ((new Set(runs.map((r) => styleKey(r))).size > 1 || hasUnderline) && smallCapsOf(runs) === null) {
     return editMixedBlock(doc, leaf, { text: request.text, ...(request.mergeAt !== undefined ? { mergeAt: request.mergeAt } : {}) }, session, block);
   }
   // Small capitals: capitals at full size, the other letters as smaller capitals. The text is handled as typed (small letters in

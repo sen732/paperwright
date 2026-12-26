@@ -15,8 +15,9 @@ import { loadFont, type TextFont } from '../content/fonts';
 import { multiply, type TextRun } from '../content/text-runs';
 import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
+import { afterTextObject, marksUnder, readUnderlines, underlineContent, type UnderlineBar } from './underline';
 import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
-import { blockAlignment, dominantKey, lineRight, paragraphText, styleKey, virtualSpaces } from './text-layout';
+import { blockAlignment, dominantKey, lineRight, paragraphText, styleKey, virtualSpaces, type Align } from './text-layout';
 import type { EditWarning } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
@@ -34,6 +35,8 @@ interface Style {
   colour: string;
   /** What a run in this style reads back as: the font object (or resource), the colour and the size. */
   key: string;
+  /** Underlined: a bar is drawn below the text (see underline.ts). */
+  underline: boolean;
 }
 const styleKeyOf = (font: TextFont, resource: string, colour: string, size: number): string => `${font.ref ?? resource}|${colour}|${fmt(size)}`;
 interface Char {
@@ -100,6 +103,12 @@ export interface FormatChange {
   lineSpacing?: number;
   /** The space added after every character (the text state's Tc), in points of text space (-5 to 50), for the whole paragraph. */
   charSpacing?: number;
+  /** Draws or removes a line under the characters. */
+  underline?: boolean;
+  /** How the paragraph lines up, for the whole paragraph. */
+  align?: Align;
+  /** The width the paragraph is wrapped to, in the page's own units, measured from its left edge. */
+  width?: number;
 }
 
 export interface MixedRequest {
@@ -198,20 +207,25 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   const ctx = doc.context;
   const page = session.page;
   const streams = session.streams;
-  if (!request.format && (request.mergeAt !== undefined || /\n/.test(request.text))) throw refuse('this paragraph mixes fonts or colours, and splitting or joining such a paragraph is not supported yet');
+  if (!request.format && (request.mergeAt !== undefined || /\n/.test(request.text))) throw refuse('this paragraph mixes fonts or colours or has underlined words, and splitting or joining such a paragraph is not supported yet');
   const runs = block.flat();
 
-  // Styles: one per distinct typeface and colour.
+  // Underlines drawn under this paragraph earlier: they are taken away and drawn again under the text as it ends up.
+  const allMarks = readUnderlines(ctx, streams);
+  const underlined = new Map<TextRun, boolean>(runs.map((r) => [r, marksUnder(r, allMarks).length > 0]));
+  const oldMarks = [...new Set(runs.flatMap((r) => marksUnder(r, allMarks)))];
+
+  // Styles: one per distinct typeface, colour and underlining.
   const styles: Style[] = [];
   const idOf = new Map<string, number>();
   for (const r of runs) {
-    const key = styleKey(r);
+    const key = `${styleKey(r)}|${underlined.get(r) === true}`;
     if (idOf.has(key)) continue;
     idOf.set(key, styles.length);
     const colour = r.style.split('|')[2] ?? '';
-    styles.push({ id: styles.length, font: r.font, resource: r.fontResource, size: r.fontSize, fill: fillOperator(r), colour, key: styleKeyOf(r.font, r.fontResource, colour, r.fontSize) });
+    styles.push({ id: styles.length, font: r.font, resource: r.fontResource, size: r.fontSize, fill: fillOperator(r), colour, key: styleKeyOf(r.font, r.fontResource, colour, r.fontSize), underline: underlined.get(r) === true });
   }
-  const styleOf = (r: TextRun): number => idOf.get(styleKey(r)) as number;
+  const styleOf = (r: TextRun): number => idOf.get(`${styleKey(r)}|${underlined.get(r) === true}`) as number;
   const mainKey = dominantKey(runs) as string;
   const reference = runs.find((r) => styleKey(r) === mainKey) as TextRun;
   const scale = Math.abs(reference.matrix[0]);
@@ -290,32 +304,36 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   const change = request.format;
   if (change) {
     if (!(change.from >= 0 && change.to > change.from && change.to <= newText.length)) throw refuse('nothing is selected to format');
-    if (change.color === undefined && change.bold === undefined && change.italic === undefined && change.size === undefined && change.family === undefined && change.lineSpacing === undefined && change.charSpacing === undefined) throw refuse('no formatting was asked for');
+    if (change.color === undefined && change.bold === undefined && change.italic === undefined && change.size === undefined && change.family === undefined && change.lineSpacing === undefined && change.charSpacing === undefined && change.underline === undefined && change.align === undefined && change.width === undefined) throw refuse('no formatting was asked for');
     if (change.size !== undefined && (!Number.isFinite(change.size) || change.size < 1 || change.size > 400)) throw refuse('the size must be between 1 and 400 points');
     if (change.lineSpacing !== undefined && !(Number.isFinite(change.lineSpacing) && change.lineSpacing >= 0.5 && change.lineSpacing <= 4)) throw refuse('the line spacing must be between 0.5 and 4 times the present spacing');
     if (change.charSpacing !== undefined && !(Number.isFinite(change.charSpacing) && change.charSpacing >= -5 && change.charSpacing <= 50)) throw refuse('the character spacing must be between -5 and 50 points');
     if (change.size !== undefined || change.lineSpacing !== undefined || change.charSpacing !== undefined) {
       for (let j = 0; j < newText.length; j++) if (newText[j] !== ' ' && !(j >= change.from && j < change.to)) throw refuse('size, line spacing and character spacing apply to the whole paragraph (a paragraph that mixes them cannot be edited afterwards); select nothing to change all of it');
     }
+    if (change.align !== undefined && !['left', 'center', 'right', 'justify'].includes(change.align)) throw refuse('that alignment is not known');
+    if (change.width !== undefined && !(Number.isFinite(change.width) && change.width > 0 && change.width <= 14400)) throw refuse('the width must be between 0 and 14400 points');
     const channel = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
     const derived = new Map<string, number>();
-    const derive = (id: number): number => {
+    /** `bare` changes only the underline (a space keeps its own font, which may be the only one that has a space). */
+    const derive = (id: number, bare: boolean): number => {
       const base = styles[id] as Style;
-      const cacheKey = String(id);
+      const cacheKey = `${id}|${bare}`;
       const known = derived.get(cacheKey);
       if (known !== undefined) return known;
       let font = base.font;
       let resource = base.resource;
       const wantBold = change.bold ?? isBoldFont(base.font);
       const wantItalic = change.italic ?? isItalicFont(base.font);
-      if (change.family !== undefined) ({ font, resource } = familyFont(doc, leaf, change.family, wantBold, wantItalic));
+      if (bare) void 0;
+      else if (change.family !== undefined) ({ font, resource } = familyFont(doc, leaf, change.family, wantBold, wantItalic));
       else if (change.bold !== undefined || change.italic !== undefined) ({ font, resource } = variantFont(doc, leaf, base.font, base.resource, wantBold, wantItalic));
-      const fillWords = change.color ? ['rg', fmt(channel(change.color.r)), fmt(channel(change.color.g)), fmt(channel(change.color.b))] : null;
+      const fillWords = change.color && !(bare && change.underline === undefined) ? ['rg', fmt(channel(change.color.r)), fmt(channel(change.color.g)), fmt(channel(change.color.b))] : null;
       const fill = fillWords ? `${fillWords.slice(1).join(' ')} rg` : base.fill;
       const colour = fillWords ? fillWords.join(' ') : base.colour;
       const size = change.size ?? base.size;
-      const next: Style = { id: styles.length, font, resource, size, fill, colour, key: styleKeyOf(font, resource, colour, size) };
-      const same = styles.find((x) => x.key === next.key && x.resource === next.resource && x.fill === next.fill);
+      const next: Style = { id: styles.length, font, resource, size, fill, colour, key: styleKeyOf(font, resource, colour, size), underline: change.underline ?? base.underline };
+      const same = styles.find((x) => x.key === next.key && x.resource === next.resource && x.fill === next.fill && x.underline === next.underline);
       if (same) {
         derived.set(cacheKey, same.id);
         return same.id;
@@ -325,8 +343,9 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
       return next.id;
     };
     for (let j = change.from; j < change.to; j++) {
-      if (newText[j] === ' ' && change.size === undefined) continue;
-      newStyle[j] = derive(newStyle[j] as number);
+      const space = newText[j] === ' ' && change.size === undefined;
+      if (space && change.underline === undefined) continue;
+      newStyle[j] = derive(newStyle[j] as number, space);
     }
   }
 
@@ -357,8 +376,8 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   // Geometry, as for an ordinary paragraph.
   const first = block[0] as TextRun[];
   const last = block[block.length - 1] as TextRun[];
-  const firstLeft = (first[0] as TextRun).matrix[4];
-  const bodyLeft = block.length > 1 ? (block[1] as TextRun[])[0]!.matrix[4] : firstLeft;
+  let firstLeft = (first[0] as TextRun).matrix[4];
+  let bodyLeft = block.length > 1 ? (block[1] as TextRun[])[0]!.matrix[4] : firstLeft;
   const lastBaseline = (last[0] as TextRun).matrix[5];
   const leading = block.length > 1 ? (first[0] as TextRun).matrix[5] - (block[1] as TextRun[])[0]!.matrix[5] : 1.2 * unit;
   const blockRight = Math.max(...block.map((l) => lineRight(l)));
@@ -379,12 +398,32 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   const obstacles = [...others.map((r) => r.box), ...objects];
   const overlaps = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
-  const align = blockAlignment(block, crop);
+  const oldAlign = blockAlignment(block, crop);
+  const align = change?.align ?? oldAlign;
+  /** The paragraph gets a new alignment or width: every line is placed again. */
+  const relaid = change?.align !== undefined || change?.width !== undefined;
   const leftMost = Math.min(...block.map((l) => (l[0] as TextRun).matrix[4]));
-  const centre = (leftMost + blockRight) / 2;
+  let centre = (leftMost + blockRight) / 2;
   let right = blockRight;
   let edge = bodyLeft;
-  if (align === 'center') {
+  if (relaid) {
+    // The column the paragraph is set in: its own box or, for a single line that gets an alignment, the text column of the page.
+    let left = Math.min(leftMost, bodyLeft);
+    if (block.length === 1 && change?.width === undefined) {
+      const margin = Math.min(72, 0.1 * (crop.x1 - crop.x0));
+      left = Math.min(left, ...others.map((r) => r.box.x0).filter((x) => x >= crop.x0 + 0.5 * margin), Math.max(crop.x0 + margin, 0));
+      right = Math.max(blockRight, ...others.map((r) => r.box.x1).filter((x) => x <= crop.x1 - 0.5 * margin), crop.x1 - margin);
+    }
+    if (change?.width !== undefined) right = left + change.width;
+    // An indented first line stays indented while the text stays on its left edge.
+    const indent = (oldAlign === 'left' || oldAlign === 'justify') && block.length > 1 ? firstLeft - bodyLeft : 0;
+    bodyLeft = left;
+    firstLeft = left + (align === 'left' || align === 'justify' ? Math.max(0, indent) : 0);
+    edge = left;
+    centre = (left + right) / 2;
+    if (right - left < unit) throw refuse('the paragraph would be narrower than one letter');
+    if (left < crop.x0 - 0.5 || right > crop.x1 + 0.5) throw refuse('the paragraph would run off the page');
+  } else if (align === 'center') {
     const half = block.length === 1 ? Math.max((blockRight - leftMost) / 2, Math.min(centre - crop.x0 - 36, crop.x1 - 36 - centre)) : (blockRight - leftMost) / 2;
     right = centre + half;
     edge = centre - half;
@@ -461,8 +500,8 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     const box = { x0: centred ? edge : bodyLeft, x1: right, y0: base + descent * Math.max(1, sizeRatio), y1: base + ascent * Math.max(1, sizeRatio) };
     return !obstacles.some((o) => overlaps(o, box)) && box.y0 >= crop.y0;
   };
-  for (let i = sizeRatio !== 1 ? 1 : block.length; i < newLines.length; i++) {
-    if (!clearLine(i)) throw refuse(sizeRatio !== 1 ? 'with the new size the lines would run into other content or off the page, and nothing else is moved' : `the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved`);
+  for (let i = change?.width !== undefined ? 0 : sizeRatio !== 1 ? 1 : block.length; i < newLines.length; i++) {
+    if (!clearLine(i)) throw refuse(change?.width !== undefined ? 'at that width the lines would run into other content or off the page, and nothing else is moved' : sizeRatio !== 1 ? 'with the new size the lines would run into other content or off the page, and nothing else is moved' : `the new text needs ${extra} more line${extra === 1 ? '' : 's'} but the space below the paragraph is used by other content or the page edge, and nothing else is moved`);
   }
   const lastRun = runs[runs.length - 1] as TextRun;
   const inverse = invert(lastRun.ctm);
@@ -476,9 +515,10 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     return out;
   });
   let firstChanged = 0;
-  while (sizeRatio === 1 && tcUsed === tc && firstChanged < block.length && firstChanged < newLines.length && oldStyled[firstChanged] === newStyled[firstChanged]) firstChanged++;
+  while (!relaid && sizeRatio === 1 && tcUsed === tc && firstChanged < block.length && firstChanged < newLines.length && oldStyled[firstChanged] === newStyled[firstChanged]) firstChanged++;
 
   let operations = 0;
+  const bars: UnderlineBar[] = [];
   const placed = (i: number): string => {
     if (!inverse) throw refuse('the position of the text on the page cannot be worked out');
     const range = lineRanges[i] as [number, number];
@@ -500,8 +540,13 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
       else pieces.push({ style: newStyle[j] as number, from: j, to: j + 1 });
     }
     let fill = '';
+    let penX = x;
     const parts = pieces.map((p) => {
       const st = styles[p.style] as Style;
+      let pieceWidth = 0;
+      for (let j = p.from; j < p.to; j++) pieceWidth += widthAt(j) + (newText[j] === ' ' ? spread : 0);
+      if (st.underline) addBar({ x: penX, baseline: grid(i), width: pieceWidth, em: st.size * scale, fill: st.fill });
+      penX += pieceWidth;
       let head = `${nameOf(st.resource)} ${fmt(st.size)} Tf`;
       if (st.fill !== fill) {
         head += ` ${st.fill}`;
@@ -526,6 +571,13 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     return `\n${tm.map(fmt).join(' ')} Tm${tcUsed !== tc ? ` ${fmt(tcUsed)} Tc` : ''} ${parts.join(' ')}`;
   };
 
+  /** Bars that touch in one colour and size become one. */
+  function addBar(bar: UnderlineBar): void {
+    const previous = bars[bars.length - 1];
+    if (previous && previous.fill === bar.fill && previous.em === bar.em && previous.baseline === bar.baseline && Math.abs(previous.x + previous.width - bar.x) < 0.01) previous.width += bar.width;
+    else bars.push({ ...bar });
+  }
+
   // Old lines from the first changed one are emptied; every line from there on is written again below the paragraph's last run.
   const planned: Array<{ run: TextRun; text: string }> = [];
   const edits: ByteEdit[] = [];
@@ -546,6 +598,15 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     // The text state and the fill colour are put back as they were after the paragraph.
     insert += `\n${lastRun.tlmAfter.map(fmt).join(' ')} Tm ${nameOf(lastRun.fontResource)} ${fmt(lastRun.fontSize)} Tf ${fillOperator(lastRun)}${tcUsed !== tc ? ` ${fmt(tc)} Tc` : ''}`;
     edits.push({ streamIndex: lastRun.streamIndex, s: op.e, e: op.e, text: insert });
+  }
+  // Underlines: the old ones under the rewritten lines go, the new ones are drawn just after the text object.
+  const rewritten = new Set(block.slice(firstChanged).flat());
+  for (const m of oldMarks) if ([...rewritten].some((r) => marksUnder(r, [m]).length > 0)) edits.push({ streamIndex: m.streamIndex, s: m.s, e: m.e, text: '' });
+  if (bars.length > 0) {
+    const at = afterTextObject(session.ops(lastRun.streamIndex), lastRun.opIndex);
+    const drawn = at < 0 ? null : underlineContent(bars, lastRun.ctm);
+    if (drawn === null) throw refuse('the place for the underline in the page cannot be worked out');
+    edits.push({ streamIndex: lastRun.streamIndex, s: at, e: at, text: drawn });
   }
 
   const after = session.commit(planned, edits, operations);

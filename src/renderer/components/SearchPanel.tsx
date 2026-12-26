@@ -21,7 +21,7 @@ export interface SearchRequest {
 export interface SearchPanelProps {
   hidden: boolean;
   sources: SearchSourceSet;
-  inputRef: React.RefObject<HTMLInputElement>;
+  inputRef: React.RefObject<HTMLInputElement | null>;
   run(request: SearchRequest, signal: AbortSignal, onDocument: (r: DocumentResult, done: number, total: number) => void): Promise<SearchRun>;
   addFiles(): Promise<string[]>;
   removeExtra(key: string): void;
