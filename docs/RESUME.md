@@ -559,3 +559,15 @@ app, recheck of the 12 earlier Windows defects on this version.
   - batch-ui pressed Cancel after the batch had already finished.
 - Full headless suite at bf5fbcf: 1536 of 1540 (it was 1395 of 1522 at 6f07729). The 3 failures are listed in
   WINDOWS-VERIFICATION.md 1a. optimize-ui is still an open intermittent with no cause found.
+- **Real-app suite 64 of 64 (98bca9c, Windows, automated).** The earlier failures were all in the tests:
+  - Two files used the shared default Electron profile, so a recovery copy left by a stopped run covered every later window with
+    the recovery dialog. Each launch now gets its own profile.
+  - Commands that had moved into More… were clicked directly.
+  - The toolbar test asked for a window smaller than the app's minimum.
+  - The offline test passes on Windows with and without the spelling fix: no request was seen at first start without it either.
+    The dictionary download was observed on Linux.
+- **Defect fixed:** Compare's two panes could stop scrolling together. After the dialog placed them (going to a difference, and
+  after a zoom change), a time-based guard ignored scroll events for 50 ms, including the user's own. Now only the scroll event
+  caused by that placement is ignored. compare-ui failed 4 of 5 runs before the fix and 0 of 8 after.
+  - The real-app compare-windows test has not been rerun since this fix, because the desktop was handed to the installer work.
+- Full headless suite at 98bca9c: 1538 of 1540. The one failure was the Compare defect above; the skip is POSIX-only.

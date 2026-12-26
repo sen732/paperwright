@@ -103,7 +103,10 @@ export function CompareDialog(props: {
   const [saved, setSaved] = useState<string[]>([]);
   const refA = useRef<HTMLDivElement>(null);
   const refB = useRef<HTMLDivElement>(null);
-  const syncing = useRef(false);
+  // Where the dialog itself last put each pane (going to a difference places the panes apart on purpose): the scroll event
+  // that placement causes is not passed on to the other pane, and nothing else is ignored. A time-based guard here used to
+  // drop the user's own scrolling for a moment after each placement, and the panes then stayed out of step (Windows acceptance).
+  const placed = useRef(new Map<HTMLDivElement, { top: number; left: number }>());
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(
@@ -170,11 +173,10 @@ export function CompareDialog(props: {
     const place = (el: HTMLDivElement | null, r: Box | undefined): void => {
       if (!el || !r) return;
       el.scrollTo({ top: Math.max(0, r.y * k - el.clientHeight / 3), left: Math.max(0, r.x * k - el.clientWidth / 4) });
+      placed.current.set(el, { top: el.scrollTop, left: el.scrollLeft });
     };
-    syncing.current = true;
     place(refA.current, c.rectsA[0] ?? c.rectsB[0]);
     place(refB.current, c.rectsB[0] ?? c.rectsA[0]);
-    setTimeout(() => (syncing.current = false), 50);
   };
   useEffect(() => {
     const c = result && selected !== null ? result.changes[selected] : undefined;
@@ -183,14 +185,16 @@ export function CompareDialog(props: {
   }, [selected, drawing]);
 
   const onScroll = (from: 'a' | 'b'): void => {
-    if (!sync || syncing.current) return;
     const src = from === 'a' ? refA.current : refB.current;
     const dst = from === 'a' ? refB.current : refA.current;
     if (!src || !dst) return;
-    syncing.current = true;
-    dst.scrollTop = src.scrollTop;
-    dst.scrollLeft = src.scrollLeft;
-    requestAnimationFrame(() => (syncing.current = false));
+    const mine = placed.current.get(src);
+    placed.current.delete(src);
+    if (mine && Math.abs(mine.top - src.scrollTop) < 1 && Math.abs(mine.left - src.scrollLeft) < 1) return;
+    if (!sync) return;
+    // the other pane's own scroll event then finds both panes level and stops there
+    if (Math.abs(dst.scrollTop - src.scrollTop) >= 1) dst.scrollTop = src.scrollTop;
+    if (Math.abs(dst.scrollLeft - src.scrollLeft) >= 1) dst.scrollLeft = src.scrollLeft;
   };
 
   const marksFor = (side: 'a' | 'b'): Mark[] => {
