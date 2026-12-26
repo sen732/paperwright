@@ -56,6 +56,7 @@ before(() => {
   write(path.join(root, 'node_modules', 'react', 'LICENSE'), 'react licence');
   write(path.join(root, 'packaging', 'windows', 'ocr-licences', 'README.txt'), 'ocr notices');
   write(path.join(root, 'docs', 'THIRD-PARTY.md'), 'third party');
+  write(path.join(root, 'THIRD-PARTY-LICENSES.txt'), 'all texts');
   write(path.join(root, 'native', 'pw-replace', 'LICENSING.md'), 'helper licence notes');
   write(path.join(electronDist, 'electron.exe'), 'ELECTRON');
   write(path.join(electronDist, 'electron_wer.dll'), 'WER');
@@ -89,7 +90,7 @@ describe('Windows package assembly', () => {
     for (const f of ['dist/main/main.mjs', 'dist/preload/preload.cjs', 'dist/renderer/index.html']) assert.ok(fs.existsSync(path.join(out, 'resources', 'app', f)), f);
     assert.ok(fs.existsSync(path.join(out, 'resources', 'native', 'pw-replace.exe')));
     assert.ok(fs.existsSync(path.join(out, 'resources', 'native', 'pw-replace.exe.sha256')));
-    for (const f of ['electron-LICENSE.txt', 'chromium-LICENSES.html', 'THIRD-PARTY.md', 'pw-replace-LICENSING.md']) assert.ok(fs.existsSync(path.join(out, 'LICENSES', f)), f);
+    for (const f of ['electron-LICENSE.txt', 'chromium-LICENSES.html', 'THIRD-PARTY.md', 'THIRD-PARTY-LICENSES.txt', 'pw-replace-LICENSING.md']) assert.ok(fs.existsSync(path.join(out, 'LICENSES', f)), f);
     assert.match(r.helperSha256, /^[0-9a-f]{64}$/);
     assert.equal(fs.readFileSync(path.join(out, 'Paperwright_wer.dll'), 'utf8'), 'WER', 'the crash helper is named after the program, or Windows does not load it');
     assert.equal(fs.existsSync(path.join(out, 'electron_wer.dll')), false);

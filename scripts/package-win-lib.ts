@@ -166,6 +166,7 @@ export function assemblePackage(input: PackageInput): PackageResult {
     [path.join(electronDist, 'LICENSE'), 'electron-LICENSE.txt'],
     [path.join(electronDist, 'LICENSES.chromium.html'), 'chromium-LICENSES.html'],
     [path.join(root, 'docs', 'THIRD-PARTY.md'), 'THIRD-PARTY.md'],
+    [path.join(root, 'THIRD-PARTY-LICENSES.txt'), 'THIRD-PARTY-LICENSES.txt'],
     [path.join(root, 'native', 'pw-replace', 'LICENSING.md'), 'pw-replace-LICENSING.md'],
   ] as const) {
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(licenses, to));
