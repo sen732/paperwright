@@ -135,6 +135,10 @@ function hardenWebContents(): void {
     callback(false),
   );
   session.defaultSession.setPermissionCheckHandler(() => false);
+  // Electron otherwise fetches a spelling dictionary from a Google server at every first start, even though no page uses the spelling
+  // checker (`spellcheck: false` in the window preferences does not stop it). Paperwright makes no network requests.
+  session.defaultSession.setSpellCheckerEnabled(false);
+  session.defaultSession.setSpellCheckerLanguages([]);
 }
 
 function createWindow(): void {

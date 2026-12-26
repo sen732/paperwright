@@ -134,8 +134,22 @@ describe('batch, in the application', () => {
       assert.equal(doc.getPage(29).getRotation().angle, 90);
 
       // cancel: start again and cancel straight away; no file is reported done after the cancel and nothing is half-finished
-      await dialog.getByTestId('batch-run').click();
-      await dialog.getByTestId('batch-cancel').click();
+      // Run and Cancel are pressed from inside the page, Cancel as soon as it appears: Playwright's own checks before a click take
+      // longer than this batch needs on a fast Windows PC, so its Cancel button was already gone again (Windows acceptance).
+      const cancelled = await page.evaluate(async () => {
+        const q = (id: string) => document.querySelector<HTMLButtonElement>(`[data-testid="batch-dialog"] [data-testid="${id}"]`);
+        q('batch-run')?.click();
+        for (let i = 0; i < 400; i++) {
+          const c = q('batch-cancel');
+          if (c) {
+            c.click();
+            return true;
+          }
+          await new Promise((r) => setTimeout(r, 5));
+        }
+        return false;
+      });
+      assert.ok(cancelled, 'the Cancel button appeared while the batch ran');
       await dialog.getByTestId('batch-summary').waitFor();
       const text = await dialog.getByTestId('batch-summary').innerText();
       assert.match(text, /cancelled/);
