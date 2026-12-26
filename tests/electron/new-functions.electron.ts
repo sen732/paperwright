@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { makeMultiPagePdf, makeTextPdf } from '../support/fixtures';
+import type { PaperwrightApi } from '../../src/shared/ipc';
 import { button, closeApp, launch, openFile, suite, type Running } from './windows-support';
 
 describe('real Electron: typefaces, folder index, print preview', suite, () => {
@@ -29,7 +30,7 @@ describe('real Electron: typefaces, folder index, print preview', suite, () => {
 
   it('lists the typefaces of this computer and reads one of them', async () => {
     const got = await run.window.evaluate(async () => {
-      const api = window.paperwright!;
+      const api = (window as unknown as { paperwright: PaperwrightApi }).paperwright;
       const fonts = await api.listFonts();
       const id = Object.values(fonts[0]?.ids ?? {})[0];
       const bytes = id ? await api.readFont(id) : null;
