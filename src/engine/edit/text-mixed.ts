@@ -15,10 +15,12 @@ import { loadFont, type TextFont } from '../content/fonts';
 import { multiply, type TextRun } from '../content/text-runs';
 import { hexString } from '../content/tokenizer';
 import { visibleBox } from './page-boxes';
+import { pageResources, subDict, uniqueName } from './stamp';
 import { afterTextObject, marksUnder, readUnderlines, underlineContent, type UnderlineBar } from './underline';
 import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit';
 import { blockAlignment, dominantKey, lineRight, paragraphText, styleKey, virtualSpaces, type Align } from './text-layout';
-import type { EditWarning } from './types';
+import { embedFontFile, embeddedBefore, readFontFile } from './font-file';
+import type { EditWarning, FontFiles } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
 const MAX_NEW_LINES = 200;
@@ -99,6 +101,10 @@ export interface FormatChange {
   size?: number;
   /** Another typeface family: one of the three standard families (not embedded; the characters must exist in it). */
   family?: 'helvetica' | 'times' | 'courier';
+  /** A typeface from font files, put into the document. */
+  fontFiles?: FontFiles;
+  /** For bold and italic: font files of the text's own typeface, used when the document has no such version of it. */
+  variantFiles?: FontFiles;
   /** A multiple of the paragraph's present line spacing (0.5 to 4), for the whole paragraph. */
   lineSpacing?: number;
   /** The space added after every character (the text state's Tc), in points of text space (-5 to 50), for the whole paragraph. */
@@ -171,6 +177,36 @@ function variantFont(doc: PDFDocument, leaf: PDFDict, base: TextFont, baseResour
     return { font: loadFont(ctx, ref), resource: `PWT${n}` };
   }
   throw refuse(`the document has no ${bold ? 'bold ' : ''}${italic ? 'italic ' : ''}${bold || italic ? 'version' : 'regular version'} of the font “${base.baseFont}” to use (a font that is only partly included in the file cannot be styled)`);
+}
+
+/** `variantFont`, and the font files of the same typeface when the document has no such version with the letters of `text`. */
+function variantOrFile(doc: PDFDocument, leaf: PDFDict, base: Style, bold: boolean, italic: boolean, files: FontFiles | undefined, text: string): { font: TextFont; resource: string } {
+  if (!files) return variantFont(doc, leaf, base.font, base.resource, bold, italic);
+  try {
+    const own = variantFont(doc, leaf, base.font, base.resource, bold, italic);
+    if (!('missing' in own.font.encode(text, new Set()))) return own;
+  } catch (e) {
+    if (!(e instanceof PaperwrightError)) throw e;
+  }
+  return fileFont(doc, leaf, files, bold, italic, true, text);
+}
+
+/** A typeface from font files, in the weight and slant asked for, with the letters of `text`: put in earlier, or now. */
+function fileFont(doc: PDFDocument, leaf: PDFDict, files: FontFiles, bold: boolean, italic: boolean, mustMatch: boolean, text: string): { font: TextFont; resource: string } {
+  const ctx = doc.context;
+  const exact = bold && italic ? files.boldItalic : bold ? files.bold : italic ? files.italic : files.regular;
+  if (!exact && mustMatch) throw refuse(`this typeface has no ${bold ? 'bold ' : ''}${italic ? 'italic ' : ''}version on this computer`);
+  const file = exact ?? files.regular ?? files.bold ?? files.italic ?? files.boldItalic;
+  if (!(file instanceof Uint8Array)) throw refuse('no font file was given');
+  const { info } = readFontFile(file);
+  const covers = (f: TextFont): boolean => !('missing' in f.encode(text, new Set()));
+  const known = embeddedBefore(doc, info.postScript).find((ref) => covers(loadFont(ctx, ref)));
+  const ref = known ?? embedFontFile(doc, file, text).ref;
+  const fonts = subDict(ctx, pageResources(ctx, leaf), 'Font');
+  for (const [name, value] of fonts.entries()) if (value === ref) return { font: loadFont(ctx, ref), resource: name.decodeText() };
+  const name = uniqueName(fonts, 'PWT');
+  fonts.set(name, ref);
+  return { font: loadFont(ctx, ref), resource: name.decodeText() };
 }
 
 /** One of the three standard families, in the weight and slant asked for: a font the page already has or the standard font added to the page. */
@@ -304,7 +340,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
   const change = request.format;
   if (change) {
     if (!(change.from >= 0 && change.to > change.from && change.to <= newText.length)) throw refuse('nothing is selected to format');
-    if (change.color === undefined && change.bold === undefined && change.italic === undefined && change.size === undefined && change.family === undefined && change.lineSpacing === undefined && change.charSpacing === undefined && change.underline === undefined && change.align === undefined && change.width === undefined) throw refuse('no formatting was asked for');
+    if (change.color === undefined && change.bold === undefined && change.italic === undefined && change.size === undefined && change.family === undefined && change.fontFiles === undefined && change.lineSpacing === undefined && change.charSpacing === undefined && change.underline === undefined && change.align === undefined && change.width === undefined) throw refuse('no formatting was asked for');
     if (change.size !== undefined && (!Number.isFinite(change.size) || change.size < 1 || change.size > 400)) throw refuse('the size must be between 1 and 400 points');
     if (change.lineSpacing !== undefined && !(Number.isFinite(change.lineSpacing) && change.lineSpacing >= 0.5 && change.lineSpacing <= 4)) throw refuse('the line spacing must be between 0.5 and 4 times the present spacing');
     if (change.charSpacing !== undefined && !(Number.isFinite(change.charSpacing) && change.charSpacing >= -5 && change.charSpacing <= 50)) throw refuse('the character spacing must be between -5 and 50 points');
@@ -314,6 +350,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     if (change.align !== undefined && !['left', 'center', 'right', 'justify'].includes(change.align)) throw refuse('that alignment is not known');
     if (change.width !== undefined && !(Number.isFinite(change.width) && change.width > 0 && change.width <= 14400)) throw refuse('the width must be between 0 and 14400 points');
     const channel = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+    const letters = [...new Set(newText.slice(change.from, change.to))].join('');
     const derived = new Map<string, number>();
     /** `bare` changes only the underline (a space keeps its own font, which may be the only one that has a space). */
     const derive = (id: number, bare: boolean): number => {
@@ -326,8 +363,9 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
       const wantBold = change.bold ?? isBoldFont(base.font);
       const wantItalic = change.italic ?? isItalicFont(base.font);
       if (bare) void 0;
+      else if (change.fontFiles !== undefined) ({ font, resource } = fileFont(doc, leaf, change.fontFiles, wantBold, wantItalic, change.bold === true || change.italic === true, letters));
       else if (change.family !== undefined) ({ font, resource } = familyFont(doc, leaf, change.family, wantBold, wantItalic));
-      else if (change.bold !== undefined || change.italic !== undefined) ({ font, resource } = variantFont(doc, leaf, base.font, base.resource, wantBold, wantItalic));
+      else if (change.bold !== undefined || change.italic !== undefined) ({ font, resource } = variantOrFile(doc, leaf, base, wantBold, wantItalic, change.variantFiles, letters));
       const fillWords = change.color && !(bare && change.underline === undefined) ? ['rg', fmt(channel(change.color.r)), fmt(channel(change.color.g)), fmt(channel(change.color.b))] : null;
       const fill = fillWords ? `${fillWords.slice(1).join(' ')} rg` : base.fill;
       const colour = fillWords ? fillWords.join(' ') : base.colour;
@@ -343,7 +381,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
       return next.id;
     };
     for (let j = change.from; j < change.to; j++) {
-      const space = newText[j] === ' ' && change.size === undefined;
+      const space = newText[j] === ' ' && change.size === undefined && change.fontFiles === undefined;
       if (space && change.underline === undefined) continue;
       newStyle[j] = derive(newStyle[j] as number, space);
     }
@@ -362,7 +400,7 @@ export function editMixedBlock(doc: PDFDocument, leaf: PDFDict, request: MixedRe
     const known = codeCache.get(key);
     if (known !== undefined) return known;
     const encoded = st.font.encode(ch, used(st.font));
-    if ('missing' in encoded) throw refuse(`the font “${st.font.baseFont || st.resource}” does not have the character “${ch}”${st.font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`);
+    if ('missing' in encoded) throw refuse(`the font “${st.font.baseFont || st.resource}” does not have the character “${ch}”${st.font.subset ? ' (this PDF keeps only the letters it uses from the font; choosing another typeface for the text first makes them available)' : ''}`);
     if (encoded.codes.length !== 1) throw refuse(`the character “${ch}” is not written as one character in this font`);
     codeCache.set(key, encoded.codes[0] as number);
     return encoded.codes[0] as number;

@@ -4,8 +4,9 @@
  * content is never rewritten: it is isolated between `q` and `Q` and the stamp is a separate stream before or after it.
  */
 
-import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts, type PDFContext, type PDFFont, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFontEmbedder, StandardFonts, type PDFContext, type PDFObject, type PDFRef } from 'pdf-lib';
 import { PaperwrightError } from '../../shared/errors';
+import { embedFontFile, readFontFile } from './font-file';
 import { N, dictOf, items } from './pdf-objects';
 import { visibleBox } from './page-boxes';
 import type { StampSpec } from './types';
@@ -119,30 +120,75 @@ function toUser(box: { x0: number; y0: number; x1: number; y1: number }, rotatio
   }
 }
 
-export interface StampContext {
-  doc: PDFDocument;
-  fonts: Map<string, PDFFont>;
+/** What setting a line of text needs: a standard typeface or one from a font file. */
+export interface StampFont {
+  ref: PDFRef;
+  /** The text as an operand of `Tj`. */
+  encode(text: string): string;
+  width(text: string, size: number): number;
 }
 
-export async function loadStampFont(sc: StampContext, spec: StampSpec): Promise<PDFFont> {
+export interface StampContext {
+  doc: PDFDocument;
+  fonts: Map<string, StampFont>;
+}
+
+/** Everything a line can show, apart from the page numbers and dates written with digits and Latin letters. */
+const shownText = (spec: StampSpec): string => `${spec.text}${spec.batesPrefix}${spec.batesSuffix}${spec.date}`;
+
+function fontFromFile(sc: StampContext, file: Uint8Array, text: string): StampFont {
+  // digits and Roman numerals are in every font put in, so the text with its places and marks has all the letters needed
+  const cacheKey = `${readFontFile(file).info.postScript}/${text}`;
+  const known = sc.fonts.get(cacheKey);
+  if (known) return known;
+  const made = embedFontFile(sc.doc, file, text);
+  const font: StampFont = { ref: made.ref, encode: made.encode, width: (t, size) => (made.width(t) * size) / 1000 };
+  sc.fonts.set(cacheKey, font);
+  return font;
+}
+
+export async function loadStampFont(sc: StampContext, spec: StampSpec): Promise<StampFont> {
+  if (spec.fontFiles) {
+    const f = spec.fontFiles;
+    const exact = spec.bold && spec.italic ? f.boldItalic : spec.bold ? f.bold : spec.italic ? f.italic : f.regular;
+    if (!exact) throw fail(`this typeface has no ${spec.bold ? 'bold ' : ''}${spec.italic ? 'italic ' : ''}${spec.bold || spec.italic ? '' : 'regular '}version on this computer`);
+    return fontFromFile(sc, exact, shownText(spec));
+  }
   const key = `${spec.font}/${spec.bold}/${spec.italic}`;
   const cached = sc.fonts.get(key);
-  if (cached) return cached;
+  if (cached && !spec.fontFallbacks?.length) return cached;
   const family = FONTS[spec.font];
   if (!family) throw fail('that font is not available');
-  const font = await sc.doc.embedFont(family[(spec.bold ? 1 : 0) + (spec.italic ? 2 : 0)] as StandardFonts, { subset: false });
+  const name = family[(spec.bold ? 1 : 0) + (spec.italic ? 2 : 0)] as StandardFonts;
+  if (spec.fontFallbacks?.length) {
+    try {
+      StandardFontEmbedder.for(name as unknown as Parameters<typeof StandardFontEmbedder.for>[0]).encodeText(shownText(spec));
+    } catch {
+      let problem: unknown;
+      for (const file of spec.fontFallbacks) {
+        try {
+          return fontFromFile(sc, file, shownText(spec));
+        } catch (e) {
+          problem ??= e;
+        }
+      }
+      throw problem;
+    }
+  }
+  const embedded = await sc.doc.embedFont(name, { subset: false });
+  const font: StampFont = { ref: embedded.ref, encode: (t) => embedded.encodeText(t).toString(), width: (t, size) => embedded.widthOfTextAtSize(t, size) };
   sc.fonts.set(key, font);
   return font;
 }
 
-export function stampPage(sc: StampContext, font: PDFFont, page: PDFDict, rotation: number, spec: StampSpec, index: number, total: number): void {
+export function stampPage(sc: StampContext, font: StampFont, page: PDFDict, rotation: number, spec: StampSpec, index: number, total: number): void {
   const ctx = sc.doc.context;
   const text = expandTokens(spec, index, total);
   let width: number;
   let encoded: string;
   try {
-    encoded = font.encodeText(text).toString();
-    width = font.widthOfTextAtSize(text, spec.size);
+    encoded = font.encode(text);
+    width = font.width(text, spec.size);
   } catch {
     throw fail('it has characters the built-in fonts cannot show (they cover Western European languages)');
   }

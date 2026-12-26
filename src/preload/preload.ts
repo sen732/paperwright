@@ -9,7 +9,7 @@
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC_CHANNELS, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, isPreferences, isRecentList, isRecoverableList, isRecoveredFile, isPdfFileResult, isPrintResult, type PaperwrightApi } from '../shared/ipc';
+import { IPC_CHANNELS, isConvertResponse, isConvertStatus, isPickedConvertFiles, isOcrResponse, isOcrStatus, isExportPartsResult, isPickedDataFile, isExportResult, isOpenPdfFilesResult, isPickedPdf, isSaveResult, isPreferences, isRecentList, isRecoverableList, isRecoveredFile, isPdfFileResult, isPrintResult, isInstalledFontList, type PaperwrightApi } from '../shared/ipc';
 
 const api: PaperwrightApi = {
   async openPdfFiles() {
@@ -164,6 +164,16 @@ const api: PaperwrightApi = {
   async print(request) {
     const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.print, request);
     if (!isPrintResult(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async listFonts() {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.listFonts);
+    if (!isInstalledFontList(r)) throw new Error('The main process returned an invalid response.');
+    return r;
+  },
+  async readFont(id) {
+    const r: unknown = await ipcRenderer.invoke(IPC_CHANNELS.readFont, id);
+    if (r !== null && !(r instanceof Uint8Array)) throw new Error('The main process returned an invalid response.');
     return r;
   },
 };

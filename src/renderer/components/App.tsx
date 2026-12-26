@@ -50,6 +50,7 @@ import { batesBatch, batesIndexCsv, simpleBatch, type EditOperation } from '../.
 import { PdfaDialog } from './PdfaDialog';
 import { ColourDialog } from './ColourDialog';
 import { TransparencyDialog } from './TransparencyDialog';
+import { familyFiles, familyOfFont, installedFonts, stampWithFonts } from './installed-fonts';
 import { HeaderFooterDialog, HiddenDataDialog, OptimizeDialog, MarkTextDialog, RemoveWatermarkDialog, ReplaceTextDialog, WatermarkDialog } from './StampDialogs';
 import { BookmarksPanel } from './BookmarksPanel';
 import { LinksDialog } from './LinksDialog';
@@ -535,11 +536,26 @@ export function App() {
         } else if (target.kind === 'block') void controller.edit(id, { kind: 'edit-block', page: page - 1, lines: target.block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), text }, () => undefined);
         else void controller.edit(id, { kind: 'edit-line', page: page - 1, runs: target.line.runs, expected: target.line.texts, text }, () => undefined);
       },
-      format: (page, block, from, to, change) => {
+      format: (page, block, from, to, change, fontName) => {
         const { activeId: id } = textCtx.current;
         if (!id) return;
-        void controller.edit(id, { kind: 'format-block', page: page - 1, lines: block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), from, to, ...change }, () => undefined);
+        const { installed, ...rest } = change;
+        const op = { kind: 'format-block' as const, page: page - 1, lines: block.lines.map((l) => ({ runs: l.runs, texts: l.texts })), from, to, ...rest };
+        if (installed !== undefined) {
+          void familyFiles(installed).then((fontFiles) => {
+            if (fontFiles) void controller.edit(id, { ...op, fontFiles }, () => undefined);
+            else store.setNotice(`The typeface “${installed}” could not be read from this computer.`);
+          });
+        } else if (change.bold !== undefined || change.italic !== undefined) {
+          // the document may hold only one version of the typeface: the others can come from this computer
+          void (async () => {
+            const own = fontName === null ? null : await familyOfFont(fontName);
+            const variantFiles = own === null ? null : await familyFiles(own);
+            void controller.edit(id, variantFiles ? { ...op, variantFiles } : op, () => undefined);
+          })();
+        } else void controller.edit(id, op, () => undefined);
       },
+      fonts: async () => (await installedFonts()).map((f) => f.family),
       move: (page, target, dx, dy) => {
         const { activeId: id } = textCtx.current;
         const lines = (target.kind === 'block' ? target.block.lines : [target.line]).map((l) => ({ runs: l.runs, texts: l.texts }));
@@ -559,7 +575,7 @@ export function App() {
         }
         // The click is where the line of text sits: its left edge at the click, its middle half a line above it.
         const spec: StampSpec = { text, font: 'Helvetica', bold: false, italic: false, size: 12, color: { r: 0, g: 0, b: 0 }, opacity: 1, anchor: 'top-left', marginX: Math.max(0, x), marginY: Math.max(0, y - 6), rotation: 0, layer: 'over', pageNumberStart: 1, date: '', batesPrefix: '', batesSuffix: '', batesStart: 1, batesDigits: 6, editable: true };
-        void controller.edit(id, { kind: 'stamp', pages: [page - 1], specs: [spec] }, () => undefined);
+        void stampWithFonts([spec]).then((specs) => controller.edit(id, { kind: 'stamp', pages: [page - 1], specs }, () => undefined));
       },
       note: (message) => store.setNotice(message),
     });
@@ -1729,7 +1745,7 @@ export function App() {
           onCancel={() => setModal(null)}
           onConfirm={(pages, specs) => {
             setModal(null);
-            runEdit({ kind: 'stamp', pages, specs });
+            void stampWithFonts(specs).then((ready) => runEdit({ kind: 'stamp', pages, specs: ready }));
           }}
         />
       )}
@@ -2416,7 +2432,7 @@ export function App() {
           onCancel={() => setModal(null)}
           onConfirm={(pages, specs) => {
             setModal(null);
-            runEdit({ kind: 'stamp', pages, specs });
+            void stampWithFonts(specs).then((ready) => runEdit({ kind: 'stamp', pages, specs: ready }));
           }}
         />
       )}

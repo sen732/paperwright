@@ -189,7 +189,8 @@ export function loadFont(ctx: PDFContext, fontObject: PDFObject | undefined): Te
   if (!font) return dead('the font is missing from the page');
   const subtype = nameOf(ctx, font.get(N('Subtype')))?.decodeText() ?? '';
   const base = nameOf(ctx, font.get(N('BaseFont')))?.decodeText() ?? '';
-  const subset = isSubset(base);
+  // a font this application put in says that every letter of its map is really there, although it has a subset's name
+  const subset = isSubset(base) && !font.has(N('PWLetters'));
   const toUni = (() => {
     const bytes = streamBytes(ctx, font.get(N('ToUnicode')));
     return bytes ? parseToUnicode(bytes) : null;

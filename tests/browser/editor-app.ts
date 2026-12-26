@@ -150,6 +150,8 @@ export async function openEditorApp(options: { deviceScaleFactor?: number; userD
       recoveryOpen: (id) => call('paperwright:recovery-open', [id]),
       recoveryForget: (id) => call('paperwright:recovery-forget', [id]),
       print: (request) => call('paperwright:print', [request]),
+      listFonts: () => call('paperwright:list-fonts', []),
+      readFont: (id) => call('paperwright:read-font', [id]),
     };
   })()`;
   await page.evaluate(shim);

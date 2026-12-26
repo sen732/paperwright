@@ -16,7 +16,7 @@ import { TextEditSession, bytesOf, groupLines, type ByteEdit } from './text-edit
 import { editMixedBlock } from './text-mixed';
 import { blockAlignment, blockIssue, isSmallCap, lineRight, lineText, mixable, paragraphText, smallCapsOf, styleKey, wrapParagraph, type Align } from './text-layout';
 import { marksUnder, readUnderlines } from './underline';
-import type { EditWarning } from './types';
+import type { EditWarning, FontFiles } from './types';
 
 const refuse = (detail: string): PaperwrightError => new PaperwrightError('edit-invalid-selection', `This text cannot be edited: ${detail}.`);
 const MAX_TEXT = 20000;
@@ -45,6 +45,8 @@ export interface FormatRequest {
   italic?: boolean;
   size?: number;
   family?: 'helvetica' | 'times' | 'courier';
+  fontFiles?: FontFiles;
+  variantFiles?: FontFiles;
   lineSpacing?: number;
   charSpacing?: number;
   underline?: boolean;
@@ -74,8 +76,8 @@ export function formatBlockText(doc: PDFDocument, leaf: PDFDict, request: Format
   if (smallCapsOf(runs) !== null) throw refuse('small capitals cannot be restyled yet');
   if (!mixable(runs) && new Set(runs.map((r) => styleKey(r))).size > 1) throw refuse('the paragraph mixes sizes or colour kinds that cannot be restyled safely');
   if (!mixable(runs)) throw refuse('its text uses a font defined inside the page or a colour that is not a plain RGB, grey or CMYK colour, so it cannot be restyled safely');
-  const { from, to, color, bold, italic, size, family, lineSpacing, charSpacing, underline, align, width } = request;
-  return editMixedBlock(doc, leaf, { text: '', format: { from, to, ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}), ...(size !== undefined ? { size } : {}), ...(family !== undefined ? { family } : {}), ...(lineSpacing !== undefined ? { lineSpacing } : {}), ...(charSpacing !== undefined ? { charSpacing } : {}), ...(underline !== undefined ? { underline } : {}), ...(align !== undefined ? { align } : {}), ...(width !== undefined ? { width } : {}) } }, session, block);
+  const { from, to, color, bold, italic, size, family, fontFiles, variantFiles, lineSpacing, charSpacing, underline, align, width } = request;
+  return editMixedBlock(doc, leaf, { text: '', format: { from, to, ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}), ...(size !== undefined ? { size } : {}), ...(family !== undefined ? { family } : {}), ...(fontFiles !== undefined ? { fontFiles } : {}), ...(variantFiles !== undefined ? { variantFiles } : {}), ...(lineSpacing !== undefined ? { lineSpacing } : {}), ...(charSpacing !== undefined ? { charSpacing } : {}), ...(underline !== undefined ? { underline } : {}), ...(align !== undefined ? { align } : {}), ...(width !== undefined ? { width } : {}) } }, session, block);
 }
 
 export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEditRequest): { warnings: EditWarning[] } {
@@ -133,7 +135,7 @@ export function editBlockText(doc: PDFDocument, leaf: PDFDict, request: BlockEdi
   const widthCache = new Map<string, number>();
   const codeOf = (ch: string): number => {
     const encoded = font.encode(glyphOf(ch), used);
-    if ('missing' in encoded) throw refuse(`the font “${font.baseFont || reference.fontResource}” does not have the character “${glyphOf(ch)}”${font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`);
+    if ('missing' in encoded) throw refuse(`the font “${font.baseFont || reference.fontResource}” does not have the character “${glyphOf(ch)}”${font.subset ? ' (this PDF keeps only the letters it uses from the font; choosing another typeface for the text first makes them available)' : ''}`);
     if (encoded.codes.length !== 1) throw refuse(`the character “${ch}” is not written as one character in this font`);
     return encoded.codes[0] as number;
   };

@@ -114,8 +114,15 @@ describe('shapes and links on the page', () => {
       await button(page, 'Add link').click();
       await layerReady(page, 'link');
       await waitForPageRendered(page, 1);
-      await span.waitFor();
-      const t2 = (await span.boundingBox())!;
+      // the text of the page is laid out again after the change: take its place once it has stopped being replaced
+      let t2 = { x: 0, y: 0, width: 0, height: 0 };
+      for (let same = 0, tries = 0; same < 3; tries++) {
+        assert.ok(tries < 200, 'the text of the page keeps changing');
+        const now = await span.boundingBox();
+        same = now && now.x === t2.x && now.y === t2.y && now.width === t2.width ? same + 1 : 0;
+        if (now) t2 = now;
+        await page.waitForTimeout(50);
+      }
       await drag(page, [t2.x + 1, t2.y + t2.height / 2], [t2.x + t2.width - 1, t2.y + t2.height / 2]);
       await dialog.getByLabel('Page', { exact: true }).fill('9');
       await dialog.getByRole('button', { name: 'Add link' }).click();

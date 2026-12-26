@@ -47,6 +47,7 @@ import { nodeFileSystem, readPdfFile, type FileSystemPort } from './file-service
 import type { CommitOptions, CommitResult } from './save/file-committer';
 import { defaultOfficePort } from './convert/port';
 import { defaultOcrPort } from './ocr/port';
+import { createFontHandlers } from './fonts';
 import { createPrintHandlers } from './print';
 import { isTrustedSender } from './security';
 import { createUserData, createUserDataHandlers, type UserData } from './userdata/handlers';
@@ -226,6 +227,7 @@ export function createIpcHandlers(deps: IpcDependencies): Record<IpcChannel, Ipc
   return {
     ...userDataHandlers,
     ...createPrintHandlers(),
+    ...createFontHandlers(),
     [IPC_CHANNELS.openPdfFiles]: async (event, ...args): Promise<OpenPdfFilesResult> => {
       if (!isTrustedSender(event.senderFrame?.url)) throw makeError('invalid-request');
       if (!validateOpenPdfFilesArgs(args)) throw makeError('invalid-request');

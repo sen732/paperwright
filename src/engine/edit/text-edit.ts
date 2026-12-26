@@ -440,7 +440,7 @@ export class TextEditSession {
     if ('missing' in encoded) {
       const shown = encoded.missing.slice(0, 8).map((c) => `“${c}”`).join(' ');
       throw refuse(
-        `the font “${font.baseFont || run.fontResource}” does not have ${encoded.missing.length === 1 ? 'the character' : 'the characters'} ${shown}${font.subset ? ' (this PDF keeps only the letters it uses from the font)' : ''}`,
+        `the font “${font.baseFont || run.fontResource}” does not have ${encoded.missing.length === 1 ? 'the character' : 'the characters'} ${shown}${font.subset ? ' (this PDF keeps only the letters it uses from the font; choosing another typeface for the text first makes them available)' : ''}`,
       );
     }
     const next = encoded.codes;

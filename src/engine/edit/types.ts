@@ -19,9 +19,21 @@ export type StampAnchor = 'top-left' | 'top-center' | 'top-right' | 'center' | '
  * Text added to pages: header, footer, page number, Bates number or watermark. The text may contain {page}, {pages},
  * {roman}, {date} and {bates}. Distances are in points, measured in the page as displayed.
  */
+/** The font files of one typeface family. Bold and slanted text needs the matching file; the regular one is used for text that has no style of its own. */
+export interface FontFiles {
+  regular?: Uint8Array;
+  bold?: Uint8Array;
+  italic?: Uint8Array;
+  boldItalic?: Uint8Array;
+}
+
 export interface StampSpec {
   text: string;
   font: 'Helvetica' | 'Times' | 'Courier';
+  /** A typeface from font files instead of `font`. */
+  fontFiles?: FontFiles;
+  /** Font files to look in, in order, when `font` lacks a letter of the text. */
+  fontFallbacks?: Uint8Array[];
   bold: boolean;
   italic: boolean;
   size: number;
@@ -198,7 +210,7 @@ export type EditOperation =
   | { kind: 'object'; page: number; object: string; objectKind: 'image' | 'inline-image' | 'form' | 'path'; action: { type: 'place'; rect: { x: number; y: number; width: number; height: number } } | { type: 'rotate'; degrees: number } | { type: 'crop'; margins: { left: number; top: number; right: number; bottom: number } } | { type: 'delete' } | { type: 'replace-image'; bytes: Uint8Array } }
   | { kind: 'edit-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; text: string; mergeAt?: number }
   /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text without changing the text. */
-  | { kind: 'format-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; from: number; to: number; color?: { r: number; g: number; b: number }; bold?: boolean; italic?: boolean; size?: number; family?: 'helvetica' | 'times' | 'courier'; lineSpacing?: number; charSpacing?: number; underline?: boolean; align?: 'left' | 'center' | 'right' | 'justify'; /** The width to wrap the paragraph to, points. */ width?: number }
+  | { kind: 'format-block'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; from: number; to: number; color?: { r: number; g: number; b: number }; bold?: boolean; italic?: boolean; size?: number; family?: 'helvetica' | 'times' | 'courier'; /** A typeface from font files (instead of `family`). */ fontFiles?: FontFiles; /** For bold and italic: font files of the text's own typeface, used when the document has no such version of it. */ variantFiles?: FontFiles; lineSpacing?: number; charSpacing?: number; underline?: boolean; align?: 'left' | 'center' | 'right' | 'justify'; /** The width to wrap the paragraph to, points. */ width?: number }
   /** Moves a paragraph (or one line) by a distance on the page as shown, points, y down. */
   | { kind: 'move-text'; page: number; lines: Array<{ runs: string[]; texts: string[] }>; dx: number; dy: number }
   | { kind: 'delete-text'; page: number; lines: Array<{ runs: string[]; texts: string[] }> }

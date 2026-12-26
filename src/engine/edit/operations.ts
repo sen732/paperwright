@@ -434,7 +434,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const i = selection[0] as number;
       const leaf = pages[i]?.node;
       if (!leaf) throw makeError('edit-failed');
-      const outcome = formatBlockText(doc, leaf, { lines: op.lines, from: op.from, to: op.to, ...(op.color ? { color: op.color } : {}), ...(op.bold !== undefined ? { bold: op.bold } : {}), ...(op.italic !== undefined ? { italic: op.italic } : {}), ...(op.size !== undefined ? { size: op.size } : {}), ...(op.family !== undefined ? { family: op.family } : {}), ...(op.lineSpacing !== undefined ? { lineSpacing: op.lineSpacing } : {}), ...(op.charSpacing !== undefined ? { charSpacing: op.charSpacing } : {}), ...(op.underline !== undefined ? { underline: op.underline } : {}), ...(op.align !== undefined ? { align: op.align } : {}), ...(op.width !== undefined ? { width: op.width } : {}) });
+      const outcome = formatBlockText(doc, leaf, { lines: op.lines, from: op.from, to: op.to, ...(op.color ? { color: op.color } : {}), ...(op.bold !== undefined ? { bold: op.bold } : {}), ...(op.italic !== undefined ? { italic: op.italic } : {}), ...(op.size !== undefined ? { size: op.size } : {}), ...(op.family !== undefined ? { family: op.family } : {}), ...(op.fontFiles !== undefined ? { fontFiles: op.fontFiles } : {}), ...(op.variantFiles !== undefined ? { variantFiles: op.variantFiles } : {}), ...(op.lineSpacing !== undefined ? { lineSpacing: op.lineSpacing } : {}), ...(op.charSpacing !== undefined ? { charSpacing: op.charSpacing } : {}), ...(op.underline !== undefined ? { underline: op.underline } : {}), ...(op.align !== undefined ? { align: op.align } : {}), ...(op.width !== undefined ? { width: op.width } : {}) });
       warnings.push(...outcome.warnings);
       return { leaves: refs, pageMap: identity, inPlace: true, changed: selection, warnings };
     }
@@ -774,7 +774,7 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
           if (r.locked !== null) return true;
           const out = scrubFont(doc.context, { key: r.key, codes: r.codes, shown: r.shown });
           if (out.why !== null) return true;
-          const left = [...r.codes].filter(([code, ch]) => !out.handled.has(code) && ch.trim() !== '');
+          const left = [...r.codes].filter(([code, ch]) => r.must.has(code) && !out.handled.has(code) && ch.trim() !== '');
           if (left.length === 0) {
             scrubbed.push(r.font);
             return false;

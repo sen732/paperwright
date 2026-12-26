@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HiddenItem, HiddenKind, StampAnchor, StampSpec, WatermarkCandidate, WatermarkListing } from '../../engine/edit';
 import { UNIT_LABELS, parseLength, toPoints, type LengthUnit } from '../../shared/units';
+import { useInstalledFonts } from './installed-fonts';
 import { Dialog } from './Dialog';
 import { ScopeFields, UnitSelect, usePageScope } from './PageSetupDialogs';
 
 type Look = Pick<StampSpec, 'font' | 'bold' | 'italic' | 'size' | 'color' | 'opacity'>;
+/** Text to add as chosen in a dialog: `installed` names a typeface of this computer, whose files are read when the text is added. */
+export type StampChoice = StampSpec & { installed?: string };
+const BUILT_IN_FONTS: readonly string[] = ['Helvetica', 'Times', 'Courier'];
+const fontChoice = (font: string): { font: StampSpec['font']; installed?: string } => (BUILT_IN_FONTS.includes(font) ? { font: font as StampSpec['font'] } : { font: 'Helvetica', installed: font.slice('installed:'.length) });
 
 const hexToColor = (hex: string): { r: number; g: number; b: number } => ({
   r: parseInt(hex.slice(1, 3), 16) / 255,
@@ -18,16 +23,24 @@ function localDate(): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
-function LookFields(props: { look: { font: StampSpec['font']; bold: boolean; italic: boolean; size: string; color: string }; set(next: Partial<{ font: StampSpec['font']; bold: boolean; italic: boolean; size: string; color: string }>): void }) {
+function LookFields(props: { look: { font: string; bold: boolean; italic: boolean; size: string; color: string }; set(next: Partial<{ font: string; bold: boolean; italic: boolean; size: string; color: string }>): void }) {
   const { look, set } = props;
+  const installed = useInstalledFonts();
   return (
     <div className="pw-grid2">
       <label>
         Font
-        <select aria-label="Font" value={look.font} onChange={(e) => set({ font: e.target.value as StampSpec['font'] })}>
+        <select aria-label="Font" value={look.font} onChange={(e) => set({ font: e.target.value })}>
           <option value="Helvetica">Helvetica (sans-serif)</option>
           <option value="Times">Times (serif)</option>
           <option value="Courier">Courier (monospace)</option>
+          {installed.length > 0 && (
+            <optgroup label="On this computer">
+              {installed.map((f) => (
+                <option key={f.family} value={`installed:${f.family}`}>{f.family}</option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </label>
       <label>
@@ -65,11 +78,11 @@ export function HeaderFooterDialog(props: {
   /** Text to start with, keyed by slot id (for example the page-number preset). */
   initial?: Partial<Record<string, string>>;
   title?: string;
-  onConfirm(pages: number[], specs: StampSpec[]): void;
+  onConfirm(pages: number[], specs: StampChoice[]): void;
   onCancel(): void;
 }) {
   const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(SLOTS.map((s) => [s.id, props.initial?.[s.id] ?? ''])));
-  const [look, setLook] = useState({ font: 'Helvetica' as StampSpec['font'], bold: false, italic: false, size: '10', color: '#000000' });
+  const [look, setLook] = useState({ font: 'Helvetica', bold: false, italic: false, size: '10', color: '#000000' });
   const [unit, setUnit] = useState<LengthUnit>('in');
   const [margins, setMargins] = useState({ x: '0.5', y: '0.5' });
   const [first, setFirst] = useState('1');
@@ -113,7 +126,7 @@ export function HeaderFooterDialog(props: {
       scope.pages,
       filled.map((slot) => ({
         text: (texts[slot.id] ?? '').trim(),
-        font: look.font,
+        ...fontChoice(look.font),
         bold: look.bold,
         italic: look.italic,
         size: parsed.size as number,
@@ -193,7 +206,7 @@ export function HeaderFooterDialog(props: {
       )}
       <ScopeFields s={scope} pageCount={props.pageCount} selectedCount={props.selected.length} />
       <p className={invalid ? 'pw-error' : 'pw-hint'}>
-        {invalid ?? 'The text is added as real, searchable text on top of the page. The page itself is not changed. Letters outside Western European languages are not available yet.'}
+        {invalid ?? 'The text is added as real, searchable text on top of the page. The page itself is not changed.'}
       </p>
     </Dialog>
   );
@@ -202,11 +215,11 @@ export function HeaderFooterDialog(props: {
 export function WatermarkDialog(props: {
   pageCount: number;
   selected: readonly number[];
-  onConfirm(pages: number[], specs: StampSpec[]): void;
+  onConfirm(pages: number[], specs: StampChoice[]): void;
   onCancel(): void;
 }) {
   const [text, setText] = useState('CONFIDENTIAL');
-  const [look, setLook] = useState({ font: 'Helvetica' as StampSpec['font'], bold: true, italic: false, size: '72', color: '#cc0000' });
+  const [look, setLook] = useState({ font: 'Helvetica', bold: true, italic: false, size: '72', color: '#cc0000' });
   const [angle, setAngle] = useState('45');
   const [opacity, setOpacity] = useState('30');
   const [layer, setLayer] = useState<'over' | 'under'>('over');
@@ -237,7 +250,7 @@ export function WatermarkDialog(props: {
               props.onConfirm(scope.pages, [
                 {
                   text: text.trim(),
-                  font: look.font,
+                  ...fontChoice(look.font),
                   bold: look.bold,
                   italic: look.italic,
                   size: size as number,

@@ -21,6 +21,8 @@ export interface TextFormat {
   /** Size in points for the whole paragraph. */
   size?: number;
   family?: 'helvetica' | 'times' | 'courier';
+  /** A typeface installed on this computer, by its family name. */
+  installed?: string;
   /** A multiple of the present line spacing (the whole paragraph). */
   lineSpacing?: number;
   /** Space added after every character, points (the whole paragraph). */
@@ -53,7 +55,9 @@ export interface TextEditLayerOptions {
   /** Adds a new line of text at a point (points on the page as shown, from its top left). */
   add(page: number, x: number, y: number, text: string): void;
   /** Changes the colour, bold or italic of characters [from, to) of a paragraph's text, leaving the text as it is. */
-  format(page: number, block: TextBlockInfo, from: number, to: number, change: TextFormat): void;
+  format(page: number, block: TextBlockInfo, from: number, to: number, change: TextFormat, fontName: string | null): void;
+  /** The families of the typefaces installed on this computer. */
+  fonts(): Promise<string[]>;
   /** Moves the paragraph or line by a distance on the page as shown (points, y down). */
   move(page: number, target: TextTarget, dx: number, dy: number): void;
   /** Takes the paragraph or line off the page. */
@@ -423,7 +427,7 @@ export class TextEditLayer {
         const to = whole ? text.length : area.selectionEnd;
         done = true;
         this.closeEditor();
-        this.options.format(page, block, from, to, change);
+        this.options.format(page, block, from, to, change, listing.runs.find((r) => r.id === block.lines[0]?.runs[0])?.fontName ?? null);
       };
       const bar = doc.createElement('div');
       bar.className = 'pw-formatbar';
@@ -484,7 +488,7 @@ export class TextEditLayer {
       });
       const family = doc.createElement('select');
       family.className = 'pw-fmt-family';
-      family.title = 'Typeface (Helvetica, Times or Courier)';
+      family.title = 'Typeface of the selected text (or the whole paragraph)';
       family.setAttribute('aria-label', 'Typeface');
       for (const [value, label] of [['', 'Typeface'], ['helvetica', 'Helvetica'], ['times', 'Times'], ['courier', 'Courier']] as const) {
         const o = doc.createElement('option');
@@ -492,8 +496,21 @@ export class TextEditLayer {
         o.textContent = label;
         family.append(o);
       }
+      void this.options.fonts().then((names) => {
+        if (names.length === 0) return;
+        const group = doc.createElement('optgroup');
+        group.label = 'On this computer';
+        for (const name of names) {
+          const o = doc.createElement('option');
+          o.value = `installed:${name}`;
+          o.textContent = name;
+          group.append(o);
+        }
+        family.append(group);
+      });
       family.addEventListener('change', () => {
-        if (family.value) apply({ family: family.value as NonNullable<TextFormat['family']> });
+        if (family.value.startsWith('installed:')) apply({ installed: family.value.slice('installed:'.length) });
+        else if (family.value) apply({ family: family.value as NonNullable<TextFormat['family']> });
       });
       const lineUp = doc.createElement('select');
       lineUp.className = 'pw-fmt-align';
@@ -567,7 +584,7 @@ export class TextEditLayer {
     this.addPlacing({ doc, layer, pageElement, page, listing, target, area, rotation, scale, text, isDone: () => done, end: () => ((done = true), this.closeEditor()), cancel: () => finish(false), apply: () => finish(true), width: block ? (width) => {
       done = true;
       this.closeEditor();
-      this.options.format(page, block, 0, text.length, { width });
+      this.options.format(page, block, 0, text.length, { width }, null);
     } : null });
     fit();
     // The paragraph must break into the lines it has on the page, at the same words. The text is laid out in a hidden copy of the

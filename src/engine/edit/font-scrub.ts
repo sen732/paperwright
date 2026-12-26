@@ -336,7 +336,7 @@ function cmapText(width: 1 | 2, entries: Map<number, string>): string {
   return `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<${hex(0, d)}> <${'F'.repeat(d)}>\nendcodespacerange\n${blocks.join('\n')}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n`;
 }
 
-function streamData(ctx: PDFContext, value: PDFObject | undefined): Uint8Array | null {
+export function streamData(ctx: PDFContext, value: PDFObject | undefined): Uint8Array | null {
   const s = resolve(ctx, value);
   if (!(s instanceof PDFRawStream)) return null;
   try {

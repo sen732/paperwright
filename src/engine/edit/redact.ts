@@ -20,6 +20,7 @@ import { hexString, parseContent, replaceRanges, stripContentComments, type Op, 
 import { freshName, privatePageResources, privateSubDict, resourceNameStillUsed, writeContentStreams, xobjectStillUsed } from './content-write';
 import { visibleBox } from './page-boxes';
 import { N, arrayOf, dictOf, items, nameOf, numberOf, refKey, resolve } from './pdf-objects';
+import { tellingLetters } from './font-file';
 import { TextEditSession, bytesOf, type ByteEdit } from './text-edit';
 import type { EditWarning } from './types';
 
@@ -498,6 +499,8 @@ export interface FontResidue {
   /** Font object key, the codes that carry the residue and the codes remaining text still shows (for scrubbing). */
   key: string;
   codes: Map<number, string>;
+  /** The codes that must be dealt with; the others (the rest of an alphabet nobody uses any more) go as far as they can. */
+  must: ReadonlySet<number>;
   shown: ReadonlySet<number>;
   /** Why the font program must not be rewritten (something other than page text may still draw with it), or null. */
   locked: string | null;
@@ -566,9 +569,18 @@ export function fontResidue(doc: PDFDocument, removed: Map<string, { name: strin
   const out: FontResidue[] = [];
   for (const [key, entry] of removed) {
     const shown = stillShown.get(key);
-    const pairs = [...entry.chars].filter(([code, ch]) => ch.trim() !== '' && !shown?.has(code));
+    let pairs = [...entry.chars].filter(([code, ch]) => ch.trim() !== '' && !shown?.has(code));
+    // a typeface put in here has whole alphabets: a letter says nothing while its alphabet is still in use, and goes with it otherwise
+    const own = pairs.length > 0 ? tellingLetters(ctx, key) : null;
+    let must = new Set(pairs.map(([code]) => code));
+    if (own) {
+      const inUse = new Set([...(shown ?? [])].map((code) => own.all.get(code)).filter((ch) => ch !== undefined && own.isTelling(ch)).map((ch) => own.groupOf(ch as string)));
+      const gone = new Set(pairs.filter(([, ch]) => own.isTelling(ch) && !inUse.has(own.groupOf(ch))).map(([, ch]) => own.groupOf(ch)));
+      must = new Set(pairs.filter(([, ch]) => own.isTelling(ch) && gone.has(own.groupOf(ch))).map(([code]) => code));
+      pairs = [...own.all].filter(([, ch]) => own.isTelling(ch) && gone.has(own.groupOf(ch)));
+    }
     const chars = pairs.map(([, ch]) => ch);
-    if (chars.length > 0) out.push({ font: entry.name.replace(/^[A-Z]{6}\+/, ''), characters: [...new Set(chars)].join(''), key, codes: new Map(pairs), shown: shown ?? new Set<number>(), locked: untraceable ? 'a drawing without resources of its own may use any character of it' : (locked.get(key) ?? null) });
+    if (chars.length > 0) out.push({ font: entry.name.replace(/^[A-Z]{6}\+/, ''), characters: [...new Set(chars)].join(''), key, codes: new Map(pairs), must, shown: shown ?? new Set<number>(), locked: untraceable ? 'a drawing without resources of its own may use any character of it' : (locked.get(key) ?? null) });
   }
   return out;
 }

@@ -43,6 +43,8 @@ export const IPC_CHANNELS = {
   recoveryOpen: 'paperwright:recovery-open',
   recoveryForget: 'paperwright:recovery-forget',
   print: 'paperwright:print',
+  listFonts: 'paperwright:list-fonts',
+  readFont: 'paperwright:read-font',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -241,6 +243,27 @@ export interface PaperwrightApi {
   recoveryForget(id: string | null): Promise<void>;
   /** Opens the system's print dialog for the sheets laid out in the window. */
   print(request: PrintRequest): Promise<PrintResult>;
+  /** The typefaces installed on this computer that can be put into a document. */
+  listFonts(): Promise<InstalledFontFamily[]>;
+  /** The font file with an id from the list, or null when it can no longer be read. */
+  readFont(id: string): Promise<Uint8Array | null>;
+}
+
+export type FontStyleKey = 'regular' | 'bold' | 'italic' | 'boldItalic';
+
+export interface InstalledFontFamily {
+  family: string;
+  /** The styles there are, with the PostScript name and an opaque id for each. */
+  names: Partial<Record<FontStyleKey, string>>;
+  ids: Partial<Record<FontStyleKey, string>>;
+}
+
+export function validateFontIdArgs(args: readonly unknown[]): args is [string] {
+  return args.length === 1 && typeof args[0] === 'string' && /^font-\d{1,6}$/.test(args[0]);
+}
+
+export function isInstalledFontList(value: unknown): value is InstalledFontFamily[] {
+  return Array.isArray(value) && value.every((f) => typeof f === 'object' && f !== null && typeof (f as InstalledFontFamily).family === 'string' && typeof (f as InstalledFontFamily).ids === 'object' && typeof (f as InstalledFontFamily).names === 'object');
 }
 
 export function validateSaveArgs(args: readonly unknown[]): args is [string, Uint8Array] | [string, Uint8Array, SaveOptions] {
