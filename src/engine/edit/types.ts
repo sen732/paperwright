@@ -270,6 +270,8 @@ export type EditOperation =
   | { kind: 'accessibility'; action: import('./accessibility-fix').AccessibilityAction }
   | { kind: 'print'; action: import('./print').PrintAction }
   | { kind: 'pdfa'; action: import('./pdfa-fix').PdfaAction }
+  /** The parts of preparing for PDF/X that change nothing visible (pdfx.ts). */
+  | ({ kind: 'prepare-pdfx' } & import('./pdfx').PdfxPreparation)
   | { kind: 'colour'; action: import('./colour-convert').ColourAction }
   | { kind: 'attachment-add'; name: string; bytes: Uint8Array; description?: string; mime?: string; modified?: number | null; relationship?: string }
   | { kind: 'attachment-remove'; ids: string[] }

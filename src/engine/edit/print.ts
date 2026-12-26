@@ -12,6 +12,7 @@
  *  - set-trapped: the Trapped entry.
  *
  * What it does not do: convert colours (RGB to CMYK), flatten transparency, embed missing fonts, or write PDF/X identification.
+ * Preparing a file for PDF/X in one step is in pdfx.ts.
  */
 
 import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
@@ -128,7 +129,7 @@ function setBoxes(doc: PDFDocument, a: Extract<PrintAction, { type: 'set-boxes' 
 
 const same = (a: Rect, b: Rect): boolean => Math.abs(a.x0 - b.x0) < 1e-6 && Math.abs(a.y0 - b.y0) < 1e-6 && Math.abs(a.x1 - b.x1) < 1e-6 && Math.abs(a.y1 - b.y1) < 1e-6;
 
-function visible(ctx: PDFContext, node: PDFDict): Rect {
+export function visibleBox(ctx: PDFContext, node: PDFDict): Rect {
   const media = inheritedBox(ctx, node, 'MediaBox') ?? { x0: 0, y0: 0, x1: 612, y1: 792 };
   const crop = inheritedBox(ctx, node, 'CropBox');
   if (!crop) return media;
@@ -141,8 +142,8 @@ function setBleed(doc: PDFDocument, a: Extract<PrintAction, { type: 'set-bleed' 
   const out: string[] = [];
   let enlarged = 0;
   for (const p of selected(doc, a.pages)) {
-    const trim = readBox(ctx, p.node, 'TrimBox') ?? visible(ctx, p.node);
-    const media = inheritedBox(ctx, p.node, 'MediaBox') ?? visible(ctx, p.node);
+    const trim = readBox(ctx, p.node, 'TrimBox') ?? visibleBox(ctx, p.node);
+    const media = inheritedBox(ctx, p.node, 'MediaBox') ?? visibleBox(ctx, p.node);
     const want: Rect = { x0: trim.x0 - a.amount, y0: trim.y0 - a.amount, x1: trim.x1 + a.amount, y1: trim.y1 + a.amount };
     if (a.mode === 'boxes') {
       if (!contains(media, want)) throw refuse(`Page ${p.index + 1} has no room for a ${fmt(a.amount)} pt bleed around its trim: the MediaBox would have to be larger. Choose "make the page larger" to add the room.`);
@@ -186,9 +187,9 @@ function addMarks(doc: PDFDocument, a: Extract<PrintAction, { type: 'add-marks' 
   };
   const c = colourOps();
   for (const p of pageList) {
-    const trim = readBox(ctx, p.node, 'TrimBox') ?? visible(ctx, p.node);
+    const trim = readBox(ctx, p.node, 'TrimBox') ?? visibleBox(ctx, p.node);
     const bleed = readBox(ctx, p.node, 'BleedBox') ?? trim;
-    const media = inheritedBox(ctx, p.node, 'MediaBox') ?? visible(ctx, p.node);
+    const media = inheritedBox(ctx, p.node, 'MediaBox') ?? visibleBox(ctx, p.node);
     const bleedOut = { left: trim.x0 - bleed.x0, bottom: trim.y0 - bleed.y0, right: bleed.x1 - trim.x1, top: bleed.y1 - trim.y1 };
     const start = (b: number): number => Math.max(offset, b + 3);
     const bar = a.colourBars ? 12 : 0;

@@ -362,3 +362,45 @@ describe('print production: output intent and trapping', () => {
     await assert.rejects(run(src, { type: 'set-trapped', value: 'Maybe' as never }), /True, False or Unknown/);
   });
 });
+
+describe('print production: preparing for PDF/X', () => {
+  const prepare = async (bytes: Uint8Array, options: { title?: string; trapped?: 'True' | 'False' } = {}): Promise<{ bytes: Uint8Array; messages: string[] }> => {
+    const out = await applyOperation(bytes, { kind: 'prepare-pdfx', ...options });
+    return { bytes: out.bytes, messages: out.warnings.map((w) => w.message) };
+  };
+
+  it('fills in what is missing, looks the same, and never identifies the file as PDF/X', async () => {
+    const src = await printDoc({ pages: 2, rgb: true, title: null, javascript: true, crop: [10, 20, 600, 780], bleed: [0, 0, 590, 792] });
+    const before = codes(await pf(src, 'pdfx4'));
+    const handled = ['no-title', 'trapped-unset', 'no-trim-box', 'no-file-id', 'javascript'];
+    for (const c of handled) assert.ok(before.includes(c), c);
+    await assert.rejects(prepare(src), /needs a document title/);
+    const out = await prepare(src, { title: 'Spring leaflet é' });
+    qpdfOk(out.bytes);
+    const after = await pf(out.bytes, 'pdfx4');
+    for (const c of handled) assert.ok(!codes(after).includes(c), c);
+    assert.ok(codes(after).includes('no-output-intent') && codes(after).includes('rgb-colour'), 'decisions stay with the person');
+    assert.equal(after.claimsPdfX, null);
+    assert.ok(codes(after).includes('no-pdfx-identification'));
+    const read = runPython(
+      `import pikepdf,sys,json\npdf=pikepdf.open(sys.argv[1])\nm=pdf.open_metadata()\nprint(json.dumps({'title':str(pdf.docinfo['/Title']),'xmp':m.get('dc:title'),'trapped':str(pdf.docinfo['/Trapped']),'trims':[[float(x) for x in p.TrimBox] for p in pdf.pages],'x':'/GTS_PDFXVersion' in pdf.docinfo,'names':'/JavaScript' in pdf.Root.get('/Names',{})}))`,
+      tmp(out.bytes),
+    );
+    assert.equal(read.status, 0, read.stderr);
+    assert.deepEqual(JSON.parse(read.stdout), { title: 'Spring leaflet é', xmp: 'Spring leaflet é', trapped: '/False', trims: [[10, 20, 590, 780], [10, 20, 590, 780]], x: false, names: false });
+    assert.doesNotMatch(out.messages.join(' '), /PDF\/A/);
+    assert.equal(extractedText(out.bytes), extractedText(src));
+    const a = renderPages(src, 50);
+    const b = renderPages(out.bytes, 50);
+    assert.equal(a.length, 2);
+    a.forEach((p, i) => assert.equal(differingPixels(p, b[i] as typeof p), 0));
+  });
+
+  it('keeps a title, trapped flag and page boxes that are there', async () => {
+    const src = await printDoc({ title: 'Mine', trapped: 'True', trim: [20, 20, 592, 772] });
+    const out = await prepare(src, { title: 'Other', trapped: 'False' });
+    const doc = await PDFDocument.load(out.bytes, { updateMetadata: false });
+    assert.equal(doc.getTitle(), 'Mine');
+    assert.equal(runPython(`import pikepdf,sys\npdf=pikepdf.open(sys.argv[1])\nprint(pdf.docinfo['/Trapped'],[int(x) for x in pdf.pages[0].TrimBox])`, tmp(out.bytes)).stdout.trim(), '/True [20, 20, 592, 772]');
+  });
+});

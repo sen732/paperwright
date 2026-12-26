@@ -36,6 +36,7 @@ import { addMeasurement, validateMeasure } from './measure';
 import { applyOcrLayer, isTagged, removeOcrStreams } from './ocr-layer';
 import { applyAccessibilityFix } from './accessibility-fix';
 import { applyPrintAction } from './print';
+import { preparePdfx } from './pdfx';
 import { convertColours, decodeJpxPictures } from './colour-convert';
 import { flattenTransparency } from './transparency';
 import { addAttachment, removeAttachments } from './attachments';
@@ -169,6 +170,8 @@ export function describeOperation(op: EditOperation): string {
       return op.action.type === 'set-boxes' ? 'Set page boxes' : op.action.type === 'set-bleed' ? 'Set bleed' : op.action.type === 'add-marks' ? 'Add printer marks' : op.action.type === 'set-trapped' ? 'Set trapped' : 'Set output intent';
     case 'pdfa':
       return 'Prepare for PDF/A';
+    case 'prepare-pdfx':
+      return 'Prepare for PDF/X';
     case 'colour':
       return 'Convert RGB to CMYK';
     case 'flatten-transparency':
@@ -731,6 +734,10 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
     case 'pdfa': {
       if (!op.action || typeof op.action !== 'object') throw invalidSelection('no PDF/A change was given');
       for (const message of applyPdfaAction(doc, op.action)) warnings.push({ code: 'pdfa', message });
+      return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
+    }
+    case 'prepare-pdfx': {
+      for (const message of preparePdfx(doc, op)) warnings.push({ code: 'print', message });
       return { leaves: refs, pageMap: identity, inPlace: true, changed: [], warnings };
     }
     case 'accessibility': {

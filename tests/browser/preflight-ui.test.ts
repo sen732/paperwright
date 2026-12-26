@@ -45,7 +45,7 @@ describe('Preflight, in the application', () => {
     assert.ok(fogra, 'the TeX Live colour profiles are installed');
     const profilePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pw-icc-')), 'FOGRA39L_coated.icc');
     fs.writeFileSync(profilePath, fogra);
-    const src = await printDoc({ rgb: true, lowResImage: true, transparency: true });
+    const src = await printDoc({ rgb: true, lowResImage: true, transparency: true, title: null });
     const file = writeDoc('preflight.pdf', src);
     const first = await openEditorApp();
     try {
@@ -66,6 +66,20 @@ describe('Preflight, in the application', () => {
       await page.waitForFunction(() => document.querySelector('[data-testid="pf-finding"][data-code="rgb-colour"]')?.getAttribute('data-severity') === 'error');
       assert.equal(await finding('transparency').getAttribute('data-severity'), 'error');
       assert.equal(await finding('no-pdfx-identification').getAttribute('data-severity'), 'warning');
+      // one step prepares what changes nothing visible; the rest is named with its tool; and it can be undone
+      assert.equal(await dialog.getByLabel('Document title').inputValue(), 'preflight');
+      await dialog.getByRole('button', { name: 'Prepare for PDF/X' }).click();
+      await dialog.getByTestId('pf-prepare').waitFor({ state: 'detached' });
+      for (const code of ['no-title', 'trapped-unset', 'no-trim-box', 'no-file-id']) assert.equal(await finding(code).count(), 0, code);
+      assert.equal(await finding('no-pdfx-identification').count(), 1, 'the identification is never written');
+      assert.match(await finding('rgb-colour').first().innerText(), /Colour to CMYK/);
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expectDirty(page, true);
+      await button(page, 'Undo').click();
+      await expectDirty(page, false);
+      await button(page, 'Preflight…').click();
+      await dialog.getByLabel('Preflight profile').selectOption('pdfx1a');
+      await finding('no-title').waitFor();
       await dialog.getByLabel('Preflight profile').selectOption('print');
       await page.waitForFunction(() => document.querySelector('[data-testid="pf-finding"][data-code="rgb-colour"]')?.getAttribute('data-severity') === 'warning');
       await expectDirty(page, false);

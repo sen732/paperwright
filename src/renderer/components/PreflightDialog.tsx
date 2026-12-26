@@ -12,6 +12,17 @@ const PROFILES: Array<{ id: PreflightProfile; label: string }> = [
   { id: 'pdfx3', label: 'PDF/X-3 requirements' },
   { id: 'pdfx4', label: 'PDF/X-4 requirements' },
 ];
+/** The tool that deals with a finding, named next to it. */
+const TOOL: Record<string, string> = {
+  'rgb-colour': '“Colour to CMYK…” converts RGB colours.',
+  'transparency': '“Flatten transparency…” removes it.',
+  'form-fields': '“Flatten form” draws the fields into the pages.',
+  'annotations-print': '“Flatten comments” draws them into the pages.',
+  'no-output-intent': 'Record one under “Output intent” below.',
+  'no-pdfx-intent': 'Record one under “Output intent” below.',
+};
+/** What "Prepare for PDF/X" takes care of. */
+const PREPARED = new Set(['no-title', 'trapped-unset', 'no-trim-box', 'no-file-id', 'javascript', 'embedded-files']);
 const label = (s: PreflightFinding['severity']): string => (s === 'error' ? 'Error' : s === 'warning' ? 'Warning' : 'Note');
 
 export function preflightAsText(r: PreflightReport): string {
@@ -37,6 +48,9 @@ export function preflightAsText(r: PreflightReport): string {
 export function PreflightDialog(props: {
   inspect(profile: PreflightProfile, minDpi: number, maxInk: number): Promise<PreflightReport>;
   apply(action: PrintAction): Promise<boolean>;
+  /** Everything that preparing for PDF/X can do without changing how a page looks, as one step. */
+  prepare(options: { title: string; trapped: 'True' | 'False' }): Promise<boolean>;
+  documentName: string;
   onClose(): void;
 }) {
   const [profile, setProfile] = useState<PreflightProfile>('print');
@@ -58,6 +72,7 @@ export function PreflightDialog(props: {
   const [intentId, setIntentId] = useState('');
   const [intentInfo, setIntentInfo] = useState('');
   const [trapped, setTrapped] = useState<'True' | 'False' | 'Unknown'>('False');
+  const [title, setTitle] = useState(props.documentName.replace(/\.pdf$/i, ''));
   const seq = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -78,11 +93,11 @@ export function PreflightDialog(props: {
     return () => clearTimeout(t);
   }, [refresh]);
 
-  const run = async (action: PrintAction, done: string): Promise<void> => {
+  const run = async (action: PrintAction | 'prepare', done: string): Promise<void> => {
     setBusy(true);
     setMessage('');
     try {
-      const ok = await props.apply(action);
+      const ok = await (action === 'prepare' ? props.prepare({ title: title.trim(), trapped: trapped === 'True' ? 'True' : 'False' }) : props.apply(action));
       setMessage(ok ? done : 'That change could not be made. The document was left as it was.');
       await refresh();
     } finally {
@@ -92,6 +107,8 @@ export function PreflightDialog(props: {
   const num = (s: string): number => Number(s.replace(',', '.'));
   const page1 = report?.pages[0];
   const errors = report?.findings.filter((f) => f.severity === 'error').length ?? 0;
+  const has = (code: string): boolean => report?.findings.some((f) => f.code === code) ?? false;
+  const preparable = profile !== 'print' && (report?.findings.some((f) => PREPARED.has(f.code)) ?? false);
   const warnings = report?.findings.filter((f) => f.severity === 'warning').length ?? 0;
 
   return (
@@ -138,6 +155,20 @@ export function PreflightDialog(props: {
             <p className="pw-hint" data-testid="pf-statement">{report.statement}</p>
             <div aria-live="polite" className="pw-hint" data-testid="pf-message">{message}</div>
 
+            {preparable && (
+              <div data-testid="pf-prepare">
+                {has('no-title') && (
+                  <label>
+                    Document title
+                    <input aria-label="Document title" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} />
+                  </label>
+                )}
+                <button type="button" disabled={busy || (has('no-title') && title.trim() === '')} onClick={() => void run('prepare', 'Title, trapped flag, trim boxes, file identifier and metadata are prepared. The findings below are what is left.')}>
+                  Prepare for PDF/X
+                </button>
+                <span className="pw-hint"> Sets what is missing: title, trapped flag, trim box (the visible page), file identifier, metadata.{has('embedded-files') || has('javascript') ? ' Removes the attachments, scripts and other actions, which print files may not have.' : ''} The pages look the same. It does not make the file PDF/X and never adds the PDF/X identification.</span>
+              </div>
+            )}
             <h3>Findings</h3>
             {report.findings.length === 0 && <p className="pw-hint">Nothing was found by these checks. That does not make the file ready for print: ask your printer for their requirements.</p>}
             <ul style={{ listStyle: 'none', padding: 0 }}>
@@ -146,6 +177,7 @@ export function PreflightDialog(props: {
                   <strong>{label(f.severity)}</strong>
                   {f.page !== undefined && <span className="pw-hint"> · page {f.page + 1}</span>}
                   <div>{f.message}</div>
+                  {profile !== 'print' && TOOL[f.code] && <div className="pw-hint">{TOOL[f.code]}</div>}
                 </li>
               ))}
             </ul>

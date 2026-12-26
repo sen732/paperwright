@@ -2418,6 +2418,8 @@ export function App() {
             const current = viewerState?.currentPage ?? 1;
             return controller.edit(activeId, { kind: 'print', action }, stayPut);
           }}
+          prepare={(options) => controller.edit(activeId, { kind: 'prepare-pdfx', ...options }, stayPut)}
+          documentName={activeDoc?.name ?? ''}
           onClose={() => setModal(null)}
         />
       )}
