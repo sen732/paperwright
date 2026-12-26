@@ -25,6 +25,7 @@ const NEEDS: Record<EditOperation['kind'], Need> = {
   duplicate: { all: ['assemble'] },
   'insert-blank': { all: ['assemble'] },
   'insert-pages': { all: ['assemble'] },
+  'replace-pages': { all: ['assemble', 'modify'] },
   bookmarks: { any: ['assemble', 'modify'] },
   'add-image': { any: ['modify'] },
   background: { any: ['modify'] },

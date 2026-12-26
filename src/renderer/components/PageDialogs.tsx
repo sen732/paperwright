@@ -56,6 +56,89 @@ export function ExtractDialog(props: {
   );
 }
 
+export function ReplacePagesDialog(props: {
+  pageCount: number;
+  /** 1-based pages chosen now. */
+  initial: number[];
+  pick(): Promise<{ name: string; bytes: Uint8Array; pageCount: number } | null>;
+  onConfirm(pages: number[], source: Uint8Array, sourcePages: number[], keepAnnotations: boolean): void;
+  onCancel(): void;
+}) {
+  const [targets, setTargets] = useState(formatRanges(props.initial));
+  const [source, setSource] = useState<{ name: string; bytes: Uint8Array; pageCount: number } | null>(null);
+  const [from, setFrom] = useState('');
+  const [keep, setKeep] = useState(true);
+  const [picking, setPicking] = useState(false);
+  const [problem, setProblem] = useState('');
+  const parsed = useMemo(() => {
+    const read = (text: string, count: number): number[] => Array.from(new Set(parsePageRanges(text, count))).sort((a, b) => a - b);
+    try {
+      return { pages: read(targets, props.pageCount), sourcePages: source ? read(from, source.pageCount) : [], error: null as string | null };
+    } catch (error) {
+      return { pages: [] as number[], sourcePages: [] as number[], error: error instanceof Error ? error.message : 'Invalid pages' };
+    }
+  }, [targets, from, source, props.pageCount]);
+  const count = (n: number): string => `${n} page${n === 1 ? '' : 's'}`;
+  const [old, fresh] = [parsed.pages.length, parsed.sourcePages.length];
+  const effect =
+    old === fresh
+      ? `${count(old)} will be replaced.`
+      : old < fresh
+        ? `${count(old)} will be replaced by ${count(fresh)}. The document gets ${count(fresh - old)} longer.`
+        : `${count(old)} will be replaced by ${count(fresh)}. The document gets ${count(old - fresh)} shorter.`;
+  const choose = async (): Promise<void> => {
+    setPicking(true);
+    setProblem('');
+    try {
+      const got = await props.pick();
+      if (got) {
+        setSource(got);
+        setFrom(got.pageCount === 1 ? '1' : `1-${Math.min(got.pageCount, Math.max(1, old))}`.replace(/^1-1$/, '1'));
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'That file could not be read.');
+    } finally {
+      setPicking(false);
+    }
+  };
+  return (
+    <Dialog
+      title="Replace pages"
+      testId="replace-pages-dialog"
+      onCancel={props.onCancel}
+      actions={
+        <>
+          <button type="button" onClick={props.onCancel}>Cancel</button>
+          <button type="button" disabled={parsed.error !== null || source === null || picking} onClick={() => source && props.onConfirm(parsed.pages, source.bytes, parsed.sourcePages, keep)}>
+            Replace
+          </button>
+        </>
+      }
+    >
+      <label>
+        Pages to replace (of {props.pageCount})
+        <input aria-label="Pages to replace" value={targets} onChange={(e) => setTargets(e.target.value)} />
+      </label>
+      <p>
+        <button type="button" data-autofocus disabled={picking} onClick={() => void choose()}>
+          Choose the PDF with the new pages…
+        </button>{' '}
+        {source?.name}
+      </p>
+      {source && (
+        <label>
+          Pages to take from it (of {source.pageCount})
+          <input aria-label="Pages to take" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+      )}
+      <label>
+        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep the comments, links and form fields of the old pages
+      </label>
+      {(parsed.error || problem || source) && <p className={parsed.error || problem ? 'pw-error' : 'pw-hint'}>{parsed.error ?? (problem || effect)}</p>}
+    </Dialog>
+  );
+}
+
 export function SplitDialog(props: { pageCount: number; onConfirm(groups: number[][]): void; onCancel(): void }) {
   const [mode, setMode] = useState<'every' | 'ranges'>('every');
   const [size, setSize] = useState('1');

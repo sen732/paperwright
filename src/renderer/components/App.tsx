@@ -7,7 +7,7 @@ import { openFiles, readBrowserFiles, type OpenFileInput } from '../state/open-f
 import { ViewRegistry } from '../state/view-registry';
 import { InfoPanel } from './InfoPanel';
 import { ANNOTATION_COLORS, PageToolbar } from './PageToolbar';
-import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog } from './PageDialogs';
+import { ConfirmCloseDialog, ConflictDialog, ExtractDialog, MergeDialog, SplitDialog, ReplacePagesDialog } from './PageDialogs';
 import { CropDialog, ResizeDialog } from './PageSetupDialogs';
 import { AccessibilityDialog } from './AccessibilityDialog';
 import { PreflightDialog } from './PreflightDialog';
@@ -139,7 +139,7 @@ export function App() {
     [store],
   );
   const [ocrTags, setOcrTags] = useState(false);
-  type Modal = { kind: 'print' | 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | { kind: 'crop-picture'; page: number; object: ObjectInfo } | null;
+  type Modal = { kind: 'print' | 'replace-pages' | 'extract' | 'split' | 'merge' | 'crop' | 'links' | 'page-labels' | 'destinations' | 'add-picture' | 'background' | 'resize' | 'header-footer' | 'page-numbers' | 'watermark' | 'remove-watermark' | 'replace-text' | 'mark-text' | 'hidden-data' | 'optimize' | 'accessibility' | 'preflight' | 'pdfa' | 'colour' | 'transparency' | 'attachments' | 'ocr' | 'convert' | 'compare' | 'batch' | 'fields' | 'form-data' | 'protect' | 'signatures' | 'sign' | 'stamp-custom' } | { kind: 'close'; id: string } | { kind: 'crop-picture'; page: number; object: ObjectInfo } | null;
   const [modal, setModal] = useState<Modal>(null);
   const [linksPageSize, setLinksPageSize] = useState<{ width: number; height: number } | null>(null);
   const modalOpenRef = useRef(false);
@@ -1010,6 +1010,7 @@ export function App() {
       });
       registry.viewFor(id)?.thumbnails.setSelection([]);
     };
+    registry.onCopyPages = (fromId, pages, id, before) => void controller.copyPagesBetween(fromId, pages.map((p) => p - 1), id, before);
   }
   const readOnlyReason = activeDoc && !editable ? (editState?.refusals[0]?.reason ?? 'This document cannot be edited.') : null;
   const selectionLabel = !activeDoc
@@ -1089,6 +1090,7 @@ export function App() {
           const at = afterLast(targetPages());
           void controller.insertFromFile(activeId, at, () => Math.min(at + 1, pageCount));
         }}
+        onReplacePages={() => setModal({ kind: 'replace-pages' })}
         onExtract={() => setModal({ kind: 'extract' })}
         onMove={doMove}
         onMerge={() => setModal({ kind: 'merge' })}
@@ -1547,6 +1549,21 @@ export function App() {
           onConfirm={(pages) => {
             setModal(null);
             void controller.extract(activeId, pages);
+          }}
+        />
+      )}
+      {modal?.kind === 'replace-pages' && activeId && (
+        <ReplacePagesDialog
+          pageCount={pageCount}
+          initial={targetPages()}
+          pick={async () => {
+            const source = await controller.pickSource(activeId, 'new', 'Use unprotected');
+            return source ? { ...source, pageCount: (await defaultEditRunner().analyze(source.bytes)).pageCount } : null;
+          }}
+          onCancel={() => setModal(null)}
+          onConfirm={(pages, source, sourcePages, keepAnnotations) => {
+            setModal(null);
+            runEdit({ kind: 'replace-pages', pages, source, sourcePages, keepAnnotations }, () => (pages[0] as number) + 1);
           }}
         />
       )}

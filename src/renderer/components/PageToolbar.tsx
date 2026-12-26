@@ -52,6 +52,7 @@ export interface PageToolbarProps {
   onDuplicate(): void;
   onInsertBlank(): void;
   onInsertFromFile(): void;
+  onReplacePages(): void;
   onExtract(): void;
   onMove(direction: 'up' | 'down'): void;
   onMerge(): void;
@@ -239,6 +240,11 @@ export function PageToolbar(p: PageToolbarProps) {
         it('insert-file', (
           <button type="button" disabled={off} onClick={p.onInsertFromFile} title="Insert the pages of another PDF after the selection">
             Insert from file…
+          </button>
+        )),
+        it('replace-pages', (
+          <button type="button" disabled={noPages} onClick={p.onReplacePages} title="Put pages of another PDF in the place of the selected pages">
+            Replace pages…
           </button>
         )),
         it('extract', (

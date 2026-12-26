@@ -24,6 +24,10 @@ export interface ThumbnailStripOptions {
   onSelectionChange?: (pages: number[]) => void;
   /** Called when picked pages are dropped before page index `before` (0..numPages, 0-based, in the current order). */
   onMove?: (pages: number[], before: number) => void;
+  /** Names the document in drags, so that another document's strip can tell where pages come from. */
+  documentId?: string;
+  /** Called when pages dragged out of another document's strip are dropped here. */
+  onDropFrom?: (documentId: string, pages: number[], before: number) => void;
 }
 
 interface ThumbItem {
@@ -34,6 +38,8 @@ interface ThumbItem {
 }
 
 export const PAGE_DRAG_TYPE = 'application/x-paperwright-pages';
+/** The drag in progress. During a drag the browser only tells the types of its data, not the data itself. */
+let dragged: { strip: ThumbnailStrip; documentId: string | undefined; pages: number[] } | null = null;
 const THUMB_GAP = 14;
 const THUMB_PADDING = 10;
 const LABEL_HEIGHT = 20;
@@ -153,7 +159,7 @@ export class ThumbnailStrip {
   private onDragOver(event: DragEvent): void {
     if (!event.dataTransfer?.types.includes(PAGE_DRAG_TYPE)) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
+    event.dataTransfer.dropEffect = dragged && dragged.strip !== this ? 'copy' : 'move';
     this.showIndicator(this.insertionIndexAt(event.clientY));
   }
 
@@ -162,6 +168,12 @@ export class ThumbnailStrip {
     event.preventDefault();
     const before = this.dropIndex ?? this.insertionIndexAt(event.clientY);
     this.hideIndicator();
+    const from = dragged;
+    dragged = null;
+    if (from && from.strip !== this) {
+      if (from.documentId !== undefined && from.pages.length > 0) this.options.onDropFrom?.(from.documentId, from.pages, before);
+      return;
+    }
     const pages = this.selection;
     if (pages.length > 0) this.options.onMove?.(pages, before);
   }
@@ -202,9 +214,13 @@ export class ThumbnailStrip {
     button.addEventListener('dragstart', (event) => {
       if (!this.picked.has(numberOf())) this.setSelection([numberOf()]);
       event.dataTransfer?.setData(PAGE_DRAG_TYPE, this.selection.join(','));
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      dragged = { strip: this, documentId: this.options.documentId, pages: this.selection };
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
     });
-    button.addEventListener('dragend', () => this.hideIndicator());
+    button.addEventListener('dragend', () => {
+      dragged = null;
+      this.hideIndicator();
+    });
     return { button, canvas, label, renderedKey: null };
   }
 

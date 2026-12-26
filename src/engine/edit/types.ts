@@ -171,6 +171,12 @@ export type EditOperation =
   | { kind: 'duplicate'; pages: number[] }
   | { kind: 'insert-blank'; at: number; count: number; size?: PageSizeInput }
   | { kind: 'insert-pages'; at: number; source: Uint8Array; sourcePages?: number[] }
+  /**
+   * Puts pages of `source` in the place of `pages`, in order. More source pages than replaced ones: the rest follows the last
+   * replaced page. Fewer: the replaced pages left over are deleted. `keepAnnotations` keeps the comments, links and form fields
+   * of the old pages where they were.
+   */
+  | { kind: 'replace-pages'; pages: number[]; source: Uint8Array; sourcePages?: number[]; keepAnnotations: boolean }
   /** Keeps only these pages (in their current order). */
   | { kind: 'extract'; pages: number[] }
   /** Sets the visible area of pages by removing margins (as displayed). `margins: null` restores the full page. Content is kept. */

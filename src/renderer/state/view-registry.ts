@@ -47,6 +47,8 @@ export class ViewRegistry {
   private readonly selections = new Map<string, number[]>();
   /** Set by the owner: called when pages are dropped on the thumbnail strip. */
   onMovePages: ((id: string, pages: number[], before: number) => void) | null = null;
+  /** Pages (1-based) of document `fromId` were dropped into document `id`, before page index `before`. */
+  onCopyPages: ((fromId: string, pages: number[], id: string, before: number) => void) | null = null;
   private readonly listeners = new Set<Listener>();
   private pageParent: HTMLElement;
   private thumbParent: HTMLElement;
@@ -202,6 +204,8 @@ export class ViewRegistry {
         this.notify();
       },
       onMove: (pages, before) => this.onMovePages?.(doc.id, pages, before),
+      documentId: doc.id,
+      onDropFrom: (fromId, pages, before) => this.onCopyPages?.(fromId, pages, doc.id, before),
     });
     this.views.set(doc.id, { version: doc.viewVersion ?? 0, view, pageHost, thumbHost, session: doc.session, queue: [], owned: new Set([doc.session]), running: false, dead: false });
     void view

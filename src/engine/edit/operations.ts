@@ -10,6 +10,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRe
 import { PaperwrightError, makeError } from '../../shared/errors';
 import { loadForEdit } from './analyze';
 import { copyPagesInto } from './copy-pages';
+import { carryAnnotations, redirectDestinations } from './replace-pages';
 import { writeBookmarks } from './bookmarks';
 import { writeLinks } from './links';
 import { writeDestinations } from './destinations';
@@ -117,6 +118,8 @@ export function describeOperation(op: EditOperation): string {
       return `Insert ${plural(op.count, 'blank page')}`;
     case 'insert-pages':
       return 'Insert pages from another document';
+    case 'replace-pages':
+      return `Replace ${plural(op.pages.length, 'page')}`;
     case 'extract':
       return `Extract ${plural(op.pages.length, 'page')}`;
     case 'crop':
@@ -842,6 +845,40 @@ async function plan(doc: PDFDocument, op: EditOperation, before: PageSnapshot[])
       const leaves = [...refs.slice(0, op.at), ...copied.refs, ...refs.slice(op.at)];
       const pageMap = [...identity.slice(0, op.at), ...copied.refs.map(() => -1), ...identity.slice(op.at)];
       return { leaves, pageMap, warnings };
+    }
+    case 'replace-pages': {
+      const targets = [...new Set(normalizeSelection(op.pages, n))].sort((a, b) => a - b);
+      const { doc: source } = await loadForEdit(op.source);
+      const sourceSizes = snapshotPages(source);
+      const chosen = op.sourcePages ? normalizeSelection(op.sourcePages, sourceSizes.length) : sourceSizes.map((_, i) => i);
+      // the document keeps its own bookmarks, which now lead to the new pages; those of the source would only repeat them
+      source.catalog.delete(N('Outlines'));
+      const copied = copyPagesInto(doc, source, chosen);
+      warnings.push(...copied.warnings);
+      const replacement = new Map<number, number>(); // old page -> index in `copied.refs`
+      targets.slice(0, copied.refs.length).forEach((page, i) => replacement.set(page, i));
+      redirectDestinations(doc, new Map([...replacement].map(([page, i]) => [refKey(refs[page] as PDFRef), copied.refs[i] as PDFRef])));
+      if (op.keepAnnotations) for (const [page, i] of replacement) carryAnnotations(doc, refs[page] as PDFRef, copied.refs[i] as PDFRef);
+      const dropped = new Set(targets.slice(copied.refs.length));
+      const last = targets[Math.min(targets.length, copied.refs.length) - 1] as number;
+      const extra = copied.refs.slice(targets.length);
+      const out: Array<{ ref: PDFRef; old: number; from: number }> = [];
+      identity.forEach((i) => {
+        if (dropped.has(i)) return;
+        const from = replacement.get(i);
+        out.push(from === undefined ? { ref: refs[i] as PDFRef, old: i, from: -1 } : { ref: copied.refs[from] as PDFRef, old: i, from });
+        if (i === last) extra.forEach((ref, k) => out.push({ ref, old: -1, from: targets.length + k }));
+      });
+      const shape = out.map((o) => (o.from >= 0 ? sourceSizes[chosen[o.from] as number] : before[o.old]) as PageSnapshot);
+      return {
+        leaves: out.map((o) => o.ref),
+        // a replaced page keeps its place (its label, and where the reader is) but looks different
+        pageMap: out.map((o) => o.old),
+        changed: out.flatMap((o, i) => (o.from >= 0 && o.old >= 0 ? [i] : [])),
+        rotations: shape.map((s) => normalizeAngle(s.rotation)),
+        sizes: shape.map((s) => ({ width: s.width, height: s.height })),
+        warnings,
+      };
     }
   }
 }
