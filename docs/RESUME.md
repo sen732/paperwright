@@ -598,8 +598,13 @@ app, recheck of the 12 earlier Windows defects on this version.
   runs while starting the app again. **That timeout is unexplained**: 87 other starts did not reproduce it.
 - **Defect fixed: a toolbar button was cut off** when a contrast theme was switched on while the app was open. `OverflowBar.tsx` now also
   measures again when the items in the row change width. The new test in `toolbar-overflow.test.ts` fails without the fix.
-- After that: merged ec79722 (Compare scrolling fix). The installer has to be built again from here and the installed app tested again.
-- Not tested: Windows 11, a physical printer.
+- **Current installer: built from de049e4**, which has both fixes (the one above and ec79722, Compare scrolling). On the owner's PC in
+  `C:\pw-experiment\work\paperwright-installer\release\0.1.0`; setup SHA-256
+  1b26b15a63371b5c407fc5dc3c1cb3588abd860d4f07c9507baee70c71994116. Installed there; real-app suite on the installed copy: 68 of 68.
+- The crash-test timeout comes from the test tool: with other work loading the processor, 4 of 12 runs timed out, and each time the app's
+  window was open and responding while Playwright had not finished connecting. Where in Playwright is not known. Not changed.
+- Not tested: Windows 11, a physical printer. Not repeated on the de049e4 build: printing to PDF, uninstall, starting the portable copy
+  (all passed on f3b586b).
 
 ## Checkpoint: every headless test runs on Windows; two product defects; offline fix (Windows, assistant, 2026-12-27)
 - The owner approved installing test tools ("allow all"). They are listed in WINDOWS-VERIFICATION.md section 1a: MSYS2 (pdfsig,
