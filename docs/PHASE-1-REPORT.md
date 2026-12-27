@@ -12,7 +12,7 @@ release. It is a viewer. Nearly all of MASTER-VISION (editing, page management,
 annotations, redaction, forms, OCR, conversion, security, accessibility, archival,
 advanced features, the full UI, packaging) has not been started.
 
-Evidence conventions are in [STATUS.md](STATUS.md). "Owner-reported" means the
+Evidence conventions are in [STATUS-PHASE-1.md](STATUS-PHASE-1.md). "Owner-reported" means the
 assistant relies on the owner's report and has not seen the raw output.
 
 ## 1. What is genuinely implemented
@@ -67,7 +67,7 @@ layer test, a runner path bug. No assertion was weakened to pass.
 ## 3. What the validation found (and fixed)
 
 Eight issues surfaced only on Windows, all diagnosed from evidence and fixed with
-regression tests (details in STATUS.md): an Electron API used from memory, two test
+regression tests (details in STATUS-PHASE-1.md): an Electron API used from memory, two test
 races, a test-runner stall (**root cause never found**; now bounded and reported),
 a Windows `--import` path bug in the runner, a pdf.js asset-directory bug that broke
 every open in Node on Windows (43 tests), POSIX-only test expectations, and a

@@ -30,7 +30,7 @@ phases. Phase 2 is only the first slice of "write a PDF", and later phases build
    reopens, renders as expected, and passes independent validation (section 6).
 6. **Offline.** No network access, no cloud service, no telemetry.
 7. **Windows from the first line.** All eight issues found in Phase 1 validation surfaced only
-   on Windows runs, and four of them (#5 to #8 in STATUS.md) were Windows path handling that
+   on Windows runs, and four of them (#5 to #8 in STATUS-PHASE-1.md) were Windows path handling that
    Linux tests could not see. Every
    sub-checkpoint includes explicit Windows path tests (`path.win32` rules on any machine) and a
    real Windows run by the owner before it is called done.

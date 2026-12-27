@@ -2,13 +2,13 @@
 
 Scope: every bullet of MASTER-VISION §2–§17 compared with what is in `src/` and what the tests in `tests/` actually exercise. `docs/FEATURE-MATRIX.md` was rewritten from this audit on 2026-12-15 and must be kept in step with it. `docs/MASTER-VISION.md` is unchanged.
 
-Status words follow MASTER-VISION §17. **Linux-tested** means: engine and/or UI tests passed in the Linux development environment (poppler, qpdf, pikepdf, pypdf, LibreOffice, Tesseract as independent checks). **No item below is Windows-verified** except where the separate Windows session reported it (see "Unverified Windows behaviour"). Nothing here is claimed production-ready.
+Status words follow MASTER-VISION §17. **Linux-tested** means: engine and/or UI tests passed in the Linux development environment (poppler, qpdf, pikepdf, pypdf, LibreOffice, Tesseract as independent checks). **When this was written, no item below was Windows-verified** except where the separate Windows session reported it (see "Unverified Windows behaviour"). Nothing here is claimed production-ready.
 
 How this audit was made: bullets were matched to operation kinds (`src/engine/edit/types.ts`, `operations.ts`), engine modules, React components, and test files; a bullet is called **Not found** only when a search of `src/` found no implementation. Where a bullet is implemented, the status says what kind of test covers it, not that it is perfect.
 
 ## Update 2026-12-27: gaps closed since this audit
 
-The rows below replace what the older text says about the same items. Built on Linux with tests; "Windows" says what has run there. Files, tests and limits are in the first table of `docs/RESUME.md`.
+The rows below replace what the older text says about the same items. Built on Linux with tests. Since then the whole headless suite has also passed on Windows (`502617a`, with the fixes of `3625431`), and the installed program passed 68 of 68 real-program tests on Windows 10; what those drive is in FEATURE-MATRIX.md. The sections further down are the text of 2026-12-15 to 2026-12-20 and say "unverified on Windows" for things that have run there since. Files, tests and limits are in the first table of `docs/RESUME.md`.
 
 | § | Closed | Still open |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ The rows below replace what the older text says about the same items. Built on L
 | 13 | Printing with preview; one-step preparation for PDF/X | No PDF/A, PDF/X or PDF/UA conformance claim: there is no independent validator |
 | 14 | Portfolios (make, change, end); folder search index; workflows of several steps; queue | Scheduling |
 | 15 | Tools sidebar; shortcut list and changes | Screen-reader test with a real reader |
-| 17 | Memory test of the window (`memory.test.ts`) | Memory of the workers; a real printer; Windows runs of everything in this table |
+| 17 | Memory test of the window (`memory.test.ts`) | Memory of the workers; a real printer; Windows 11 |
 
 **XFA compatibility level (§7).** Paperwright never draws or runs XFA (`enableXfa: false`): the format was removed in PDF 2.0 and can carry scripts and server connections.
 - *Form with ordinary fields and an XFA copy* (static, hybrid): works fully on the ordinary fields. The first change that the copy would contradict removes the copy and says so; otherwise Acrobat would go on showing the old values and pages.

@@ -35,11 +35,10 @@ describe only tests written and run in this reconstruction.
 
 | Item | Status |
 | --- | --- |
-| Application code | Viewer foundation only (Phase 1) |
-| Application tests | Counted and dated in `docs/TESTING.md`; Linux only |
+| Application code | Written anew in this repository; see [docs/STATUS.md](docs/STATUS.md) |
+| Application tests | Counted and dated in `docs/TESTING.md`; Linux and Windows |
 | Original 149 tests | Not recovered; no claim made |
 
 ## Next steps
 
-See [docs/ROADMAP.md](docs/ROADMAP.md). Phase 0 (GitHub backup and master
-specification) is complete and verified.
+See [docs/ROADMAP.md](docs/ROADMAP.md).

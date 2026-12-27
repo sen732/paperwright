@@ -2,10 +2,12 @@
 
 Goal: fully offline, free, no-AI, professional Acrobat-class PDF editor (Electron + React + TypeScript, Windows 10/11 first).
 `docs/MASTER-VISION.md` is authoritative and must not be modified or reduced. Repo: https://github.com/sen732/paperwright.
-Historical resume text (2026-12-02 and before) is in git history; `docs/STATUS.md` still holds older per-area tables and is being brought up to date incrementally.
+Historical resume text (2026-12-02 and before) is in git history. The short current state is in `docs/STATUS.md`; the Phase 1 tables are in `docs/STATUS-PHASE-1.md`.
 
-## Missing features of the vision: branch `claude/project-thread-0xyf40` (from 2026-12-27, newest work)
-Started from `dev/windows-acceptance` de9b9b5 (which holds all of `dev/phase2-editing-continuation`). Everyday functions first, rarely used ones last. Nothing here has run on Windows or on a real printer yet. Not merged to `main` (needs the owner's approval).
+**State 2026-12-27:** everything below is merged into `main` (program code at `3625431`), including the Windows work, the missing features and the installer. The headless suite has run on Windows (last checkpoint in this file). Still untested: Windows 11 and a physical printer. No public release.
+
+## Missing features of the vision (2026-12-27, built on `claude/project-thread-0xyf40`, now in `main`)
+Started from `dev/windows-acceptance` de9b9b5 (which holds all of `dev/phase2-editing-continuation`). Everyday functions first, rarely used ones last. The headless tests of all of it pass on Windows. In the real program on Windows only the typefaces, the folder index, the print preview and printing to PDF were driven. No physical printer has been tried.
 
 | Done | Where | Limits |
 | --- | --- | --- |
@@ -33,7 +35,7 @@ Full suite on Linux at 86fe7ef: 1,681 of 1,681 pass; later commits add only test
 
 Memory: `tests/browser/memory.test.ts` opens, edits and closes two 40-page files 11 times; the window's heap grows by about 50 KB a round and no page elements or listeners stay. The memory of the worker processes is not measured.
 
-Still to do: a destructive picture crop; Windows and real-printer runs of everything above.
+Still to do: a destructive picture crop; a physical printer; real-program tests on Windows for the rest of the table.
 
 Tools the full suite needs on Linux: qpdf, poppler, tesseract (deu, fra), pdftk-java, TeX Live (latex-extra, xetex, fonts-recommended), fonts-inter, LibreOffice, Python with pikepdf, pypdf, Pillow, fontTools, numpy; set `PAPERWRIGHT_CMYK_PROFILE` to TeX Live's `FOGRA39L_coated.icc` and `TESSDATA_PREFIX` to the folder of the language files.
 
@@ -41,7 +43,7 @@ Tools the full suite needs on Linux: qpdf, poppler, tesseract (deu, fra), pdftk-
 - The owner authorised automatic commits and pushes of completed, tested work to **development branches**. Do not merge into `main`, force-push, rewrite history, publish releases or distribute binaries without explicit approval.
 - Run the full suite (`npm test`) and both typechecks (`npx tsc -p tsconfig.web.json --noEmit`, `npx tsc -p tsconfig.node.json --noEmit`) before every push of code. Never push secrets, temporary files or generated binaries.
 - Report the branch and commit hash after each push; after a push verify the remote hash (`git ls-remote`).
-- `main` is at `afc1f60` (small capitals, watermark selection, browser-test isolation; owner-approved). Development branch: `dev/phase2-editing-continuation` (branch from `afc1f60`).
+- State 2026-12-27: `main` contains every development branch. Start new work from `main`; the list of branches is in `DEVELOPMENT-HANDOFF.md`.
 
 ## Verified state at `afc1f60` (Linux, assistant)
 - Full suite 629/629, 0 skipped; both typechecks clean. Windows Electron has **not** been run on anything after the owner's earlier reports: Merged2.pdf small-capitals editing, the selection/highlighting report and the editor geometry are **unverified on Windows**.
@@ -50,12 +52,12 @@ Tools the full suite needs on Linux: qpdf, poppler, tesseract (deu, fra), pdftk-
 - Page editing, crop/resize, headers/footers/Bates/watermarks, bookmarks, picture/shape editing: implemented on Linux, see PHASE-2-EDITING.md.
 - Test infrastructure: each browser test process builds into its own temp dir (`PAPERWRIGHT_DIST`), so test files can run at the same time. `visual-stability.test.ts` waits for the view to reach the edit's page count (see PHASE-2-EDITING.md).
 
-## Known defects / open items
+## Known defects / open items (as of `afc1f60`; most are done since, see STATUS.md)
 - Bookmarks UI test intermittent timeout: cause found and fixed 2026-12-15 (panel did not re-read after rename+undo returned the document key to an earlier value); see MASTER-VISION-AUDIT.md. Windows still reports it as open until a Windows run passes it.
 - Real Merged2.pdf and the owner's Ctrl+Alt+D diagnostic (`window.__pwTextGeometry`) were never seen by the assistant.
 - Not implemented (MASTER-VISION scope remains): style controls and mixed sizes in a paragraph, form-XObject text, conversions, OCR, forms, signatures, encryption editing, redaction, annotations, accessibility, etc.
 
-## Next exact task
+## Next exact task (as of 2026-12-13; done since)
 Formatting controls and remaining text-editing scope: (1) size control and words of another size inside a paragraph (`mixable` currently requires one size); (2) paragraph split/merge inside mixed paragraphs; (3) text inside form XObjects. Then continue with MASTER-VISION areas not yet started (rest of annotations: XFDF import/export, stamps, callouts, move/select, comparison; forms; OCR; conversions; signatures/encryption; accessibility; optimization; ...) in that order of editing value.
 Done on the dev branch: paragraph split (Shift+Enter) and merge (Backspace/Delete); mixed typefaces/colours inside a paragraph; Add text (new text boxes); Replace text across the document; format bar (colour/bold/italic, `format-block`); annotations engine + comment tools + Comments panel; permanent redaction (area and search marks, hidden-data removal); forms filling/flattening/creation/properties/tab order/data import-export (formatting, validation, calculation, signature fields still to do); password protection that preserves the original encryption (file key and /Encrypt entries), user/owner authorisation, per-operation permission enforcement, protected extract/split/merge outputs; redaction security hardening (see PHASE-2-EDITING.md; redaction still NOT considered secure until independent real-document tests and Windows verification) (see PHASE-2-EDITING.md).
 

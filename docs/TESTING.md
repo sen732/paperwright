@@ -4,18 +4,33 @@ Requirements: [MASTER-VISION.md](MASTER-VISION.md) §17. The original project's
 149 tests are **not** counted, reused or claimed. Every number below was
 produced by running the suite in this reconstruction.
 
-## Latest full runs
+## Latest full runs (2026-12-27)
+
+| Run | Version | Suite | Result |
+| --- | --- | --- | --- |
+| Windows 10, Node 26.13.1, lockfile versions | `502617a` | `npm test`, in 17 parts | **1,685 tests in 199 files: 1,682 passed, 1 failed, 2 skipped.** The failure (a cancelled Office conversion reported as a file error) and one skip were fixed in `3625431`; the affected files pass. The other skip does not apply on Windows |
+| Linux | `cb7d5c5` | `npm test` | 1,683 of 1,684 passed; the failure was a mistake in a test, fixed in `502617a` |
+| Windows 10, from source | `98bca9c` | `npm run test:electron` | 64 of 64 |
+| Windows 10, installed program | `de049e4` | `npm run test:electron` with `PAPERWRIGHT_APP_EXE` | 68 of 68 |
+
+The whole suite has not been run again on `3625431`. Details, test tools and open intermittent tests: [RESUME.md](RESUME.md),
+[WINDOWS-VERIFICATION.md](WINDOWS-VERIFICATION.md) section 1a and [STATUS.md](STATUS.md). Some tests need more tools than the two that are checked
+first: Tesseract, LibreOffice, TeX Live, Python packages and others, listed in the same places.
+
+Everything below this line was written in Phase 1 (November 2026) and is kept because the runner and the layers still work this way.
+
+## Full runs in Phase 1
 
 | Run | Platform and versions | Suite | Result |
 | --- | --- | --- | --- |
-| Assistant, 2026-11-30, commit `e483242` | Linux, Node v22.23.5; **older dependency versions than the lockfile** (pdfjs-dist 6.2.108, Playwright 1.63.0; see STATUS.md) | `npm test` (unit 105, engine 67, browser 34) | **206 run, 206 passed, 0 failed, 0 cancelled, 0 skipped** |
+| Assistant, 2026-11-30, commit `e483242` | Linux, Node v22.23.5; **older dependency versions than the lockfile** (pdfjs-dist 6.2.108, Playwright 1.63.0; see STATUS-PHASE-1.md) | `npm test` (unit 105, engine 67, browser 34) | **206 run, 206 passed, 0 failed, 0 cancelled, 0 skipped** |
 | **Owner-reported**, 2026-11-30, commit `e483242` | Windows (build not reported), Node v26.13.1, npm 11.20.0, `npm ci` from the committed lockfile (pdfjs-dist 6.5.438), qpdf 12.4.2 | `npm test` | **206 run, 206 passed, 0 failed, 0 cancelled, 0 skipped**, `RESULT: ALL FILES COMPLETED AND PASSED` |
 | **Owner-reported**, same | same | `npm run test:electron` (real Electron 45.5.0) | **13 of 13 passed** |
 | **Owner-reported**, same | same | `npm run typecheck`, `typecheck:electron`, `typecheck:react`, `npm run build` | All passed |
 
 The assistant did not see the raw output of the latest Windows run; it is recorded
 as reported. Earlier Windows runs that failed (and what was found) are in
-STATUS.md under "Validation findings".
+STATUS-PHASE-1.md under "Validation findings".
 
 Commands: `npm test` (bounded runner, all files), `npm run test:unit`,
 `npm run test:engine`, `npm run test:browser`, `npm run test:electron` (real
@@ -85,7 +100,7 @@ first 6 full runs) although it passed 14/14 in isolation.
 - **Update 2026-11-30:** that possibility materialized once. A Linux `npm test` run reported
   205/206 with only documentation changed; its output was not captured, so the test is
   unidentified, and 14 later runs (7 under CPU load) were all 206/206. Recorded as an open
-  item in STATUS.md; capture full output of every run.
+  item in STATUS-PHASE-1.md; capture full output of every run.
 
 ## Windows `npm test` stall (reported 2026-11-29): history and diagnosis status
 
@@ -159,9 +174,9 @@ npm run test:raw
 
 `tests/electron/app.electron.ts` (`npm run test:electron`) launches the built
 app in **real Electron** through Playwright, with no mocked Electron module. It
-is deliberately not part of `npm test`, and it has only ever run on Windows
+is deliberately not part of `npm test`. In Phase 1 it had only run on Windows
 (owner-reported: 13 of 13 passed on `e483242`; an earlier run was 11 of 13, both
-failures being test defects, see STATUS.md).
+failures being test defects, see STATUS-PHASE-1.md). The folder now holds 25 files that drive editing, dialogs, recovery, OCR and more.
 
 - **What it checks:** startup from the `paperwright://` scheme; the page sees the
   preload bridge but no `require`, `module`, `process` or `global`; the renderer
@@ -182,7 +197,7 @@ failures being test defects, see STATUS.md).
 - Without Electron installed, the file loads and every group reports as skipped
   with the reason; skips are never counted as passes.
 
-## Not verified — do not infer otherwise
+## Not verified at the end of Phase 1 (current list: STATUS.md)
 
 | Requirement (§17) | Status |
 | --- | --- |
@@ -196,7 +211,7 @@ failures being test defects, see STATUS.md).
 | Independent PDF parser validation, save-and-reopen | Not applicable yet (the viewer does not write PDFs); **required from Phase 2 on** |
 | Native dialog, real drag and drop, native clipboard | Manually verified on one Windows PC (owner-reported); not automated |
 
-## Known test-environment notes
+## Test-environment notes of Phase 1
 
 - The Linux workspace's `node_modules` is a symlink to a pre-installed toolchain
   with older versions than the lockfile; there, Electron and the React types are

@@ -1,17 +1,17 @@
 # Building, running and packaging Paperwright on Windows
 
-Status: **written on Linux, not yet run on Windows.** Every command below is unverified until the owner
-runs it. Report failures verbatim; nothing here has been confirmed by a Windows run.
+Status (2026-12-27): building, the helper, packaging, the installer and the tests have been run on one Windows 10 PC with Node 26.
+Windows 11 and Node 22 on Windows have not been tried. Results: [STATUS.md](STATUS.md).
 
 Paperwright is fully offline. The build needs the npm registry once (`npm ci`) and a local C toolchain
-for the native helper; the finished app makes no network requests.
+for the native helper; the installer also needs Inno Setup and Tesseract. The finished app makes no network requests.
 
 ## Prerequisites
 
 | Need | Notes |
 |---|---|
 | Windows 10 or 11, x64 | Windows is the first supported platform. |
-| Node.js 22 | Same major as the development machine. |
+| Node.js 22.13 or newer | The Windows runs used Node 26. |
 | Git | To clone the repository. |
 | w64devkit (portable GCC) | Only for building the native helper. Unzip anywhere; no install, no PATH change. Default location the script expects: `C:\pw-experiment\tools\w64devkit` (override with `-ToolDir`). |
 
@@ -158,16 +158,12 @@ built they fail with the fix (`npm run build:helper`) instead of using a simulat
 npm run typecheck         # node + web projects (works offline)
 npm run check:test-tools  # lists qpdf, pdfinfo, the helper and symlink support
 npm test                  # runs the check above, then unit, engine and browser tests (browser tests need Playwright's Chromium)
-npm run test:electron     # real Electron tests; needs Electron, a build and the helper. Never yet run.
+npm run test:electron     # real Electron tests; needs a build and the helper, and a desktop nobody is using
 ```
 
 ## Known limitations
 
 * **Saving is limited to local drive-letter paths** (`C:\Folder\file.pdf`). Network shares (UNC paths) are refused by the native helper and are therefore refused by the app with an explanation; mapped network drives, USB drives and OneDrive/cloud folders are untested and may be refused. Opening files from those places for reading is not restricted.
 
-* `typecheck:react` and `typecheck:electron` need `@types/react`, `electron` types and similar packages.
-  They could not be run on the Linux development machine (no network), so TSX files and `main.ts` have
-  been checked only by the bundler. Run both after `npm ci` and report errors.
-* `package-lock.json` was edited by hand (moving `pdf-lib` to production dependencies). Regenerate it
-  with `npm install` on a machine with network access, then review the diff before committing.
+* `npm run typecheck` does not cover the React components or `main.ts`. Run `npm run typecheck:react` and `npm run typecheck:electron` too.
 * Helper licence and redistribution: see `native\pw-replace\LICENSING.md` and `docs\THIRD-PARTY.md`.

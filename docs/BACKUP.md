@@ -44,7 +44,7 @@ guarantee.
 | Working tree clean after push | Verified before this documentation update |
 
 The Phase 1 checkpoint's own limits (Electron never run, `.tsx` unchecked, no
-Windows testing, no lockfile) have since been addressed; see STATUS.md.
+Windows testing, no lockfile) have since been addressed; see STATUS-PHASE-1.md.
 
 ### Validation-period pushes (2026-11-28 to 2026-11-30)
 

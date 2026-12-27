@@ -1,5 +1,9 @@
 # Phase 2 — PDF Editing and Page Management: what exists
 
+> **Development log.** Each part describes the state on the day it was written, mostly on Linux. Notes such as "not yet committed" or "not run on Windows"
+> are historical; the current state is in [STATUS.md](STATUS.md). The limits and residual risks described here still apply unless a later part or
+> [RESUME.md](RESUME.md) says otherwise.
+
 Status of the implementation batch 1 (local, **not yet committed or pushed**). Evidence is **Linux, assistant-run**
 unless stated. Nothing here has been run on Windows or in real Electron.
 

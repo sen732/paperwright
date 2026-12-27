@@ -2,7 +2,9 @@
 
 Written 2026-12-20 for the next developer or AI coding assistant. Read this first, then `docs/MASTER-VISION.md` (authoritative, never reduce it), `docs/MASTER-VISION-AUDIT.md` (gap checklist), `docs/FEATURE-MATRIX.md`, `docs/RESUME.md` (dated checkpoints, newest at the end).
 
-> **Newer work (2026-12-27):** branch `claude/project-thread-0xyf40` holds the missing vision features and everything of `dev/windows-acceptance` and the installer branch `claude/project-thread-hp7ux2` up to that day. Where this document and the first table of `docs/RESUME.md` or "Update 2026-12-27" in `docs/MASTER-VISION-AUDIT.md` differ, those two are right. After a dependency change run `npm run licenses`. Run all four typechecks: `npm run typecheck` does not cover `App.tsx`.
+> **State 2026-12-27:** all work is merged into `main`: the vision features, the Windows fixes and the installer. Sections 5, 7 to 10 and 12 below are of
+> 2026-12-20 and partly out of date; `docs/STATUS.md`, the first table of `docs/RESUME.md` and "Update 2026-12-27" in `docs/MASTER-VISION-AUDIT.md` are right
+> where they differ. After a dependency change run `npm run licenses`. Run all four typechecks: `npm run typecheck` does not cover `App.tsx`.
 
 **Product:** free, fully offline, AI-free, independently branded desktop PDF editor aiming at Acrobat-Pro-class function. Electron + React + TypeScript, Windows first. No release date exists and none may be invented; do not publish a release or merge to `main` without the owner's explicit approval.
 
@@ -13,8 +15,9 @@ Repo `github.com/sen732/paperwright`.
 | Branch | Role | Rule |
 | --- | --- | --- |
 | `main` | Protected, last owner-accepted state | Never touch without explicit approval |
-| `dev/phase2-editing-continuation` | All feature work (this session's line) | Push verified work only; never force-push |
-| `dev/windows-acceptance` | Owned by the separate Windows Claude Code session (real Electron/Windows tests) | Do not modify; merge it *into* the feature branch (non-destructive) |
+| `dev/phase2-editing-continuation` | Earlier feature work; fully contained in `main` | Start new work from `main`; never force-push |
+| `dev/windows-acceptance` | Windows test session; contained in `main` as of `3625431` | Do not modify from elsewhere |
+| `claude/project-thread-0xyf40`, `claude/project-thread-hp7ux2` | Missing features and installer; contained in `main` as of `3625431` | |
 
 Verified commits are listed in section 12 (kept current by the last commit of each session).
 
@@ -37,7 +40,7 @@ npm run typecheck:electron && npm run typecheck:react
 npm run build
 npm start          # needs the electron package (not installed in the Linux sandbox used so far)
 ```
-Windows build/packaging: `docs/WINDOWS-BUILD.md` (needs PowerShell + a C toolchain for `native/pw-replace`; `npm run build:helper`, `npm run package:win`). Packaging is untested for anything added after Phase 1.
+Windows build/packaging: `docs/WINDOWS-BUILD.md` (needs PowerShell + a C toolchain for `native/pw-replace`; `npm run build:helper`, `npm run package:win`). Packaging and the installer were tested on Windows 10 (2026-12-27).
 
 ## 4. Tests
 
@@ -70,12 +73,12 @@ Limits worth knowing: viewer text selection/highlighting on unusual files, parag
 
 ## 8. Security and licensing blockers
 
-- Licence for Paperwright itself undecided (no LICENSE file). Tesseract and LibreOffice are invoked as external programs; whether and how to bundle them is undecided and needs redistribution review. Electron's bundled licences, pdf.js (Apache-2.0), pdf-lib (MIT), React must ship with notices; see `docs/LICENSE-INVENTORY.md` and `docs/THIRD-PARTY.md` (`scripts/license-inventory.ts` regenerates the inventory). `sharp`/libvips (LGPL) is test-only and must never ship.
+- Paperwright is GPL-3.0-only (`LICENSE`). Tesseract and LibreOffice are run as external programs; the Windows package includes Tesseract, not LibreOffice. What is left to check before a release: `docs/LEGAL-COMPLIANCE.md`. Electron's bundled licences, pdf.js (Apache-2.0), pdf-lib (MIT), React must ship with notices; see `docs/LICENSE-INVENTORY.md` and `docs/THIRD-PARTY.md` (`scripts/license-inventory.ts` regenerates the inventory). `sharp`/libvips (LGPL) is test-only and must never ship.
 - No security claim for redaction/encryption beyond what tests prove; no PDF/A/X/UA conformance claim.
 
 ## 9. Windows packaging requirements
 
-Electron 45.x, `native/pw-replace` helper compiled on Windows and placed under `dist\native`, code signing not set up, installer not built, auto-update intentionally absent (offline). See `docs/WINDOWS-BUILD.md`.
+Electron 45.x, `native/pw-replace` helper compiled on Windows and placed under `dist\native`, code signing not set up, auto-update intentionally absent (offline). The installer is made by `npm run installer:win`. See `docs/WINDOWS-BUILD.md`.
 
 ## 10. Next tasks (in order)
 

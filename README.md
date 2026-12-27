@@ -1,43 +1,107 @@
-# PaperWright
+# Paperwright
 
-PaperWright is an effort to build a PDF editor that can genuinely compete with
-Adobe Acrobat Pro in professional PDF editing capability.
+A free PDF editor for Windows that works entirely on your own computer: no account, no subscription, no internet
+connection, no telemetry and no AI.
 
-## Status: new reconstruction — Phase 1 (PDF viewer foundation)
+Paperwright is built with Electron, React and TypeScript. It is free software under the
+[GNU General Public License, version 3](LICENSE).
 
-- This repository is a **fresh reconstruction**. It is **not** a recovery of
-  the original PaperWright application.
-- The original application, its Git history and its source code are **lost**
-  and have **not** been recovered.
-- It currently contains a PDF **viewer** foundation only: open, render,
-  navigate, thumbnails, zoom, view rotation, text selection, document info,
-  tabs and drag-and-drop. **There is no PDF editing yet.**
-- The reconstruction's own test suite passes on Linux (see
-  [docs/TESTING.md](docs/TESTING.md) for exact numbers and what is *not*
-  verified). The Electron shell has not yet been run, and nothing has been
-  tested on Windows.
-- No claim is made about the original project's test suite. In particular,
-  this repository does **not** claim that the original 149 tests still pass.
+## State of the project
 
-See [RECONSTRUCTION.md](RECONSTRUCTION.md) for the full account of what was
-lost and what this repository is, and [docs/BACKUP.md](docs/BACKUP.md) for how
-the backup was verified.
+- Version 0.1.0. The everyday functions below are built and tested. **There is no public release yet**, so there is nothing to
+  download here; you can [build it yourself](#build-it), including the installer.
+- Tested on one Windows 10 PC and on Linux. **Windows 11 and printing on a physical printer have not been tested.**
+- What was tested, where, and what is still open: [docs/STATUS.md](docs/STATUS.md).
+
+## What it does
+
+| Area | Functions |
+| --- | --- |
+| Read | Tabs, thumbnails, bookmarks, zoom, search in one or many PDFs, an optional search index for folders you choose |
+| Edit text | Change existing text with paragraph reflow; colour, bold, italic, underline, size, typeface, spacing and alignment; move, resize or delete text; add text; find and replace |
+| Pictures and shapes | Add, replace, move, resize, rotate, crop and delete pictures; draw shapes; edit links |
+| Pages | Insert, delete, replace, reorder, rotate, crop, resize, merge, split and extract; headers, footers, page and Bates numbers, backgrounds, watermarks, page labels |
+| Review | Highlights, notes, drawings, stamps, callouts, comment import and export (XFDF), comparison of two documents |
+| Forms | Fill, create, check, calculate, flatten, import and export data |
+| Remove | Watermarks (by clicking them or from a list), redaction of areas and words, hidden data |
+| Protect and sign | Passwords, permissions, certificate encryption, digital signatures and their inspection |
+| Scans | Offline text recognition (OCR) with Tesseract, with a check of the words before they are added |
+| Convert | PDF to Word, Excel, PowerPoint, HTML, CSV, text, PNG, JPEG and TIFF; pictures and text to PDF; Office files to PDF when LibreOffice is installed |
+| Print | Preview, page ranges, several pages on a sheet, copies, grey |
+| Specialist | Smaller files, accessibility check and repair, preflight, CMYK conversion, PDF/A and PDF/X preparation, attachments, portfolios, measuring, batch workflows |
+| Program | Autosave and crash recovery, light, dark and high-contrast themes, interface size, keyboard shortcuts you can change |
+
+The full list with limits is in [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md).
+
+## Known limits
+
+- **Redaction:** the marked content is removed from the file, and the result is checked. Paperwright still does not promise that no trace can
+  remain in every kind of PDF. Check important files yourself before you pass them on.
+- **Standards:** no conformance with PDF/A, PDF/X, PDF/UA or PAdES is claimed, because no independent validator has confirmed it.
+- **Signatures:** whether a certificate has been revoked is not looked up online. Signed files open for reading; editing them would break the signature.
+- **Conversion** to Office formats is an approximation of the layout. It has been checked with LibreOffice, not with Microsoft Office.
+- **Cropping a picture** hides the cropped part; the picture data stays in the file.
+- **XFA forms:** forms that exist only as XFA are not supported. Ordinary fields beside an XFA copy work.
+- **Added text and typefaces:** scripts whose letters must be joined or reordered (Arabic, Hebrew, Thai, Indic) are refused.
+- **Text recognition** comes with English, German and French in the Windows package.
+- **Saving** over an existing file works on local drives only. Network shares are refused; USB and cloud folders are untested.
+- **Printing** sends pages as 300 dpi pictures.
+- The installer is **not signed**, so Windows SmartScreen may warn when it starts.
+
+## Build it
+
+You need Windows 10 or 11 (64-bit), Node.js 22.13 or newer, Git, and the portable
+[w64devkit](https://github.com/skeeto/w64devkit) toolchain for the small helper that replaces files safely.
+
+```powershell
+git clone https://github.com/sen732/paperwright.git
+cd paperwright
+npm ci
+npm run build
+npm run build:helper
+npm start
+```
+
+To make the installer you also need [Inno Setup 7](https://jrsoftware.org/isdl.php) and, for text recognition, an installed
+[Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) with the `eng`, `deu`, `fra` and `osd` language files:
+
+```powershell
+npm run installer:win
+```
+
+It writes `release\<version>\` with the installer, a portable zip, the matching source code and checksums. It publishes nothing. The
+installer needs no administrator rights. Tool locations, options and the details are in [docs/WINDOWS-BUILD.md](docs/WINDOWS-BUILD.md).
+
+Downloading the packages and tools needs the internet once. The finished program does not use it.
+
+## Test it
+
+```powershell
+npm run typecheck; npm run typecheck:electron; npm run typecheck:react
+npm test                # unit, engine and browser tests
+npm run test:electron   # the real program on Windows
+```
+
+The tests check results with independent programs such as qpdf and poppler, which you have to install:
+[docs/TESTING.md](docs/TESTING.md).
 
 ## Documents
 
 | File | Purpose |
 | --- | --- |
-| [RECONSTRUCTION.md](RECONSTRUCTION.md) | Honest account of the loss and the reconstruction |
-| [docs/BACKUP.md](docs/BACKUP.md) | Backup policy and verification record |
-| [docs/MASTER-VISION.md](docs/MASTER-VISION.md) | Master vision specification for the product |
 | [docs/STATUS.md](docs/STATUS.md) | What exists now and how well it is verified |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Phases and exit criteria |
-| [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md) | Every specified feature and its status |
-| [docs/TESTING.md](docs/TESTING.md) | Test results and verification gaps |
-| [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md) | Dependency and licence inventory (not a legal audit) |
+| [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md) | Functions, where they were tested, and gaps |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Phases and what is left |
+| [docs/WINDOWS-BUILD.md](docs/WINDOWS-BUILD.md) | Building, packaging and the installer |
+| [docs/TESTING.md](docs/TESTING.md) | Test results and how to run the tests |
+| [docs/MASTER-VISION.md](docs/MASTER-VISION.md) | The full specification |
+| [docs/RESUME.md](docs/RESUME.md), [DEVELOPMENT-HANDOFF.md](DEVELOPMENT-HANDOFF.md) | Working notes for whoever continues development |
+| [docs/LEGAL-COMPLIANCE.md](docs/LEGAL-COMPLIANCE.md), [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md) | Licences of everything that is used, and what to check before a release |
+| [RECONSTRUCTION.md](RECONSTRUCTION.md), [docs/BACKUP.md](docs/BACKUP.md) | How this repository began after the original program was lost |
 
-## Development
+## Licence
 
-Phase 0 (backup) is complete and Phase 1 is in progress. Commands:
-`npm run build`, `npm run typecheck`, `npm test`. Dependencies are declared in
-`package.json`; a lockfile does not exist yet.
+Paperwright is licensed under the GNU General Public License, version 3 only ([LICENSE](LICENSE)). It comes without any warranty. The licences of
+the software it includes are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+
+Paperwright is not connected with Adobe or Microsoft. Their product names are used only to say what its files work with.

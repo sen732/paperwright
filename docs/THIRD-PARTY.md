@@ -3,15 +3,14 @@
 This is a **working inventory**, not the formal licence audit required before
 release by MASTER-VISION §18. The full texts are in `THIRD-PARTY-LICENSES.txt`, the reasoning in
 `docs/LEGAL-COMPLIANCE.md`. **No legal clearance is claimed.** Versions and
-licences below were read from the committed lockfile on 2026-11-30;
-transitive dependencies have **not** been inventoried.
+licences below were read from the committed lockfile. Every package in it, with
+its declared licence, is in `docs/LICENSE-INVENTORY.md`.
 
 ## Direct dependencies (locked versions)
 
 Versions and licence fields below are read from the committed `package-lock.json`
 (generated on the owner's Windows PC, commit `5b2aee1`). The licence field is
-what each package declares; **transitive dependencies (71 packages in the lock)
-have not been audited**.
+what each package declares. No lawyer has reviewed them.
 
 | Package | Locked version | Licence (declared) | Role | Ships in app? |
 | --- | --- | --- | --- | --- |
@@ -42,13 +41,12 @@ pdfjs-dist 6.2.108); the lockfile versions above are what the Windows run used.
 
 `@napi-rs/canvas` and `pdfjs-dist/legacy` are used only in Node (tests and
 worker threads). The renderer uses the standard pdf.js build in the browser.
-Whether `@napi-rs/canvas` ships in the final installer depends on whether
-workers are packaged; that decision is not yet made.
+`@napi-rs/canvas` is not in the Windows package.
 
 ## Data and assets copied from pdfjs-dist into `dist/renderer/pdfjs/`
 
-Each carries its own licence file, which is copied alongside it. These have been
-**listed but not reviewed**:
+Each carries its own licence file, which is copied alongside it. How they fit with
+GPL-3.0, and what is left to confirm, is in `docs/LEGAL-COMPLIANCE.md`:
 
 | Asset | Licence file(s) present | Note |
 | --- | --- | --- |
@@ -81,12 +79,8 @@ to be examined, not assumed).
 - Imports only Windows system DLLs (checked by `build.ps1`: no networking DLLs). Fully offline.
 - Paperwright's own licence (GPL-3.0-only, chosen by the owner 2026-12-26, see `LICENSE`) also covers this source.
 
-## Required before release (not done)
+## Required before release
 
-- Record every transitive dependency and its licence from the lockfile (the lockfile
-  now exists; the audit has not been done).
-- Audit Electron/Chromium bundled licences from the actual installer.
-- Review fonts, icons, OCR language data (tessdata licence texts to be included with a bundled engine), and the data files above.
-- Produce `THIRD-PARTY-LICENSES.txt`, `NOTICE.txt` if required, and
-  `docs/LEGAL-COMPLIANCE.md`.
+- The five checks at the end of `docs/LEGAL-COMPLIANCE.md`.
+- Done 2026-12-27: `THIRD-PARTY-LICENSES.txt`, `docs/LEGAL-COMPLIANCE.md` and the list of all packages (`docs/LICENSE-INVENTORY.md`).
 - Done 2026-12-26: the owner chose GPL version 3 for Paperwright (`LICENSE`, `"license": "GPL-3.0-only"` in package.json). Every released build must come with, or offer, its exact source.

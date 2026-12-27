@@ -1,43 +1,31 @@
 # Roadmap
 
-Derived from MASTER-VISION §20. A phase is only marked complete when its exit
-criteria are verified, not when code exists.
+Derived from MASTER-VISION §20. "Built" means that the functions exist and have automated tests; it does not mean that every exit criterion is met.
+The evidence is in [STATUS.md](STATUS.md), the open points of each section in [MASTER-VISION-AUDIT.md](MASTER-VISION-AUDIT.md).
 
-| Phase | Scope | State |
-| --- | --- | --- |
-| 0 | Persistent GitHub backup and master specification | **Complete** (verified 2026-11-27) |
-| 1 | Application architecture and PDF rendering | **Finalized by the owner (2026-11-30)** after automated verification on Linux and Windows and the 8 mandatory manual Windows gates (owner-reported). Qualifications and open items: [PHASE-1-REPORT.md](PHASE-1-REPORT.md) |
-| 2 | Page management and content editing | **Plan approved with decisions D1 to D7 (2026-11-30). Only 2.0 (research and isolated spikes) is authorized; no production PDF editing code.** [PHASE-2-PLAN.md](PHASE-2-PLAN.md) |
-| 3 | Watermark removal and permanent redaction | Not started |
-| 4 | PDF security and signatures | Not started |
-| 5 | OCR and scanned document processing | Not started |
-| 6 | Conversion, compression, and comparison | Not started |
-| 7 | Professional desktop UI and design system | Not started (a minimal viewer shell exists) |
-| 8 | Advanced Acrobat-class functionality | Not started |
-| 9 | Real-document testing, integration, and performance | Not started |
-| 10 | Windows installation, licensing audit, final validation, release | Not started |
+| Phase | Scope | State (2026-12-27) | Open |
+| --- | --- | --- | --- |
+| 0 | GitHub backup and master specification | **Complete** (2026-11-27) | |
+| 1 | Architecture and PDF rendering | **Finalized by the owner** (2026-11-30), see [PHASE-1-REPORT.md](PHASE-1-REPORT.md) | Some manual checks, below |
+| 2 | Page management and content editing | Built | Destructive picture crop |
+| 3 | Watermark removal and permanent redaction | Built | Redaction is not declared secure for every PDF |
+| 4 | PDF security and signatures | Built | Certificate encryption not checked in other readers; no PAdES claim |
+| 5 | OCR and scanned documents | Built | |
+| 6 | Conversion, compression and comparison | Built | OpenDocument and old Office export; not checked in Microsoft Office |
+| 7 | Desktop interface | Built | Test with a real screen reader |
+| 8 | Advanced functions | Built | Scheduled batch jobs |
+| 9 | Real documents, integration, performance | Partly done | More real-world documents; memory of the worker processes |
+| 10 | Windows installation, licence audit, validation, release | Installer built and tested on Windows 10 | Windows 11, a physical printer, the licence checks below, signing (optional), the release itself |
 
-## Phase 1 exit criteria
+## Before a public release
 
-- [x] Documentation set exists (STATUS, ROADMAP, FEATURE-MATRIX, TESTING, THIRD-PARTY, BACKUP, WINDOWS-VERIFICATION, PHASE-1-REPORT).
-- [x] Modular separation: main, preload, renderer, PDF engine, rendering engine, file handling, workers.
-- [x] Viewer features implemented (open, render, navigate, thumbnails, zoom, fit, rotate, select text, info, tabs, drag and drop, errors).
-- [x] Engine, unit and Chromium tests pass on Linux (206/206).
-- [x] **Electron app launched and Electron integration tests passing** (Windows, owner-reported: 13/13 on `e483242`).
-- [x] **`.tsx` files type-checked** (Windows, owner-reported: `typecheck:react` passed with real React types).
-- [x] **Reproducible install** (`package-lock.json` committed as `5b2aee1`; `npm ci` passed on Windows; reviewed).
-- [x] **Full automated suite on Windows** (owner-reported: 206/206, 0 skipped).
-- [x] **Mandatory manual Windows gates (owner decision, 2026-11-30): checks #1, #2, #3, #6, #7, #8, #12 and #14** in `docs/WINDOWS-VERIFICATION.md`. All passed (owner-reported; no screenshots or logs supplied to the assistant). No critical security, data-integrity or stability failure was reported.
-- [x] **Phase 1 finalized by the owner** (2026-11-30) with the qualifications in `docs/PHASE-1-REPORT.md`.
-
-Still open and **required before public release** (preferably earlier): manual checks #4, #5, #9, #10, #11 and #13 (#9 and #13 are partly covered; network-share and long paths, and 100%/200% scaling, are unverified), and the mandatory comprehensive software licensing audit before the final release checkpoint (Phase 10; not done, see THIRD-PARTY.md).
-
-Carried forward, not Phase 1 blockers but required before release: Node 22 LTS on
-Windows, real-world document testing, large-file and memory testing,
-accessibility testing, licence audit.
+1. Print from the installed program on a physical printer.
+2. Try the installer and the program on Windows 11.
+3. Do the five checks at the end of [LEGAL-COMPLIANCE.md](LEGAL-COMPLIANCE.md).
+4. Finish the open manual checks in [WINDOWS-VERIFICATION.md](WINDOWS-VERIFICATION.md), section 5 (#4, #5, #9, #10, #11 and #13; automated tests now cover parts of them).
+5. The owner decides on the release. Nothing is published without that decision.
 
 ## Standing rules (from MASTER-VISION §19)
 
-Every checkpoint: run tests, verify source, commit, push, verify the remote
-hash, verify tags, update docs. No force-pushing. Stop substantial development
-if backup verification fails.
+Every checkpoint: run tests, verify source, commit, push, verify the remote hash, verify tags, update docs. No force-pushing. Stop substantial
+development if backup verification fails.

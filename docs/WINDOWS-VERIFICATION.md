@@ -7,11 +7,20 @@ This file separates **automated verification** (run by the test suites) from
 
 | Layer | State |
 | --- | --- |
-| Automated, Windows | **Passed (owner-reported)**, commit `e483242`, see section 2 |
+| Automated, Windows | **Latest: 2026-12-27, section 1a.** Phase 1: passed (owner-reported), commit `e483242`, section 2 |
 | Manual acceptance on Windows | **The 8 mandatory gate checks passed (owner-reported, 2026-11-30).** Six checks stay open (section 5) |
 | Windows compatibility claim | **Not made.** One Windows PC and Node v26.13.1 passed the automated checks and the 8 gate checks; that is evidence, not a compatibility certificate |
 
 ## 1a. Assistant-run results on the owner's Windows PC (latest; details in RESUME.md)
+
+| Layer (2026-12-27) | Commit | Result |
+| --- | --- | --- |
+| Headless suite | `502617a` | 1,682 of 1,685 passed, 1 failed, 2 skipped. The failure and one skip are fixed in `3625431`; the affected files pass |
+| Real program, installed copy | `de049e4` | 68 of 68 |
+| Real program, from source | `98bca9c` | 64 of 64 |
+| Installer: install, upgrade, uninstall, "Open with", printing to PDF, bundled text recognition, portable copy | `f3b586b` | Works |
+
+Not tested: Windows 11 and a physical printer. The runs before these:
 
 These runs were made by the Windows Claude Code session on the owner's PC: Windows 10 Home 19045, Node 26.13.1, Electron 45.5.0.
 It saw the raw output.
@@ -61,7 +70,7 @@ from File Explorer, the native clipboard, display scaling, paths on network
 shares and non-ASCII user paths, and Task Manager process cleanup are only
 partly or not at all covered. Those are the manual checks below.
 
-History of earlier failing Windows runs and their causes: STATUS.md, "Validation
+History of earlier failing Windows runs and their causes: STATUS-PHASE-1.md, "Validation
 findings".
 
 ## 3. Retest procedure (any machine, Windows PowerShell)
