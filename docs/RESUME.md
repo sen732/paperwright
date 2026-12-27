@@ -665,3 +665,9 @@ app, recheck of the 12 earlier Windows defects on this version.
 - At cb7d5c5, the same code as 502617a apart from one signature test, the checks were:
   - all typechecks clean
   - real app: startup and opening 13 of 13, offline 1 of 1, Compare 2 of 2
+
+## Checkpoint: first public release prepared (Linux, assistant, 2026-12-27)
+- The five licence checks in LEGAL-COMPLIANCE.md are done. No program code changed: only notices and documents.
+- The exact versions of the 22 library packages in `resources\ocr` were identified, and their sources collected in
+  `Paperwright-0.1.0-third-party-sources.zip` with those of the Liberation fonts and of Electron's FFmpeg.
+- Nothing is published until the owner says so. Release text: RELEASE-NOTES-0.1.0.md.

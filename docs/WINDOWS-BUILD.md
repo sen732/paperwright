@@ -76,6 +76,9 @@ whoever gets the program) and `SHA256SUMS.txt`. It publishes nothing. The instal
 * replaces an older version and keeps settings and recovery copies; refuses while Paperwright is open, because it may hold unsaved work;
 * on uninstall, asks whether settings and recovery copies should go too (No is the default, and the answer when silent).
 
+Before a build is published, put `Paperwright-<version>-third-party-sources.zip` next to it (what it holds: [LEGAL-COMPLIANCE.md](LEGAL-COMPLIANCE.md))
+and add its checksum to `SHA256SUMS.txt`.
+
 It is not signed, so Windows SmartScreen warns about a downloaded copy, and Smart App Control, if on, blocks it.
 
 To run the real-app tests against an installed or portable copy instead of `dist\`:

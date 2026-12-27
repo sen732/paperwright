@@ -74,13 +74,13 @@ to be examined, not assumed).
 ## Native helper: pw-replace.exe (Paperwright's own code)
 
 - First-party C source in `native/pw-replace/src`, compiled with the portable **w64devkit** (GCC/MinGW-w64) toolchain, which is **not** redistributed.
-- The binary statically uses the MinGW-w64 runtime/headers; those are permissively licensed (ZPL/public-domain style header and CRT terms), but the exact terms for
-  the shipped binary have **not been audited**. See `native/pw-replace/LICENSING.md` for the checklist (include the notices, record the toolchain version from `build.json`).
+- The binary statically uses the MinGW-w64 runtime/headers; those are permissively licensed (ZPL/public-domain style header and CRT terms), and no lawyer has reviewed them.
+  The toolchain version and the notices are in `native/pw-replace/LICENSING.md`.
 - Imports only Windows system DLLs (checked by `build.ps1`: no networking DLLs). Fully offline.
 - Paperwright's own licence (GPL-3.0-only, chosen by the owner 2026-12-26, see `LICENSE`) also covers this source.
 
 ## Required before release
 
-- The five checks at the end of `docs/LEGAL-COMPLIANCE.md`.
+- The five checks at the end of `docs/LEGAL-COMPLIANCE.md` (done for 0.1.0 on 2026-12-27), and the third-party sources archive described there.
 - Done 2026-12-27: `THIRD-PARTY-LICENSES.txt`, `docs/LEGAL-COMPLIANCE.md` and the list of all packages (`docs/LICENSE-INVENTORY.md`).
 - Done 2026-12-26: the owner chose GPL version 3 for Paperwright (`LICENSE`, `"license": "GPL-3.0-only"` in package.json). Every released build must come with, or offer, its exact source.

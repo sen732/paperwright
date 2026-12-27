@@ -8,8 +8,8 @@ Paperwright is built with Electron, React and TypeScript. It is free software un
 
 ## State of the project
 
-- Version 0.1.0. The everyday functions below are built and tested. **There is no public release yet**, so there is nothing to
-  download here; you can [build it yourself](#build-it), including the installer.
+- Version 0.1.0. The everyday functions below are built and tested. Downloads, once a version is
+  published, are on the [Releases page](https://github.com/sen732/paperwright/releases). You can also [build it yourself](#build-it), including the installer.
 - Tested on one Windows 10 PC and on Linux. **Windows 11 and printing on a physical printer have not been tested.**
 - What was tested, where, and what is still open: [docs/STATUS.md](docs/STATUS.md).
 

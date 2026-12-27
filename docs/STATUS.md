@@ -9,11 +9,11 @@ This file records what is true **now**. The requirements are in [MASTER-VISION.m
 
 | Item | State |
 | --- | --- |
-| Version | 0.1.0. No public release has been made |
+| Version | 0.1.0. Notes for the first public release: [RELEASE-NOTES-0.1.0.md](RELEASE-NOTES-0.1.0.md) |
 | Code | All finished work is in `main`: the editor, the Windows fixes and the installer |
 | Functions | Most of the specification is built. What is open is listed below and in [MASTER-VISION-AUDIT.md](MASTER-VISION-AUDIT.md), "Update 2026-12-27" |
 | Installer | `npm run installer:win` makes it ([WINDOWS-BUILD.md](WINDOWS-BUILD.md)). The build of `de049e4` was installed and tested on Windows 10. It is not signed |
-| Licence | GPL-3.0-only ([LICENSE](../LICENSE)). The checks left before a public release are in [LEGAL-COMPLIANCE.md](LEGAL-COMPLIANCE.md) |
+| Licence | GPL-3.0-only ([LICENSE](../LICENSE)). The checks before a public release were done for 0.1.0 on 2026-12-27: [LEGAL-COMPLIANCE.md](LEGAL-COMPLIANCE.md) |
 
 ## Test results
 
