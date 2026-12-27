@@ -600,7 +600,11 @@ app, recheck of the 12 earlier Windows defects on this version.
   runs while starting the app again. **That timeout is unexplained**: 87 other starts did not reproduce it.
 - **Defect fixed: a toolbar button was cut off** when a contrast theme was switched on while the app was open. `OverflowBar.tsx` now also
   measures again when the items in the row change width. The new test in `toolbar-overflow.test.ts` fails without the fix.
-- **Current installer: built from de049e4**, which has both fixes (the one above and ec79722, Compare scrolling). On the owner's PC in
+- **Newest installer: built from 3625431** (adds only the cancel clean-up in soffice.ts and tesseract.ts). On the owner's PC in
+  `C:\pw-experiment\work\paperwright-installer-3625431\release\0.1.0`; setup SHA-256
+  2ceb06249a95149bbad834fb2aa91db446d5f70f6c70a8042747340f0e6088b3. Checked without opening a window: only `main.mjs` differs from the
+  build below, by those two lines; 154 of 154 related headless tests pass on Windows. This installer and its app have not been run.
+- **Installed on the owner's PC: the build from de049e4**, which has both fixes (the one above and ec79722, Compare scrolling). On the owner's PC in
   `C:\pw-experiment\work\paperwright-installer\release\0.1.0`; setup SHA-256
   1b26b15a63371b5c407fc5dc3c1cb3588abd860d4f07c9507baee70c71994116. Installed there; real-app suite on the installed copy: 68 of 68.
 - The crash-test timeout comes from the test tool: with other work loading the processor, 4 of 12 runs timed out, and each time the app's
