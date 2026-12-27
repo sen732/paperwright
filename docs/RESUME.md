@@ -650,3 +650,16 @@ app, recheck of the 12 earlier Windows defects on this version.
   caused by that placement is ignored. compare-ui failed 4 of 5 runs before the fix and 0 of 8 after.
   - The real-app compare-windows test has not been rerun since this fix, because the desktop was handed to the installer work.
 - Full headless suite at 98bca9c: 1538 of 1540. The one failure was the Compare defect above; the skip is POSIX-only.
+
+## Checkpoint: Windows headless suite on main 502617a (Windows, assistant, 2026-12-27)
+- 1685 tests in 199 files, run in 17 parts: 1682 passed, 1 failed, 2 skipped. After the two fixes below, every affected file passes.
+  - **Defect fixed:** cancelling an Office-to-PDF conversion was sometimes reported as "EBUSY: resource busy or locked, unlink …"
+    instead of as cancelled. The LibreOffice that had just been stopped still held a file in the temporary folder, and the cleanup
+    error replaced the real outcome. The cleanup now retries and never replaces the outcome. OCR had the same pattern and is fixed
+    the same way. The failure is rare: it showed once and did not show again in 30 repeat runs.
+  - The new CFF font test skipped on Windows because it knew only Linux paths. It now also finds Inter through
+    PAPERWRIGHT_TEST_FONT_DIRS, and it passes.
+  - The other skip is the POSIX-permissions test, which doesn't apply on Windows.
+- At cb7d5c5, the same code as 502617a apart from one signature test, the checks were:
+  - all typechecks clean
+  - real app: startup and opening 13 of 13, offline 1 of 1, Compare 2 of 2

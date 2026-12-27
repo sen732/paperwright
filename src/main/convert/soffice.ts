@@ -186,6 +186,8 @@ export async function officeToPdf(bytes: Uint8Array, extension: string, o: Locat
     if (data.length < 8 || data.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('The converter did not produce a PDF.');
     return new Uint8Array(data);
   } finally {
-    await fs.promises.rm(dir, { recursive: true, force: true });
+    // On Windows a process that was just stopped (Cancel, time limit) can hold its files for a moment: retry, and never let a
+    // leftover temporary folder replace the real outcome (a cancelled conversion was reported as "EBUSY ... unlink").
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined);
   }
 }

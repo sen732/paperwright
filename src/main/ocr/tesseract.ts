@@ -153,7 +153,9 @@ async function withPicture<T>(png: Uint8Array, use: (file: string, dir: string) 
     await fs.promises.writeFile(file, png);
     return await use(file, dir);
   } finally {
-    await fs.promises.rm(dir, { recursive: true, force: true });
+    // On Windows a process that was just stopped (Cancel, time limit) can hold its files for a moment: retry, and never let a
+    // leftover temporary folder replace the real outcome (a cancelled conversion was reported as "EBUSY ... unlink").
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined);
   }
 }
 
