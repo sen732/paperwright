@@ -118,7 +118,7 @@ Generated from the committed `package-lock.json` by `node --import tsx scripts/l
 3. **Fonts and CMaps**: `pdfjs-dist` standard font data and CMaps and the ICC profile used for colour conversion (`src/engine/edit/icc-srgb.ts`) must have their own licences recorded; the origin and licence of the bundled sRGB profile has to be confirmed before release.
 4. **External programs**: Tesseract 5.x (Apache-2.0), Leptonica (BSD-2-Clause), `tessdata`/`tessdata_fast` language data (Apache-2.0; check each language file), LibreOffice (MPL-2.0 plus many bundled components). **Since 2026-12-27 the Windows package includes Tesseract with `eng`, `deu`, `fra` and `osd`** (notices in `packaging/windows/ocr-licences`); LibreOffice is not included. For anything that ships, notices, source-offer obligations (MPL-2.0 requires making the source of modified MPL files available) and the size (LibreOffice is about 300 MB) must be settled first. LibreOffice is only *found* when the user has installed it, and the dialogs say so. The `deu` and `fra` data are `tessdata_fast` 4.1.0 (Apache-2.0; checksums in THIRD-PARTY.md).
 5. **Test-only tools used by the Linux test runs** (poppler, qpdf, pikepdf, pypdf, reportlab, python-docx, openpyxl, python-pptx, Pillow, OpenSSL, PDFBox, pandoc): none is distributed with Paperwright.
-6. **`pw-replace.exe`** is Paperwright's own helper (source in the repository); its build toolchain's runtime licences (if a runtime is linked into it) are not yet recorded.
+6. **`pw-replace.exe`** is Paperwright's own helper (source in the repository); its toolchain and runtime licences are recorded in `native/pw-replace/LICENSING.md`.
 7. The licence of Paperwright itself: settled, GPL-3.0-only (owner's choice, 2026-12-26).
 
 ## Before a public release

@@ -17,7 +17,7 @@ script refuses to install it if it imports any network library.
   - MinGW-w64 runtime: permissive licences (public-domain / ZPL / BSD-style parts); keep the toolchain's notice file with redistributions.
   - `libgcc`: GPLv3 **with the GCC Runtime Library Exception**, which permits distributing the compiled program under terms of your choice when built with an unmodified GCC.
 - The build tools themselves (w64devkit, GCC, binutils) are **not** redistributed and are not part of the package.
-- **Not independently verified:** the exact notice text of the w64devkit release that was used. Before shipping, copy that release's licence/notice files into `LICENSES\` of the package and have the audit confirm the runtime exception applies to the final binary.
+- Toolchain of the 0.1.0 package: **w64devkit 2.10.1** (GCC 16.2.0, MinGW-w64 14.0.0), unmodified. The packaging script copies its notice file to `LICENSES\helper-toolchain-COPYING.MinGW-w64-runtime.txt`; the text of the GCC Runtime Library Exception is in `LICENSES\ocr\gcc-runtime-exception.txt`. Update this line when the toolchain changes (`VERSION.txt` in its folder, `gcc_version` in `dist\native\pw-replace.build.json`).
 
 ## Imports (measured on the owner's build, commit `cd170af`)
 `ADVAPI32.dll`, `KERNEL32.dll`, `msvcrt.dll` (Windows system libraries). No network libraries.
